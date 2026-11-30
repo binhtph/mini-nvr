@@ -3,7 +3,7 @@
 import base64, argparse, collections, contextlib, datetime as dt, fcntl, hashlib, hmac, json, math, os, re, secrets, shutil, socket, stat, struct, subprocess, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit, parse_qs, urlencode
+from urllib.parse import urlsplit, parse_qs, urlencode, quote
 from urllib.request import Request, urlopen
 
 GIB=1024**3; MIB=1024**2
@@ -12,6 +12,13 @@ CAMS=[f'cam{i:02d}' for i in range(1,9)]
 PATHS=[p for c in CAMS for p in (c,c+'hd')]
 MODES={'OFF':(False,False),'SD':(True,False),'HD':(False,True),'BOTH':(True,True)}
 MTX='http://127.0.0.1:9997/v3'
+ASPECTS=('auto','16:9','4:3','crop')
+def aspect(value, inherit=False):
+    if value not in ASPECTS and not (inherit and value=='inherit'): raise Problem('Aspect Ratio không hợp lệ.')
+    return value
+def display_fields(data,old=None):
+    old=old or {}
+    return {k:aspect(data.get(k,old.get(k,'inherit')),True) for k in ('aspectRatioSD','aspectRatioHD')}
 NAME=re.compile(r'^\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d-\d{1,6}(?:_(?:Z|[+-]\d\d:?\d\d))?\.(?:mp4|ts)$')
 class Problem(Exception):
     def __init__(self,msg,code=400): super().__init__(msg); self.code=code
@@ -64,7 +71,7 @@ class NVR:
         self.snapshot=[]; self.scan_at=0; self.probes=collections.OrderedDict(); self.sessions={}; self.plans={}; self.last_quota='Chưa chạy'; self.last_mode=''; self.cpu_prev=None; self.admin_failures=[]
         self.registry_file=self.state/'cameras.json'; self.registry=json.loads(self.registry_file.read_text()) if self.registry_file.exists() else {}
         self.legacy=[] if cfg.get('fresh') else list(CAMS)
-        self.settings={'totalGiB':self.hard,'cameraGiB':{c:0 for c in self.cams},'modes':{}}
+        self.settings={'totalGiB':self.hard,'cameraGiB':{c:0 for c in self.cams},'modes':{},'defaultAspectRatio':'auto'}
         if self.settings_file.exists():
             saved=json.loads(self.settings_file.read_text()); self.settings.update(saved)
         self.settings['totalGiB']=min(self.hard,max(0.05,float(self.settings['totalGiB'])))
@@ -119,13 +126,47 @@ class NVR:
             c=next((f'cam{i:02d}' for i in range(1,100) if f'cam{i:02d}' not in self.cams and f'cam{i:02d}' not in actual and f'cam{i:02d}hd' not in actual and not (self.root/f'cam{i:02d}').exists() and not (self.root/f'cam{i:02d}hd').exists()),None)
             if not c: raise Problem('Không còn ID camera.')
             with self.lock:
-                self.registry[c]={'label':label,'channel':channel or '—','sd':sd,'hd':hd,'mode':mode}
+                self.registry[c]={'label':label,'channel':channel or '—','sd':sd,'hd':hd,'mode':mode,**display_fields(data)}
                 atomic_json(self.registry_file,self.registry)
                 self.settings['cameraGiB'][c]=0; self.settings['modes'][c]=mode; atomic_json(self.settings_file,self.settings)
                 self.scan_at=0
             try: self.reconcile_cameras()
             except Problem: return {'ok':True,'name':c,'pending':True}
         return {'ok':True,'name':c,'pending':False}
+    def bulk_camera(self,data):
+        if data.get('confirm')!='BULK ADD': raise Problem('Cần xác nhận BULK ADD.')
+        host=data.get('host'); port=data.get('port'); user=data.get('username'); pw=data.get('password'); channels=data.get('channels'); mode=data.get('mode','OFF')
+        if not isinstance(host,str) or not re.fullmatch(r'[a-zA-Z0-9.-]{1,253}',host) or type(port)!=int or not 1<=port<=65535: raise Problem('Hostname/IPv4 hoặc port không hợp lệ.')
+        if not all(isinstance(v,str) and 1<=len(v)<=256 for v in (user,pw)): raise Problem('Username/password RTSP bắt buộc (1–256 ký tự).')
+        if not isinstance(channels,list) or not 1<=len(channels)<=32 or any(type(v)!=int or not 1<=v<=64 for v in channels) or len(set(channels))!=len(channels): raise Problem('Chọn 1–32 kênh khác nhau từ 1 đến 64.')
+        if mode not in ('OFF','SD'): raise Problem('Khi thêm chỉ chọn OFF hoặc SD.')
+        fields=display_fields(data)
+        prefix=f'rtsp://{quote(user,safe="")}:{quote(pw,safe="")}@{host}:{port}/Streaming/Channels/'
+        with self.mode_lock,self.lock:
+            if len(self.cams)+len(channels)>32: raise Problem('Tối đa 32 camera, kể cả archived.')
+            if mode=='SD':
+                self.guard()
+                if disk('/')['free']<3*GIB or disk(self.root)['free']<2*GIB: raise Problem('Dung lượng an toàn không đủ.',409)
+            actual={p['name'] for p in mtx('/config/paths/list?itemsPerPage=100').get('items',[])}
+            registry=dict(self.registry); settings=json.loads(json.dumps(self.settings)); names=[]
+            # Reject duplicate endpoints even when a different account is supplied.
+            def endpoint(src):
+                u=urlsplit(src);return (u.hostname,u.port or 554,u.path,u.query)
+            existing={endpoint(e['sd']) for e in registry.values()}
+            for ch in channels:
+                sd=self.source(prefix+str(ch*100+2)); hd=self.source(prefix+str(ch*100+1))
+                if endpoint(sd) in existing: raise Problem('Kênh '+str(ch)+' đã tồn tại; không thêm trùng.',409)
+                c=next((f'cam{i:02d}' for i in range(1,100) if f'cam{i:02d}' not in registry and f'cam{i:02d}' not in self.legacy and f'cam{i:02d}' not in actual and f'cam{i:02d}hd' not in actual and not (self.root/f'cam{i:02d}').exists() and not (self.root/f'cam{i:02d}hd').exists()),None)
+                if not c: raise Problem('Không còn ID camera.')
+                registry[c]={'label':c.upper(),'channel':str(ch),'sd':sd,'hd':hd,'mode':mode,**fields}; settings['cameraGiB'][c]=0; settings['modes'][c]=mode; names.append(c); existing.add(endpoint(sd))
+            self.persist_registry(registry,settings)
+        with self.mode_lock: return {**self.sync_result(),'names':names,'count':len(names)}
+    def set_display(self,data):
+        if data.get('confirm')!='DISPLAY': raise Problem('Cần xác nhận DISPLAY.')
+        value=aspect(data.get('defaultAspectRatio'))
+        with self.lock:
+            settings={**self.settings,'defaultAspectRatio':value}; atomic_json(self.settings_file,settings); self.settings=settings
+        return {'ok':True,'defaultAspectRatio':value}
     def managed_camera(self,c):
         if c not in self.registry: raise Problem('Camera chưa thuộc registry động.',409)
         return self.registry[c]
@@ -148,8 +189,9 @@ class NVR:
             old=self.managed_camera(c); label=str(data.get('label','')).strip(); channel=str(data.get('channel','')).strip()
             if not 1<=len(label)<=64 or len(channel)>32: raise Problem('Tên/kênh không hợp lệ.')
             if old.get('archived'): raise Problem('Khôi phục camera trước khi sửa.',409)
-            entry={**old,'label':label,'channel':channel or '—','sd':self.source(data['sd']) if data.get('sd') else old['sd'],'hd':self.source(data['hd']) if data.get('hd') else old.get('hd')}
+            entry={**old,'label':label,'channel':channel or '—','sd':self.source(data['sd']) if data.get('sd') else old['sd'],'hd':self.source(data['hd']) if data.get('hd') else old.get('hd'),**display_fields(data,old)}
             self.persist_registry({**self.registry,c:entry},self.settings)
+            if all(entry.get(k)==old.get(k) for k in ('sd','hd')): return {'ok':True,'pending':False}
         with self.mode_lock: return self.sync_result()
     def archive_camera(self,data):
         c=data.get('camera'); action=data.get('confirm')
@@ -165,7 +207,7 @@ class NVR:
         path=c+('hd' if quality=='hd' else '')
         # Test only through local MediaMTX; never put source credentials in ffprobe arguments.
         try:
-            p=subprocess.run(['ffprobe','-v','error','-rtsp_transport','tcp','-select_streams','v:0','-show_entries','stream=codec_name,width,height,r_frame_rate','-of','json','rtsp://127.0.0.1:8554/'+path],capture_output=True,timeout=25,check=True)
+            p=subprocess.run(['ffprobe','-v','error','-rtsp_transport','tcp','-select_streams','v:0','-show_entries','stream=codec_name,width,height,r_frame_rate,sample_aspect_ratio,display_aspect_ratio','-of','json','rtsp://127.0.0.1:8554/'+path],capture_output=True,timeout=25,check=True)
             streams=json.loads(p.stdout).get('streams',[])
             if not streams: raise ValueError()
             return {'ok':True,'video':streams[0]}
@@ -196,6 +238,7 @@ class NVR:
         imported=obj['cameras']; cfg=obj['settings']; clean={}; modes={}; quotas={}
         if not isinstance(cfg.get('modes'),dict) or not isinstance(cfg.get('cameraGiB'),dict): raise Problem('Thiếu recording mode hoặc quota.')
         total=number(cfg.get('totalGiB'),.05,self.hard,'Quota tổng backup (hard cap host mới)')
+        default=aspect(cfg.get('defaultAspectRatio','auto'))
         for c,e in imported.items():
             if not re.fullmatch(r'cam(?:0[1-9]|[1-9][0-9])',c) or not isinstance(e,dict): raise Problem('ID camera không hợp lệ.')
             label=e.get('label'); channel=e.get('channel'); archived=e.get('archived',False)
@@ -203,7 +246,7 @@ class NVR:
             sd=self.source(e.get('sd')); hd=self.source(e['hd']) if e.get('hd') else None
             mode=cfg['modes'].get(c,e.get('mode','OFF'))
             if mode not in MODES or (mode in ('HD','BOTH') and not hd) or (archived and mode!='OFF'): raise Problem('Mode backup không hợp lệ.')
-            clean[c]={'label':label,'channel':channel,'sd':sd,'hd':hd,'archived':archived,'mode':mode}; modes[c]=mode
+            clean[c]={'label':label,'channel':channel,'sd':sd,'hd':hd,'archived':archived,'mode':mode,**display_fields(e)}; modes[c]=mode
             quotas[c]=number(cfg['cameraGiB'].get(c,0),0,total,c)
         with self.mode_lock, self.lock:
             if len(set(self.registry)|set(clean))>32: raise Problem('Tối đa 32 camera (kể cả archived).')
@@ -216,6 +259,11 @@ class NVR:
             # Never lower quota through import: avoid unintended automatic deletion on existing host.
             settings=json.loads(json.dumps(self.settings)); settings['totalGiB']=total if not self.registry else max(total,settings['totalGiB'])
             settings['cameraGiB'].update({c:q if c not in self.registry else settings['cameraGiB'].get(c,0) for c,q in quotas.items()}); settings['modes'].update(modes)
+            if 'defaultAspectRatio' in cfg or not self.registry: settings['defaultAspectRatio']=default
+            # Older backups have no display fields: preserve existing overrides when merging.
+            for c,e in clean.items():
+                if c in self.registry:
+                    e.update(display_fields(imported[c],self.registry[c]))
             self.persist_registry({**self.registry,**clean},settings)
         with self.mode_lock: return {**self.sync_result(),'count':len(clean)}
     def change_password(self,data):
@@ -359,7 +407,7 @@ class NVR:
                 last=max((r['mtime'] for r in rr),default=0); archived=bool(self.registry.get(c,{}).get('archived')); rec=(False if archived and api and p not in conf else cf.get('record')) if p in self.paths else False; recent=last>time.time()-180
                 streams.append({'path':p,'online':online if api else None,'record':rec,'onDemand':cf.get('sourceOnDemand'),'tracks':st.get('tracks') or [],'files':len(rr),'bytes':sum(r['allocated'] for r in rr),'last':last or None,'recent':recent,'state':('UNAVAILABLE' if p not in self.paths else 'UNKNOWN' if not api else 'ARCHIVED' if archived and p not in conf else 'ONLINE' if online else 'IDLE' if cf.get('sourceOnDemand') else 'OFFLINE')})
             mode=next((m for m,pair in MODES.items() if tuple(x['record'] for x in streams)==pair and all(x['record'] is not None for x in streams)),None)
-            cameras.append({'name':c,'channel':self.registry.get(c,{}).get('channel',9 if i==7 else i+1),'label':self.registry.get(c,{}).get('label',c.upper()),'dynamic':c in self.registry,'archived':bool(self.registry.get(c,{}).get('archived')),'hasHD':self.has_hd(c),'streams':streams,'mode':mode,'managed':settings['modes'].get(c),'bytes':sum(x['bytes'] for x in streams),'quotaGiB':settings['cameraGiB'].get(c,0)})
+            cameras.append({'name':c,'channel':self.registry.get(c,{}).get('channel',9 if i==7 else i+1),'label':self.registry.get(c,{}).get('label',c.upper()),'dynamic':c in self.registry,'archived':bool(self.registry.get(c,{}).get('archived')),'hasHD':self.has_hd(c),**display_fields(self.registry.get(c,{})),'streams':streams,'mode':mode,'managed':settings['modes'].get(c),'bytes':sum(x['bytes'] for x in streams),'quotaGiB':settings['cameraGiB'].get(c,0)})
         forecast=self.forecast(rows,conf,cameras,settings,valid) if api and valid else {}
         return {'forecast':forecast,'time':time.time(),'host':socket.gethostname(),'cpu':cpu,'cores':os.cpu_count(),'ram':{'total':mem['MemTotal'],'available':mem['MemAvailable'],'used':mem['MemTotal']-mem['MemAvailable']},'swap':{'total':mem['SwapTotal'],'used':mem['SwapTotal']-mem['SwapFree']},'load':os.getloadavg(),'uptime':float(Path('/proc/uptime').read_text().split()[0]),'rootDisk':disk('/'),'storageDisk':disk(self.root) if valid else None,'storageOK':valid,'storagePath':str(self.root),'hardGiB':self.hard,'settings':settings,'totalBytes':sum(r['allocated'] for r in rows),'fileCount':len(rows),'protectedCount':sum(r['protected'] for r in rows),'api':api,'cameras':cameras,'lastQuota':self.last_quota,'lastMode':self.last_mode}
     def timeline(self,path,start,end):
@@ -549,7 +597,7 @@ class NVR:
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version='HTTP/1.1'
-    server_version='MiniNVR/2.3'
+    server_version='MiniNVR/2.4'
     def log_message(self,fmt,*args): pass  # Never log URLs/credentials.
     @property
     def n(self): return self.server.nvr
@@ -612,11 +660,13 @@ class Handler(BaseHTTPRequestHandler):
             data=self.request_body()
             if p=='/nvr/playlist': return self.send_data(self.n.playlist(data.get('path'),epoch(data.get('start')),data.get('minutes')))
             if p=='/nvr/delete/preview': return self.send_data(self.n.delete_plan(data))
-            if p in ('/nvr/delete/commit','/nvr/quotas','/nvr/mode','/nvr/cameras/add','/nvr/cameras/edit','/nvr/cameras/archive','/nvr/cameras/test','/nvr/config/export','/nvr/config/import','/nvr/config/password'): self.n.check_admin(data)
+            if p in ('/nvr/delete/commit','/nvr/quotas','/nvr/mode','/nvr/cameras/add','/nvr/cameras/bulk','/nvr/config/display','/nvr/cameras/edit','/nvr/cameras/archive','/nvr/cameras/test','/nvr/config/export','/nvr/config/import','/nvr/config/password'): self.n.check_admin(data)
             if p=='/nvr/delete/commit': return self.send_data(self.n.delete_commit(data))
             if p=='/nvr/quotas': return self.send_data(self.n.quotas(data))
             if p=='/nvr/mode': return self.send_data(self.n.mode(data))
             if p=='/nvr/cameras/add': return self.send_data(self.n.add_camera(data))
+            if p=='/nvr/cameras/bulk': return self.send_data(self.n.bulk_camera(data))
+            if p=='/nvr/config/display': return self.send_data(self.n.set_display(data))
             if p=='/nvr/cameras/edit': return self.send_data(self.n.edit_camera(data))
             if p=='/nvr/cameras/archive': return self.send_data(self.n.archive_camera(data))
             if p=='/nvr/cameras/test': return self.send_data(self.n.test_camera(data))
