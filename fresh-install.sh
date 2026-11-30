@@ -1,0 +1,173 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+umask 077
+SRC=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+[[ $EUID == 0 ]] || { echo 'Run as root: sudo bash fresh-install.sh'; exit 1; }
+for cmd in docker python3 curl ffmpeg ffprobe flock findmnt mountpoint systemctl openssl htpasswd ss realpath; do command -v "$cmd" >/dev/null || { echo "Missing $cmd; see README"; exit 1; }; done
+source "$SRC/project-path.sh"
+select_project fresh "$@"
+WEB=$BASE/webui
+CONFIG=$BASE/config
+DEST=$BASE/backend
+# A fresh install must not take ownership of an unrelated non-empty directory.
+if [[ -e "$BASE" ]]; then
+  [[ -d "$BASE" && ! -L "$BASE" ]] || { echo 'Project must be a directory'; exit 1; }
+  [[ -z "$(find "$BASE" -mindepth 1 -maxdepth 1 ! -name recordings -print -quit)" ]] || { echo 'Project directory is not empty. For a partial fresh installation use install.sh --project-dir; otherwise choose a new directory.'; exit 1; }
+  [[ ! -e "$BASE/recordings" || -d "$BASE/recordings" && ! -L "$BASE/recordings" ]] || { echo 'Invalid recordings directory'; exit 1; }
+fi
+docker info >/dev/null; docker compose version >/dev/null
+python3 -c 'from cryptography.hazmat.primitives.ciphers.aead import AESGCM' || { echo "Install python3-cryptography first"; exit 1; }
+[[ ! -e "$BASE/.env" && ! -e "$BASE/mediamtx.yml" && ! -e "$BASE/docker-compose.yml" && ! -e "$WEB/docker-compose.yml" && ! -e "$CONFIG/mini-nvr.json" && ! -e "$CONFIG/cameras.json" && ! -e "$CONFIG/settings.json" ]] || { echo 'Existing config detected. Use install.sh for upgrade, or archive old config manually before fresh install.'; exit 1; }
+echo 'Fresh install: creates MediaMTX, Nginx, safety cron, and Mini NVR backend.'
+echo 'Does NOT remove any recordings. Existing same-name containers/state may be archived/replaced ONLY after confirmation.'
+read -rp 'Type FRESH to continue: ' confirm; [[ $confirm == FRESH ]] || exit 1
+# Check ports not owned by the two replaceable containers before deployment later.
+read -rp "Recording directory [$BASE/recordings]: " REC; REC=${REC:-$BASE/recordings}
+[[ "$REC" =~ ^/[a-zA-Z0-9_./-]+$ && "$REC" != / && "$REC" == "$(realpath -m "$REC")" ]] || { echo 'Invalid storage path'; exit 1; }
+if [[ "$REC" != "$BASE/recordings" ]]; then
+  [[ "$REC" != "$BASE" && "$REC" != "$BASE/"* && "$BASE" != "$REC/"* ]] || { echo 'External video storage must not overlap the project'; exit 1; }
+  parent=$REC; while [[ ! -d "$parent" ]]; do parent=$(dirname "$parent"); done
+  MOUNT=$(findmnt -n -o TARGET -T "$parent"); [[ "$MOUNT" != / ]] && mountpoint -q "$MOUNT" || { echo 'External storage must already be mounted; refusing fallback to root'; exit 1; }
+fi
+mkdir -p "$REC"
+MOUNT=$(findmnt -n -o TARGET -T "$REC")
+[[ -z "$(find "$REC" -mindepth 1 -maxdepth 1 -print -quit)" ]] || { echo 'Recording directory is not empty. Choose an empty directory to avoid orphaned video or deletion by quota.'; exit 1; }
+read -rp 'Safety hard cap GiB [1]: ' HARD; HARD=${HARD:-1}
+read -rp 'Maximum recording age (e.g. 30m, 24h, 48h) [30m]: ' RET; RET=${RET:-30m}
+python3 - "$REC" "$HARD" "$RET" <<'PY'
+import sys,shutil,math,re,os
+r,q,t=sys.argv[1:4]; q=float(q); G=1024**3
+assert math.isfinite(q) and .05<=q<=100000,'Invalid hard cap'
+assert re.fullmatch(r'[1-9][0-9]*(?:m|h|s)',t),'Invalid duration (use m/h/s)'
+a=shutil.disk_usage('/').free; b=shutil.disk_usage(r).free
+assert a>=3*G and b>=2*G and q*G<=min(b-2*G,a-3*G if os.stat(r).st_dev==os.stat('/').st_dev else b),'Not enough free space for requested hard cap'
+PY
+if docker container inspect mediamtx >/dev/null 2>&1 || docker container inspect camera-webui >/dev/null 2>&1 || [[ -e /var/lib/mini-nvr || -e /etc/mini-nvr.json || -e /etc/cron.d/camera-backup || -e /etc/systemd/system/mini-nvr.service ]]; then
+  echo 'Found old Mini NVR containers or state. Will stop/remove only mediamtx/camera-webui and archive old backend state; UniFi and other services untouched.'
+  read -rp 'Type REPLACE to proceed: ' replace; [[ $replace == REPLACE ]] || exit 1
+  systemctl stop mini-nvr.service 2>/dev/null || true
+  install -d -m 700 "$BASE/backups"
+  archive=$(mktemp -d "$BASE/backups/fresh-legacy-XXXXXX"); chmod 700 "$archive"
+  for f in /var/lib/mini-nvr /etc/mini-nvr.json /etc/mini-nvr-storage.json; do [[ ! -e "$f" ]] || mv "$f" "$archive/"; done
+  # Disable only the old NVR guard before replacing its container; keep a copy.
+  if [[ -f /etc/cron.d/camera-backup ]]; then mv /etc/cron.d/camera-backup "$archive/camera-backup.cron"; fi
+  flock /run/camera-backup.lock -c true
+  for c in mediamtx camera-webui; do if docker container inspect "$c" >/dev/null 2>&1; then docker rm -f "$c"; fi; done
+  echo "Old backend state archived: $archive"
+fi
+for port in 8554 8888 9996 9997 8088 8091; do
+  listeners=$(tcp_listeners "$port") || exit 1
+  [[ -z "$listeners" ]] || { echo "Port $port in use. Resolve before retrying."; exit 1; }
+done
+mkdir -p "$WEB/html"
+chmod 755 "$WEB/html"
+# All service files are root-managed. Do not run from a user-writable repository on untrusted multi-user machines.
+chown root:root "$BASE"; chmod 700 "$BASE"
+install -d -o root -g root -m 700 "$CONFIG" "$DEST" "$BASE/backups"
+printf 'RECORDINGS_DIR=%s\nRECORDINGS_LIMIT_GIB=%s\n' "$REC" "$HARD" > "$BASE/.env"
+printf '%s\n' "$MOUNT" > "$BASE/.storage-mount"
+touch "$BASE/.fresh-nvr"
+cat > "$BASE/docker-compose.yml" <<'EOF'
+services:
+  mediamtx:
+    image: bluenviron/mediamtx:1.21.4
+    container_name: mediamtx
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - ./mediamtx.yml:/mediamtx.yml:ro
+      - /etc/localtime:/etc/localtime:ro
+      - type: bind
+        source: ${RECORDINGS_DIR}
+        target: /recordings
+        bind:
+          create_host_path: false
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+EOF
+cat > "$BASE/mediamtx.yml" <<EOF
+logLevel: info
+logDestinations: [stdout]
+readTimeout: 15s
+writeTimeout: 15s
+api: yes
+apiAddress: 127.0.0.1:9997
+playback: yes
+playbackAddress: 127.0.0.1:9996
+rtsp: yes
+rtspAddress: 127.0.0.1:8554
+rtspTransports: [tcp]
+rtmp: no
+hls: yes
+hlsAddress: 127.0.0.1:8888
+hlsAlwaysRemux: no
+hlsVariant: fmp4
+hlsSegmentCount: 7
+hlsSegmentDuration: 2s
+hlsMuxerCloseAfter: 20s
+webrtc: no
+srt: no
+moq: no
+pathDefaults:
+  sourceOnDemand: yes
+  sourceOnDemandStartTimeout: 20s
+  sourceOnDemandCloseAfter: 10s
+  rtspTransport: tcp
+  record: no
+  recordPath: /recordings/%path/%Y-%m-%d_%H-%M-%S-%f_%z
+  recordFormat: fmp4
+  recordPartDuration: 1s
+  recordSegmentDuration: 1m
+  recordDeleteAfter: $RET
+paths: {}
+EOF
+cat > "$WEB/docker-compose.yml" <<'EOF'
+services:
+  webui:
+    image: nginx:alpine
+    container_name: camera-webui
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - ./html:/usr/share/nginx/html:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./.htpasswd:/etc/nginx/.htpasswd:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+EOF
+install -m 644 "$SRC/nginx.conf" "$WEB/nginx.conf"
+# Temporary page before the backend installation; still behind Basic Auth.
+printf '<!doctype html><title>Mini NVR</title><p>Installation in progress</p>\n' > "$WEB/html/index.html"; chmod 644 "$WEB/html/index.html"
+echo 'Set Web UI login password for viewer:'
+htpasswd -c -m "$WEB/.htpasswd" viewer
+chmod 644 "$WEB/.htpasswd"
+# Optional preset: credentials never echoed or placed on shell command line.
+read -rp 'Configure Hikvision 8-camera preset (channels 1-7,9)? [y/N]: ' preset
+if [[ ${preset,,} == y ]]; then python3 "$SRC/preset.py" "$CONFIG/cameras.json"; else printf '{}\n' > "$CONFIG/cameras.json"; fi
+# Guard lives in root-managed project directory.
+install -d -m 700 "$DEST"
+install -m 700 "$SRC/cleanup.py" "$DEST/cleanup.py"
+install -m 700 "$SRC/cleanup.py" "$BASE/cleanup.py"
+install -m 755 "$SRC/status.sh" "$BASE/status.sh"
+# Guard reads only this root-controlled settings file, not executable user data.
+python3 - "$REC" "$MOUNT" "$HARD" "$CONFIG" <<'PY'
+import json,sys,os
+p=sys.argv[4]+'/storage.json'; fd=os.open(p,os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o600)
+with os.fdopen(fd,'w') as f: json.dump(dict(recordings=sys.argv[1],mount=sys.argv[2],hardGiB=float(sys.argv[3])),f)
+PY
+cat > /etc/cron.d/camera-backup <<EOF
+* * * * * root /usr/bin/flock -n /run/camera-backup.lock /usr/bin/python3 $DEST/cleanup.py --config $CONFIG/storage.json 2>&1 | /usr/bin/logger -t camera-backup
+EOF
+chmod 644 /etc/cron.d/camera-backup
+systemctl enable --now cron
+cd "$BASE"; docker compose config --quiet; docker compose pull; docker run --rm --network none -v "$BASE/mediamtx.yml:/mediamtx.yml:ro" bluenviron/mediamtx:1.21.4 --validate-conf=/mediamtx.yml
+docker compose up -d
+cd "$WEB"; docker compose -p camera-webui config --quiet; docker compose -p camera-webui pull; docker compose -p camera-webui run --rm --no-deps webui nginx -t; docker compose -p camera-webui up -d
+for i in {1..15}; do curl -fsS --max-time 2 http://127.0.0.1:9997/v3/config/paths/list >/dev/null && break; sleep 1; done
+bash "$SRC/install.sh" --project-dir "$BASE"

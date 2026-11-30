@@ -1,0 +1,656 @@
+#!/usr/bin/env python3
+"""Mini NVR: loopback-only, no Docker socket, no RTSP credentials exposed."""
+import base64, argparse, collections, contextlib, datetime as dt, fcntl, hashlib, hmac, json, math, os, re, secrets, shutil, socket, stat, struct, subprocess, threading, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlsplit, parse_qs, urlencode
+from urllib.request import Request, urlopen
+
+GIB=1024**3; MIB=1024**2
+TZ=dt.timezone(dt.timedelta(hours=7))
+CAMS=[f'cam{i:02d}' for i in range(1,9)]
+PATHS=[p for c in CAMS for p in (c,c+'hd')]
+MODES={'OFF':(False,False),'SD':(True,False),'HD':(False,True),'BOTH':(True,True)}
+MTX='http://127.0.0.1:9997/v3'
+NAME=re.compile(r'^\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d-\d{1,6}(?:_(?:Z|[+-]\d\d:?\d\d))?\.(?:mp4|ts)$')
+class Problem(Exception):
+    def __init__(self,msg,code=400): super().__init__(msg); self.code=code
+
+def epoch(value):
+    try:
+        d=dt.datetime.fromisoformat(str(value).replace('Z','+00:00'))
+        if d.tzinfo is None: raise ValueError()
+        return d.timestamp()
+    except (ValueError,TypeError,OverflowError): raise Problem('Thời gian không hợp lệ (cần timezone).')
+def iso(t): return dt.datetime.fromtimestamp(t,TZ).isoformat(timespec='milliseconds')
+def timestamp(name):
+    if not NAME.fullmatch(name): return None
+    x=name.rsplit('.',1)[0]
+    try:
+        if x.endswith('_Z'): x=x[:-2]+'_+0000'
+        if x.count('_')==2: return dt.datetime.strptime(x,'%Y-%m-%d_%H-%M-%S-%f_%z').timestamp()
+        return dt.datetime.strptime(x,'%Y-%m-%d_%H-%M-%S-%f').replace(tzinfo=TZ).timestamp()
+    except ValueError: return None
+
+def number(x,low,high,label):
+    try:
+        if isinstance(x,bool): raise ValueError()
+        v=float(x)
+        if not math.isfinite(v) or not low<=v<=high: raise ValueError()
+        return v
+    except (ValueError,TypeError): raise Problem(f'{label}: giá trị phải từ {low:g} đến {high:g}.')
+
+def mtx(endpoint, payload=None):
+    try:
+        req=Request(MTX+endpoint, data=None if payload is None else json.dumps(payload).encode(),headers={'Content-Type':'application/json'},method='DELETE' if '/paths/delete/' in endpoint else ('GET' if payload is None else ('POST' if '/paths/add/' in endpoint else 'PATCH')))
+        with urlopen(req,timeout=5) as res:
+            raw=res.read(); return json.loads(raw) if raw else {}
+    except Exception: raise Problem('MediaMTX Control API không phản hồi hoặc từ chối yêu cầu.',503)
+
+def disk(p):
+    d=shutil.disk_usage(p); return {'total':d.total,'used':d.used,'free':d.free}
+
+def atomic_json(path,value):
+    tmp=path.with_suffix('.tmp'); fd=os.open(tmp,os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o600)
+    with os.fdopen(fd,'w') as f: json.dump(value,f,indent=2); f.flush(); os.fsync(f.fileno())
+    os.replace(tmp,path)
+
+class NVR:
+    def __init__(self, cfg):
+        self.cfg=cfg; self.root=Path(cfg['recordings']); self.mount=Path(cfg['mount']); self.hard=float(cfg['hardGiB'])
+        self.state=Path(cfg['state']); self.state.mkdir(parents=True,exist_ok=True)
+        self.cache=Path(cfg['cache']); self.cache.mkdir(parents=True,exist_ok=True)
+        self.settings_file=self.state/'settings.json'; self.lock=threading.RLock(); self.scan_lock=threading.Lock(); self.remux_lock=threading.Lock(); self.mode_lock=threading.Lock()
+        self.snapshot=[]; self.scan_at=0; self.probes=collections.OrderedDict(); self.sessions={}; self.plans={}; self.last_quota='Chưa chạy'; self.last_mode=''; self.cpu_prev=None; self.admin_failures=[]
+        self.registry_file=self.state/'cameras.json'; self.registry=json.loads(self.registry_file.read_text()) if self.registry_file.exists() else {}
+        self.legacy=[] if cfg.get('fresh') else list(CAMS)
+        self.settings={'totalGiB':self.hard,'cameraGiB':{c:0 for c in self.cams},'modes':{}}
+        if self.settings_file.exists():
+            saved=json.loads(self.settings_file.read_text()); self.settings.update(saved)
+        self.settings['totalGiB']=min(self.hard,max(0.05,float(self.settings['totalGiB'])))
+        self.settings['cameraGiB']={c:min(self.hard,max(0,float(self.settings['cameraGiB'].get(c,0)))) for c in self.cams}
+        self.settings['modes']={c:m for c,m in self.settings['modes'].items() if c in self.cams and m in MODES}
+        for c,e in self.registry.items(): self.settings['modes'].setdefault(c,'OFF' if e.get('archived') else e.get('mode','SD'))
+        if not self.registry_file.exists(): atomic_json(self.registry_file,self.registry)
+        if not self.settings_file.exists(): atomic_json(self.settings_file,self.settings)
+        for f in self.cache.glob('*.tmp'): f.unlink(missing_ok=True)
+    @property
+    def cams(self): return sorted(set(self.legacy)|set(self.registry))
+    def has_hd(self,c): return c in self.legacy or bool(self.registry.get(c,{}).get('hd'))
+    @property
+    def paths(self): return [p for c in self.cams for p in ([c,c+'hd'] if self.has_hd(c) else [c])]
+    @staticmethod
+    def source(value):
+        if not isinstance(value,str) or len(value)>2048 or any(x.isspace() or ord(x)<32 for x in value): raise Problem('RTSP URL không hợp lệ.')
+        try:
+            u=urlsplit(value)
+            if u.scheme not in ('rtsp','rtsps') or not u.hostname or u.fragment or u.port==0: raise ValueError()
+        except ValueError: raise Problem('Chỉ hỗ trợ URL rtsp:// hoặc rtsps:// hợp lệ.')
+        return value
+    def reconcile_cameras(self):
+        if not self.registry: return
+        actual={p['name']:p for p in (mtx('/config/paths/list?itemsPerPage=100').get('items') or [])}
+        for c,entry in list(self.registry.items()):
+            if entry.get('archived'):
+                for path in (c,c+'hd'):
+                    if path in actual: mtx('/config/paths/delete/'+path)
+                continue
+            mode=self.settings['modes'].get(c,entry.get('mode','SD')); pair=MODES[mode]
+            for p,src,rec in ((c,entry['sd'],pair[0]),(c+'hd',entry.get('hd'),pair[1])):
+                if not src: continue
+                # Keep on-demand if filesystem protection has tripped; don't re-enable recording.
+                if rec and (not self.storage_ok() or disk('/')['free']<3*GIB or disk(self.root)['free']<2*GIB): rec=False
+                desired={'source':src,'sourceOnDemand':not rec,'record':rec,'rtspTransport':'tcp','sourceOnDemandStartTimeout':'20s','sourceOnDemandCloseAfter':'10s'}
+                if p not in actual: mtx('/config/paths/add/'+p,desired)
+                elif any(actual[p].get(k)!=v for k,v in desired.items() if k not in ('sourceOnDemandStartTimeout','sourceOnDemandCloseAfter')): mtx('/config/paths/patch/'+p,desired)
+    def add_camera(self,data):
+        if data.get('confirm')!='ADD': raise Problem('Cần xác nhận ADD.')
+        label=str(data.get('label','')).strip(); channel=str(data.get('channel','')).strip()
+        if not 1<=len(label)<=64 or len(channel)>32: raise Problem('Tên camera 1–64 ký tự; kênh tối đa 32 ký tự.')
+        sd=self.source(data.get('sd')); hd=self.source(data['hd']) if data.get('hd') else None
+        mode=data.get('mode','SD')
+        if mode not in ('OFF','SD'): raise Problem('Khi thêm chỉ chọn OFF hoặc SD.')
+        if mode=='SD':
+            self.guard()
+            if disk('/')['free']<3*GIB or disk(self.root)['free']<2*GIB: raise Problem('Dung lượng an toàn không đủ.',409)
+        with self.mode_lock:
+            if len(self.cams)>=32: raise Problem('Tối đa 32 camera.')
+            actual={p['name'] for p in (mtx('/config/paths/list?itemsPerPage=100').get('items') or [])}
+            c=next((f'cam{i:02d}' for i in range(1,100) if f'cam{i:02d}' not in self.cams and f'cam{i:02d}' not in actual and f'cam{i:02d}hd' not in actual and not (self.root/f'cam{i:02d}').exists() and not (self.root/f'cam{i:02d}hd').exists()),None)
+            if not c: raise Problem('Không còn ID camera.')
+            with self.lock:
+                self.registry[c]={'label':label,'channel':channel or '—','sd':sd,'hd':hd,'mode':mode}
+                atomic_json(self.registry_file,self.registry)
+                self.settings['cameraGiB'][c]=0; self.settings['modes'][c]=mode; atomic_json(self.settings_file,self.settings)
+                self.scan_at=0
+            try: self.reconcile_cameras()
+            except Problem: return {'ok':True,'name':c,'pending':True}
+        return {'ok':True,'name':c,'pending':False}
+    def managed_camera(self,c):
+        if c not in self.registry: raise Problem('Camera chưa thuộc registry động.',409)
+        return self.registry[c]
+    def persist_registry(self,registry,settings):
+        # Both files are individually atomic; preserve the previous generation for recovery.
+        with self.lock:
+            atomic_json(self.state/'registry-recovery.json',{'cameras':self.registry,'settings':self.settings})
+            atomic_json(self.registry_file,registry)
+            try: atomic_json(self.settings_file,settings)
+            except Exception:
+                atomic_json(self.registry_file,self.registry); raise
+            self.registry=registry; self.settings=settings; self.scan_at=0
+    def sync_result(self):
+        try: self.reconcile_cameras(); return {'ok':True,'pending':False}
+        except Problem: return {'ok':True,'pending':True}
+    def edit_camera(self,data):
+        if data.get('confirm')!='EDIT': raise Problem('Cần xác nhận EDIT.')
+        c=data.get('camera')
+        with self.mode_lock, self.lock:
+            old=self.managed_camera(c); label=str(data.get('label','')).strip(); channel=str(data.get('channel','')).strip()
+            if not 1<=len(label)<=64 or len(channel)>32: raise Problem('Tên/kênh không hợp lệ.')
+            if old.get('archived'): raise Problem('Khôi phục camera trước khi sửa.',409)
+            entry={**old,'label':label,'channel':channel or '—','sd':self.source(data['sd']) if data.get('sd') else old['sd'],'hd':self.source(data['hd']) if data.get('hd') else old.get('hd')}
+            self.persist_registry({**self.registry,c:entry},self.settings)
+        with self.mode_lock: return self.sync_result()
+    def archive_camera(self,data):
+        c=data.get('camera'); action=data.get('confirm')
+        if action not in ('ARCHIVE','RESTORE'): raise Problem('Cần xác nhận ARCHIVE hoặc RESTORE.')
+        with self.mode_lock, self.lock:
+            old=self.managed_camera(c); entry={**old,'archived':action=='ARCHIVE','mode':'OFF'}
+            settings=json.loads(json.dumps(self.settings)); settings['modes'][c]='OFF'
+            self.persist_registry({**self.registry,c:entry},settings)
+        with self.mode_lock: return self.sync_result()
+    def test_camera(self,data):
+        c=data.get('camera'); old=self.managed_camera(c); quality=data.get('quality')
+        if old.get('archived') or quality not in ('sd','hd') or (quality=='hd' and not old.get('hd')): raise Problem('Stream không khả dụng.',409)
+        path=c+('hd' if quality=='hd' else '')
+        # Test only through local MediaMTX; never put source credentials in ffprobe arguments.
+        try:
+            p=subprocess.run(['ffprobe','-v','error','-rtsp_transport','tcp','-select_streams','v:0','-show_entries','stream=codec_name,width,height,r_frame_rate','-of','json','rtsp://127.0.0.1:8554/'+path],capture_output=True,timeout=25,check=True)
+            streams=json.loads(p.stdout).get('streams',[])
+            if not streams: raise ValueError()
+            return {'ok':True,'video':streams[0]}
+        except Exception: raise Problem('Không đọc được stream qua MediaMTX trong 25 giây. Kiểm tra URL, kết nối và log.',422)
+    @staticmethod
+    def backup_key(password,salt):
+        if not isinstance(password,str) or not 12<=len(password)<=256: raise Problem('Mật khẩu backup phải có 12–256 ký tự.')
+        return hashlib.pbkdf2_hmac('sha256',password.encode(),salt,600000,dklen=32)
+    def export_config(self,data):
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        if self.legacy: raise Problem('Chỉ export registry động; camera YAML cũ cần migrate trước.',409)
+        salt=secrets.token_bytes(16); nonce=secrets.token_bytes(12)
+        with self.lock:
+            raw=json.dumps({'version':1,'cameras':self.registry,'settings':self.settings},ensure_ascii=False).encode()
+        encrypted=AESGCM(self.backup_key(data.get('backupPassword'),salt)).encrypt(nonce,raw,b'MiniNVR-config-v1')
+        return {'format':'mini-nvr-encrypted-v1','data':base64.b64encode(salt+nonce+encrypted).decode()}
+    def import_config(self,data):
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        if data.get('confirm')!='RESTORE' or self.legacy: raise Problem('Chỉ restore registry động; cần xác nhận RESTORE.')
+        pack=data.get('backup'); password=data.get('backupPassword')
+        if not isinstance(pack,dict) or pack.get('format')!='mini-nvr-encrypted-v1' or not isinstance(pack.get('data'),str): raise Problem('Định dạng backup không hợp lệ.')
+        try:
+            blob=base64.b64decode(pack['data'],validate=True)
+            if not 44<=len(blob)<=350000: raise ValueError()
+            obj=json.loads(AESGCM(self.backup_key(password,blob[:16])).decrypt(blob[16:28],blob[28:],b'MiniNVR-config-v1'))
+        except Exception: raise Problem('Không giải mã được backup; sai mật khẩu hoặc file bị thay đổi.')
+        if not isinstance(obj,dict) or obj.get('version')!=1 or not isinstance(obj.get('cameras'),dict) or not isinstance(obj.get('settings'),dict): raise Problem('Nội dung backup không hợp lệ.')
+        imported=obj['cameras']; cfg=obj['settings']; clean={}; modes={}; quotas={}
+        if not isinstance(cfg.get('modes'),dict) or not isinstance(cfg.get('cameraGiB'),dict): raise Problem('Thiếu recording mode hoặc quota.')
+        total=number(cfg.get('totalGiB'),.05,self.hard,'Quota tổng backup (hard cap host mới)')
+        for c,e in imported.items():
+            if not re.fullmatch(r'cam(?:0[1-9]|[1-9][0-9])',c) or not isinstance(e,dict): raise Problem('ID camera không hợp lệ.')
+            label=e.get('label'); channel=e.get('channel'); archived=e.get('archived',False)
+            if not isinstance(label,str) or not 1<=len(label)<=64 or not isinstance(channel,str) or len(channel)>32 or type(archived)!=bool: raise Problem('Metadata camera không hợp lệ.')
+            sd=self.source(e.get('sd')); hd=self.source(e['hd']) if e.get('hd') else None
+            mode=cfg['modes'].get(c,e.get('mode','OFF'))
+            if mode not in MODES or (mode in ('HD','BOTH') and not hd) or (archived and mode!='OFF'): raise Problem('Mode backup không hợp lệ.')
+            clean[c]={'label':label,'channel':channel,'sd':sd,'hd':hd,'archived':archived,'mode':mode}; modes[c]=mode
+            quotas[c]=number(cfg['cameraGiB'].get(c,0),0,total,c)
+        with self.mode_lock, self.lock:
+            if len(set(self.registry)|set(clean))>32: raise Problem('Tối đa 32 camera (kể cả archived).')
+            actual={p['name'] for p in mtx('/config/paths/list?itemsPerPage=100').get('items',[])}
+            for c,e in clean.items():
+                if c not in self.registry and any(p in actual or (self.root/p).exists() for p in (c,c+'hd')): raise Problem('ID '+c+' đã có path hoặc bản ghi ngoài registry.',409)
+                if c in self.registry and any(e.get(k)!=self.registry[c].get(k) for k in ('sd','hd')): raise Problem('ID '+c+' đang thuộc URL khác. Restore vào registry trống hoặc sửa camera trước.',409)
+            self.guard()
+            if any(m!='OFF' for m in modes.values()) and (disk('/')['free']<3*GIB or disk(self.root)['free']<2*GIB): raise Problem('Dung lượng an toàn không đủ.',409)
+            # Never lower quota through import: avoid unintended automatic deletion on existing host.
+            settings=json.loads(json.dumps(self.settings)); settings['totalGiB']=total if not self.registry else max(total,settings['totalGiB'])
+            settings['cameraGiB'].update({c:q if c not in self.registry else settings['cameraGiB'].get(c,0) for c,q in quotas.items()}); settings['modes'].update(modes)
+            self.persist_registry({**self.registry,**clean},settings)
+        with self.mode_lock: return {**self.sync_result(),'count':len(clean)}
+    def change_password(self,data):
+        new=data.get('newPassword'); path=self.cfg.get('_configFile')
+        if data.get('confirm')!='CHANGE' or not isinstance(new,str) or not 10<=len(new)<=256 or not path: raise Problem('Mật khẩu mới 10–256 ký tự; cần xác nhận CHANGE.')
+        with self.lock:
+            salt=secrets.token_bytes(16); value=salt.hex()+':'+hashlib.pbkdf2_hmac('sha256',new.encode(),salt,300000).hex()
+            cfg={k:v for k,v in self.cfg.items() if k!='_configFile'}; cfg['adminHash']=value
+            atomic_json(Path(path),cfg); self.cfg['adminHash']=value
+        return {'ok':True}
+    @staticmethod
+    def duration_seconds(value):
+        if not isinstance(value,str): return None
+        units={'h':3600,'m':60,'s':1,'d':86400,'ms':.001,'us':.000001,'µs':.000001,'ns':.000000001}
+        pieces=re.findall(r'(\d+(?:\.\d+)?)(ms|us|µs|ns|h|m|s|d)',value)
+        if not pieces or ''.join(a+b for a,b in pieces)!=value: return None
+        return sum(float(a)*units[b] for a,b in pieces)
+    def forecast(self,rows,conf,cameras,settings,valid):
+        now=time.time(); total_rate=0; missing=False; limits=[]; enabled=0
+        for c in cameras:
+            rate=0; unknown=False; caps=[]; active=0
+            for st in c['streams']:
+                if not st['record']: continue
+                active+=1; enabled+=1
+                sample=[r for r in rows if r['path']==st['path'] and r['playable'] and r['start']>=now-1800 and r['duration']>0]
+                seconds=sum(r['duration'] for r in sample)
+                if seconds<60 or len(sample)<2: unknown=True
+                else: rate+=sum(r['allocated'] for r in sample)/seconds
+                retention=self.duration_seconds(conf.get(st['path'],{}).get('recordDeleteAfter'))
+                if retention: caps.append(retention); limits.append(retention)
+            c['bytesPerSecond']=rate if active and not unknown else (0 if not active else None)
+            c['retentionCapSeconds']=min(caps) if caps else None
+            c['historySeconds']=max(0,now-min((r['start'] for r in rows if r['path'] in (c['name'],c['name']+'hd')),default=now))
+            if unknown: missing=True
+            total_rate+=rate
+        used=sum(r['allocated'] for r in rows)
+        extra=max(0,min(settings['totalGiB']*GIB-used,disk('/')['free']-3*GIB,disk(self.root)['free']-2*GIB)) if valid else 0
+        budget=min(settings['totalGiB']*GIB,used+extra)
+        common=budget/total_rate if total_rate and not missing else None
+        for c in cameras:
+            r=c['bytesPerSecond']; q=c['quotaGiB']*GIB; caps=[x for x in (common,c['retentionCapSeconds'],q/r if q and r else None) if x is not None]
+            c['estimatedRetentionSeconds']=min(caps) if r and not missing and caps else None
+            c['untilQuotaSeconds']=max(0,q-c['bytes'])/r if q and r else None
+        caps=[x for x in (common,min(limits) if limits else None,*(c['estimatedRetentionSeconds'] for c in cameras)) if x is not None]
+        return {'bytesPerSecond':total_rate if enabled and not missing else (0 if not enabled else None),'estimatedRetentionSeconds':min(caps) if common is not None and caps else None,'untilQuotaSeconds':extra/total_rate if total_rate and not missing else None,'historySeconds':max(0,now-min((r['start'] for r in rows),default=now)),'sampleMissing':missing,'enabledStreams':enabled,'safeExtraBytes':extra}
+    def check_admin(self,data):
+        # Second credential: existing Basic Auth is viewing access only.
+        password=data.get('adminPassword'); stored=self.cfg.get('adminHash','')
+        if not isinstance(password,str) or not 1<=len(password)<=256 or ':' not in stored: raise Problem('Cần mật khẩu quản trị Mini NVR.',403)
+        with self.lock:
+            self.admin_failures=[t for t in self.admin_failures if time.monotonic()-t<60]
+            if len(self.admin_failures)>=5: raise Problem('Quá nhiều lần thử; đợi 60 giây.',429)
+            salt,digest=stored.split(':',1)
+            calc=hashlib.pbkdf2_hmac('sha256',password.encode(),bytes.fromhex(salt),300000).hex()
+            if not hmac.compare_digest(calc,digest):
+                self.admin_failures.append(time.monotonic()); raise Problem('Sai mật khẩu quản trị.',403)
+            self.admin_failures.clear()
+    def storage_ok(self):
+        return self.root.is_dir() and not self.root.is_symlink() and self.root.resolve()==self.root and (self.mount==Path('/') or self.mount.is_mount()) and (self.root==self.mount or self.mount in self.root.parents) and self.root.stat().st_dev==self.mount.stat().st_dev
+    def guard(self):
+        if not self.storage_ok(): raise Problem('Storage không được mount đúng; đã khóa ghi/xóa qua Web UI.',503)
+    @contextlib.contextmanager
+    def cleanup_lock(self):
+        self.guard()
+        with open(self.cfg['lock'],'r+') as f:
+            try: fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            except BlockingIOError: raise Problem('Cleanup đang chạy, thử lại sau.',409)
+            try: yield
+            finally: fcntl.flock(f,fcntl.LOCK_UN)
+    def scan(self,force=False):
+        self.guard()
+        with self.scan_lock:
+            if not force and time.monotonic()-self.scan_at<4: return self.snapshot
+            rows=[]; now=time.time()
+            for path in self.paths:
+                folder=self.root/path
+                if not folder.is_dir() or folder.is_symlink(): continue
+                group=[]
+                for p in folder.iterdir():
+                    t=timestamp(p.name)
+                    if t is None: continue
+                    try: s=p.lstat()
+                    except FileNotFoundError: continue
+                    if not stat.S_ISREG(s.st_mode): continue
+                    key=hashlib.sha256(f'{path}/{p.name}:{s.st_dev}:{s.st_ino}:{s.st_size}:{s.st_mtime_ns}'.encode()).hexdigest()[:32]
+                    group.append({'id':key,'path':path,'file':p.name,'start':t,'mtime':s.st_mtime,'mtime_ns':s.st_mtime_ns,'inode':s.st_ino,'dev':s.st_dev,'size':s.st_size,'allocated':max(s.st_size,s.st_blocks*512)})
+                group.sort(key=lambda r:r['start'])
+                for i,r in enumerate(group):
+                    newest=i==len(group)-1
+                    r['protected']=newest or now-r['mtime']<180
+                    r['playable']=r['size']>0 and (not newest or now-r['mtime']>120) and now-r['mtime']>4
+                    # Wall-clock approximation for overview only. ffprobe gives actual duration for playback.
+                    dur=max(0,min(180,r['mtime']-r['start']))
+                    if i+1<len(group): dur=min(dur,max(0,group[i+1]['start']-r['start']))
+                    r['duration']=dur
+                rows.extend(group)
+            self.snapshot=sorted(rows,key=lambda r:r['start']); self.scan_at=time.monotonic(); return self.snapshot
+    def find(self,key):
+        if not re.fullmatch('[0-9a-f]{32}',str(key)): raise Problem('ID bản ghi không hợp lệ.')
+        r=next((r for r in self.scan() if r['id']==key),None)
+        if not r: r=next((r for r in self.scan(True) if r['id']==key),None)
+        if not r: raise Problem('Bản ghi đã hết retention hoặc bị xóa.',404)
+        return r
+    def open_record(self,r):
+        self.guard(); folder=self.root/r['path']
+        if folder.is_symlink(): raise Problem('Storage path không an toàn.',409)
+        try:
+            fd=os.open(folder/r['file'],os.O_RDONLY|os.O_NOFOLLOW); f=os.fdopen(fd,'rb'); s=os.fstat(fd)
+            if (s.st_dev,s.st_ino,s.st_size,s.st_mtime_ns)!=(r['dev'],r['inode'],r['size'],r['mtime_ns']) or not stat.S_ISREG(s.st_mode): f.close(); raise Problem('Bản ghi đang thay đổi.',409)
+            return f
+        except FileNotFoundError: raise Problem('Bản ghi không còn tồn tại.',404)
+    def probe(self,r):
+        with self.lock:
+            if r['id'] in self.probes: self.probes.move_to_end(r['id']); return self.probes[r['id']]
+        with self.open_record(r) as f:
+            try:
+                p=subprocess.run(['ffprobe','-v','error','-select_streams','v:0','-show_entries','stream=codec_name,duration:format=duration','-of','json',f'/proc/self/fd/{f.fileno()}'],pass_fds=(f.fileno(),),capture_output=True,timeout=10,check=True)
+                data=json.loads(p.stdout); v=data['streams'][0]; dur=float(v.get('duration') or data['format']['duration']); codec=v['codec_name']
+                if not math.isfinite(dur) or not 0<dur<=600 or codec not in ('hevc','h264'): raise ValueError()
+                result=(dur,codec)
+            except Exception: raise Problem('Không đọc được H.264/H.265 hoặc duration của bản ghi.',422)
+        with self.lock:
+            self.probes[r['id']]=result
+            while len(self.probes)>4096: self.probes.popitem(last=False)
+        return result
+    def status(self):
+        valid=self.storage_ok(); rows=self.scan() if valid else []
+        with self.lock:
+            vals=[int(x) for x in Path('/proc/stat').read_text().splitlines()[0].split()[1:9]]; idle=vals[3]+vals[4]; total=sum(vals); cpu=None
+            if self.cpu_prev and total>self.cpu_prev[0]: cpu=round(100*(1-(idle-self.cpu_prev[1])/(total-self.cpu_prev[0])),1)
+            self.cpu_prev=(total,idle); settings=json.loads(json.dumps(self.settings))
+        mem={line.split(':')[0]:int(line.split()[1])*1024 for line in Path('/proc/meminfo').read_text().splitlines() if ':' in line and len(line.split())>=2}
+        try:
+            conf={p['name']:p for p in (mtx('/config/paths/list?itemsPerPage=100').get('items') or [])}; states={p['name']:p for p in (mtx('/paths/list?itemsPerPage=100').get('items') or [])}; api=True
+        except Problem: conf={}; states={}; api=False
+        cameras=[]
+        for i,c in enumerate(self.cams):
+            streams=[]
+            for p in (c,c+'hd'):
+                rr=[r for r in rows if r['path']==p]; cf=conf.get(p,{}); st=states.get(p,{}); online=bool(st.get('online',st.get('ready',False)))
+                last=max((r['mtime'] for r in rr),default=0); archived=bool(self.registry.get(c,{}).get('archived')); rec=(False if archived and api and p not in conf else cf.get('record')) if p in self.paths else False; recent=last>time.time()-180
+                streams.append({'path':p,'online':online if api else None,'record':rec,'onDemand':cf.get('sourceOnDemand'),'tracks':st.get('tracks') or [],'files':len(rr),'bytes':sum(r['allocated'] for r in rr),'last':last or None,'recent':recent,'state':('UNAVAILABLE' if p not in self.paths else 'UNKNOWN' if not api else 'ARCHIVED' if archived and p not in conf else 'ONLINE' if online else 'IDLE' if cf.get('sourceOnDemand') else 'OFFLINE')})
+            mode=next((m for m,pair in MODES.items() if tuple(x['record'] for x in streams)==pair and all(x['record'] is not None for x in streams)),None)
+            cameras.append({'name':c,'channel':self.registry.get(c,{}).get('channel',9 if i==7 else i+1),'label':self.registry.get(c,{}).get('label',c.upper()),'dynamic':c in self.registry,'archived':bool(self.registry.get(c,{}).get('archived')),'hasHD':self.has_hd(c),'streams':streams,'mode':mode,'managed':settings['modes'].get(c),'bytes':sum(x['bytes'] for x in streams),'quotaGiB':settings['cameraGiB'].get(c,0)})
+        forecast=self.forecast(rows,conf,cameras,settings,valid) if api and valid else {}
+        return {'forecast':forecast,'time':time.time(),'host':socket.gethostname(),'cpu':cpu,'cores':os.cpu_count(),'ram':{'total':mem['MemTotal'],'available':mem['MemAvailable'],'used':mem['MemTotal']-mem['MemAvailable']},'swap':{'total':mem['SwapTotal'],'used':mem['SwapTotal']-mem['SwapFree']},'load':os.getloadavg(),'uptime':float(Path('/proc/uptime').read_text().split()[0]),'rootDisk':disk('/'),'storageDisk':disk(self.root) if valid else None,'storageOK':valid,'storagePath':str(self.root),'hardGiB':self.hard,'settings':settings,'totalBytes':sum(r['allocated'] for r in rows),'fileCount':len(rows),'protectedCount':sum(r['protected'] for r in rows),'api':api,'cameras':cameras,'lastQuota':self.last_quota,'lastMode':self.last_mode}
+    def timeline(self,path,start,end):
+        if path not in self.paths or not 0<end-start<=86401: raise Problem('Khoảng thời gian hoặc camera không hợp lệ.')
+        rows=[r for r in self.scan() if r['path']==path and r['start']<end and r['start']+max(r['duration'],1)>start]
+        return [{'id':r['id'],'start':r['start'],'duration':r['duration'],'bytes':r['size'],'playable':r['playable'],'protected':r['protected']} for r in rows]
+    def playlist(self,path,start,minutes):
+        if path not in self.paths: raise Problem('Camera không hợp lệ.')
+        end=start+number(minutes,1,60,'Thời lượng')*60
+        rows=[r for r in self.scan(True) if r['path']==path and r['playable'] and r['start']<end and r['start']+max(r['duration'],1)>start-1]
+        rows=rows[:100]; items=[]; offset=0
+        for r in rows:
+            try: dur,codec=self.probe(r)
+            except Problem: continue
+            if r['start']+dur<=start: continue
+            items.append({'id':r['id'],'start':r['start'],'duration':dur,'codec':codec,'offset':offset}); offset+=dur
+        if not items: raise Problem('Không có file đã hoàn thành có thể phát trong khoảng này.',404)
+        # Mixed codec playlists are not portable; stop at a change.
+        first=items[0]['codec']; cut=next((i for i,x in enumerate(items) if x['codec']!=first),len(items)); items=items[:cut]
+        token=secrets.token_urlsafe(18)
+        with self.lock:
+            self.sessions={k:v for k,v in self.sessions.items() if v['expires']>time.time()}
+            while len(self.sessions)>=24: self.sessions.pop(next(iter(self.sessions)))
+            self.sessions[token]={'expires':time.time()+3600,'items':items}
+        return {'url':f'/nvr/vod/{token}/index.m3u8','segments':items,'seek':max(0,min(items[0]['duration']-0.1,start-items[0]['start'])),'videoOnly':True,'codec':first,'truncated':cut<len(rows)}
+    def manifest(self,token):
+        with self.lock: s=self.sessions.get(token)
+        if not s or s['expires']<time.time(): raise Problem('Phiên playback đã hết hạn.',404)
+        items=s['items']; out=['#EXTM3U','#EXT-X-VERSION:7','#EXT-X-PLAYLIST-TYPE:VOD','#EXT-X-MEDIA-SEQUENCE:0',f'#EXT-X-TARGETDURATION:{math.ceil(max(i["duration"] for i in items))}']
+        for i,x in enumerate(items):
+            if i: out.append('#EXT-X-DISCONTINUITY')
+            out.extend([f'#EXT-X-MAP:URI="/nvr/vod/{token}/{x["id"]}/init.mp4"',f'#EXT-X-PROGRAM-DATE-TIME:{iso(x["start"])}',f'#EXTINF:{x["duration"]:.6f},',f'/nvr/vod/{token}/{x["id"]}/media.m4s'])
+        return ('\n'.join(out+['#EXT-X-ENDLIST',''])).encode()
+    @staticmethod
+    def split_mp4(f):
+        f.seek(0,2); end=f.tell(); f.seek(0); pos=0; found=False
+        while pos+8<=end:
+            f.seek(pos); size,typ=struct.unpack('>I4s',f.read(8)); header=8
+            if size==1: size=struct.unpack('>Q',f.read(8))[0]; header=16
+            if size==0: size=end-pos
+            if size<header or pos+size>end: break
+            if typ==b'moov': found=True
+            if typ==b'moof' and found and pos>0: return pos,end
+            pos+=size
+        raise Problem('Không tạo được fMP4 HLS hợp lệ.',422)
+    def vod_file(self,token,key,part):
+        with self.lock: s=self.sessions.get(token)
+        if not s or s['expires']<time.time() or not any(i['id']==key for i in s['items']): raise Problem('Phiên playback không hợp lệ.',404)
+        r=self.find(key); dur,codec=self.probe(r); dest=self.cache/(key+'.mp4')
+        with self.remux_lock:
+            if not dest.exists():
+                if r['size']>48*MIB: raise Problem('Segment lớn hơn 48 MiB; dùng tải file hoặc giảm segment duration.',413)
+                files=sorted(self.cache.glob('*.mp4'),key=lambda p:p.stat().st_mtime)
+                total=sum(p.stat().st_size for p in files)
+                for p in files:
+                    if total+48*MIB<=96*MIB: break
+                    total-=p.stat().st_size; p.unlink(missing_ok=True)
+                tmp=self.cache/(key+'.tmp')
+                try:
+                    with self.open_record(r) as f:
+                        cmd=['ffmpeg','-nostdin','-v','error','-y','-i',f'/proc/self/fd/{f.fileno()}','-map','0:v:0','-c:v','copy','-an','-sn','-dn','-tag:v','hvc1' if codec=='hevc' else 'avc1','-movflags','+frag_keyframe+empty_moov+default_base_moof+skip_trailer','-frag_duration','1000000','-fs',str(48*MIB),'-f','mp4',str(tmp)]
+                        subprocess.run(cmd,pass_fds=(f.fileno(),),stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,timeout=25)
+                    if tmp.stat().st_size>=47*MIB: raise Problem('Segment remux quá lớn.',413)
+                    with tmp.open('rb') as f: self.split_mp4(f)
+                    os.replace(tmp,dest)
+                except Problem: raise
+                except Exception: raise Problem('Không remux được HLS; thử tải file gốc.',422)
+                finally: tmp.unlink(missing_ok=True)
+            os.utime(dest,None); f=dest.open('rb'); init,end=self.split_mp4(f)
+            return f, (0,init) if part=='init.mp4' else (init,end-init)
+    def delete_plan(self,data):
+        scope=data.get('camera','all'); quality=data.get('quality','all'); method=data.get('method')
+        if scope not in ['all']+self.cams or quality not in ('all','sd','hd'): raise Problem('Camera/stream không hợp lệ.')
+        rows=[r for r in self.scan(True) if not r['protected'] and (scope=='all' or r['path'] in (scope,scope+'hd')) and (quality=='all' or r['path'].endswith('hd')==(quality=='hd'))]
+        if method=='range':
+            start,end=epoch(data.get('start')),epoch(data.get('end'))
+            if end<=start: raise Problem('Khoảng xóa không hợp lệ.')
+            # Only wholly contained segments, approximate end conservatively with mtime.
+            rows=[r for r in rows if r['start']>=start and max(r['start']+r['duration'],r['mtime'])<=end]
+        elif method=='oldest':
+            target=number(data.get('gib'),0.001,100000,'Dung lượng xóa')*GIB; picked=[]; total=0
+            for r in rows:
+                if total>=target: break
+                picked.append(r); total+=r['allocated']
+            rows=picked
+        else: raise Problem('Chọn phương thức xóa.')
+        token=secrets.token_urlsafe(18)
+        with self.lock:
+            self.plans={k:v for k,v in self.plans.items() if v['expires']>time.time()}
+            while len(self.plans)>=20: self.plans.pop(next(iter(self.plans)))
+            self.plans[token]={'expires':time.time()+120,'ids':{r['id'] for r in rows}}
+        return {'token':token,'count':len(rows),'bytes':sum(r['allocated'] for r in rows),'first':rows[0]['start'] if rows else None,'last':rows[-1]['start'] if rows else None,'expiresIn':120}
+    def remove(self,rows):
+        count=0; freed=0
+        for r in rows:
+            if r['protected']: continue
+            try:
+                with self.open_record(r):
+                    p=self.root/r['path']/r['file']; s=p.lstat()
+                    if time.time()-s.st_mtime<180 or (s.st_ino,s.st_mtime_ns)!=(r['inode'],r['mtime_ns']): continue
+                    p.unlink(); count+=1; freed+=r['allocated']
+            except (OSError,Problem): continue
+        self.scan_at=0
+        return {'count':count,'bytes':freed}
+    def delete_commit(self,data):
+        if data.get('confirm')!='DELETE': raise Problem('Cần xác nhận DELETE.')
+        with self.cleanup_lock():
+            with self.lock: plan=self.plans.pop(str(data.get('token')),None)
+            if not plan or plan['expires']<time.time(): raise Problem('Bản xem trước hết hạn. Tạo lại.',409)
+            result=self.remove([r for r in self.scan(True) if r['id'] in plan['ids']]); print(f'Manual deletion: {result}',flush=True); return result
+    def quotas(self,data):
+        self.guard(); total=number(data.get('totalGiB'),0.05,self.hard,'Giới hạn tổng GiB'); q=data.get('cameraGiB')
+        if not isinstance(q,dict) or set(q)!=set(self.cams): raise Problem('Thiếu quota camera.')
+        cam={c:number(q[c],0,self.hard,c) for c in self.cams}
+        if any(v>total for v in cam.values()): raise Problem('Quota camera không được vượt giới hạn tổng.')
+        if data.get('confirm')!='APPLY': raise Problem('Cần xác nhận APPLY.')
+        with self.lock:
+            self.settings.update(totalGiB=total,cameraGiB=cam); atomic_json(self.settings_file,self.settings)
+        return {'ok':True}
+    def quota_cycle(self):
+        with self.lock: settings=json.loads(json.dumps(self.settings))
+        rows=self.scan(True); total=sum(r['allocated'] for r in rows)
+        if total<=settings['totalGiB']*GIB and all(not q or sum(r['allocated'] for r in rows if r['path'] in (c,c+'hd'))<=q*GIB for c,q in settings['cameraGiB'].items()): self.last_quota='OK — trong giới hạn'; return
+        with self.cleanup_lock():
+            rows=self.scan(True); chosen={}; total=sum(r['allocated'] for r in rows)
+            for c,q in settings['cameraGiB'].items():
+                if not q: continue
+                used=sum(r['allocated'] for r in rows if r['path'] in (c,c+'hd'))
+                for r in rows:
+                    if used<=q*GIB: break
+                    if not r['protected'] and r['path'] in (c,c+'hd'): chosen[r['id']]=r; used-=r['allocated']; total-=r['allocated']
+            for r in rows:
+                if total<=settings['totalGiB']*GIB: break
+                if not r['protected'] and r['id'] not in chosen: chosen[r['id']]=r; total-=r['allocated']
+            result=self.remove(chosen.values()); remaining=self.scan(True); over=sum(r['allocated'] for r in remaining)>settings['totalGiB']*GIB or any(q and sum(r['allocated'] for r in remaining if r['path'] in (c,c+'hd'))>q*GIB for c,q in settings['cameraGiB'].items())
+            self.last_quota=('CẢNH BÁO: vẫn vượt quota (file được bảo vệ). ' if over else 'OK. ')+f'Đã xóa {result["count"]} file.'
+            if result['count']: print('Quota cleanup:',result,flush=True)
+    def apply_mode(self,c,mode):
+        actual={p['name']:p for p in (mtx('/config/paths/list?itemsPerPage=100').get('items') or [])}; pair=MODES[mode]; targets=[(p,v) for p,v in zip((c,c+'hd'),pair) if p in self.paths]; previous={}
+        if pair[1] and not self.has_hd(c): raise Problem('Camera chưa có Main-stream.',409)
+        for p,v in targets:
+            if p not in actual: raise Problem('Thiếu path '+p,409)
+            previous[p]={'record':bool(actual[p]['record']),'sourceOnDemand':bool(actual[p]['sourceOnDemand'])}
+        if all(previous[p]=={'record':v,'sourceOnDemand':not v} for p,v in targets): return
+        if any(pair):
+            self.guard()
+            if disk('/')['free']<3*GIB or disk(self.root)['free']<2*GIB: raise Problem('Không đủ dung lượng an toàn để bật ghi hình.',409)
+        changed=[]
+        try:
+            for p,v in sorted(targets,key=lambda x:not x[1]):
+                patch={'record':v,'sourceOnDemand':not v}
+                if previous[p]!=patch:
+                    changed.append(p); mtx('/config/paths/patch/'+p,patch)
+        except Problem:
+            for p in reversed(changed):
+                try: mtx('/config/paths/patch/'+p,previous[p])
+                except Problem: pass
+            raise Problem('Apply thất bại; đã thử rollback. Kiểm tra trạng thái thực tế.',503)
+    def mode(self,data):
+        c=data.get('camera'); mode=data.get('mode')
+        if c not in self.cams or mode not in list(MODES)+['YAML'] or data.get('confirm')!='APPLY': raise Problem('Mode hoặc xác nhận không hợp lệ.')
+        if self.registry.get(c,{}).get('archived'): raise Problem('Camera đã lưu trữ; khôi phục trước khi đổi mode.',409)
+        if c in self.registry and mode=='YAML': raise Problem('Camera thêm qua Web phải chọn mode cụ thể.')
+        if mode in ('HD','BOTH') and data.get('acceptHD') is not True: raise Problem('Cần xác nhận băng thông và dung lượng HD.')
+        with self.mode_lock:
+            if self.registry.get(c,{}).get('archived'): raise Problem('Camera đã lưu trữ.',409)
+            if mode!='YAML': self.apply_mode(c,mode)
+            with self.lock:
+                if mode=='YAML': self.settings['modes'].pop(c,None)
+                else: self.settings['modes'][c]=mode
+                atomic_json(self.settings_file,self.settings)
+            self.last_mode=f'{c}: {mode}'; print('Recording mode:',c,mode,flush=True)
+        return {'ok':True}
+    def worker(self):
+        while True:
+            try: self.quota_cycle()
+            except Exception as e: self.last_quota=str(e) if isinstance(e,Problem) else 'Cleanup error; xem journal.'
+            try:
+                with self.mode_lock:
+                    self.reconcile_cameras()
+                    with self.lock: modes=dict(self.settings['modes'])
+                    for c,m in modes.items():
+                        if c not in self.registry: self.apply_mode(c,m)
+                if modes: self.last_mode='OK — managed modes synchronized'
+            except Exception as e: self.last_mode=str(e) if isinstance(e,Problem) else 'Mode reconcile error'
+            time.sleep(30)
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version='HTTP/1.1'
+    server_version='MiniNVR/2.3'
+    def log_message(self,fmt,*args): pass  # Never log URLs/credentials.
+    @property
+    def n(self): return self.server.nvr
+    def send_data(self,data,ctype='application/json',status=200):
+        if not isinstance(data,bytes): data=json.dumps(data,ensure_ascii=False,allow_nan=False).encode()
+        self.send_response(status); self.send_header('Content-Type',ctype); self.send_header('Content-Length',str(len(data))); self.send_header('Cache-Control','no-store'); self.send_header('X-Content-Type-Options','nosniff'); self.end_headers()
+        if self.command!='HEAD': self.wfile.write(data)
+    def serve_file(self,f,base,size,ctype,download=None):
+        with f:
+            if size<=0: raise Problem('File rỗng.',404)
+            start=0; end=size-1; code=200; ran=self.headers.get('Range')
+            if ran:
+                m=re.fullmatch(r'bytes=(\d*)-(\d*)',ran.strip())
+                try:
+                    if not m or not (m[1] or m[2]): raise ValueError()
+                    if m[1]: start=int(m[1]); end=min(end,int(m[2])) if m[2] else end
+                    else: start=max(0,size-int(m[2]))
+                    if start>=size or end<start: raise ValueError()
+                except ValueError:
+                    self.send_response(416); self.send_header('Content-Range',f'bytes */{size}'); self.send_header('Content-Length','0'); self.end_headers(); return
+                code=206
+            self.send_response(code); self.send_header('Content-Type',ctype); self.send_header('Accept-Ranges','bytes'); self.send_header('Content-Length',str(end-start+1)); self.send_header('Cache-Control','no-store'); self.send_header('X-Content-Type-Options','nosniff')
+            if code==206: self.send_header('Content-Range',f'bytes {start}-{end}/{size}')
+            if download: self.send_header('Content-Disposition',f'attachment; filename="{download}"')
+            self.end_headers()
+            if self.command=='HEAD': return
+            f.seek(base+start); left=end-start+1
+            while left:
+                buf=f.read(min(left,256*1024))
+                if not buf: break
+                self.wfile.write(buf); left-=len(buf)
+    def request_body(self):
+        if self.headers.get('X-NVR-Action')!='1' or self.headers.get('Content-Type','').split(';')[0]!='application/json': raise Problem('Thiếu CSRF header.',403)
+        origin=self.headers.get('Origin')
+        if origin and urlsplit(origin).netloc.lower()!=self.headers.get('Host','').lower(): raise Problem('Origin không hợp lệ.',403)
+        try:
+            length=int(self.headers.get('Content-Length','0'))
+            if not 0<length<=512*1024: raise ValueError()
+            data=json.loads(self.rfile.read(length))
+            if not isinstance(data,dict): raise ValueError()
+            return data
+        except (ValueError,TypeError): raise Problem('JSON không hợp lệ.')
+    def run_route(self):
+        u=urlsplit(self.path); p=u.path; q=parse_qs(u.query); val=lambda k,d=None:q.get(k,[d])[0]
+        if self.command in ('GET','HEAD'):
+            if p=='/nvr/status': return self.send_data(self.n.status())
+            if p=='/nvr/timeline': return self.send_data(self.n.timeline(val('path'),epoch(val('start')),epoch(val('end'))))
+            if p=='/nvr/health': return self.send_data({'ok':True,'storageOK':self.n.storage_ok()})
+            m=re.fullmatch(r'/nvr/file/([0-9a-f]{32})',p)
+            if m:
+                r=self.n.find(m[1]);
+                if not r['playable']: raise Problem('File chưa hoàn thành.',409)
+                return self.serve_file(self.n.open_record(r),0,r['size'],'video/mp4' if r['file'].endswith('.mp4') else 'video/mp2t',r['path']+'_'+r['file'] if val('download')=='1' else None)
+            m=re.fullmatch(r'/nvr/vod/([A-Za-z0-9_-]{24})/index\.m3u8',p)
+            if m: return self.send_data(self.n.manifest(m[1]),'application/vnd.apple.mpegurl')
+            m=re.fullmatch(r'/nvr/vod/([A-Za-z0-9_-]{24})/([0-9a-f]{32})/(init\.mp4|media\.m4s)',p)
+            if m:
+                f,(base,size)=self.n.vod_file(*m.groups()); return self.serve_file(f,base,size,'video/mp4')
+        elif self.command=='POST':
+            data=self.request_body()
+            if p=='/nvr/playlist': return self.send_data(self.n.playlist(data.get('path'),epoch(data.get('start')),data.get('minutes')))
+            if p=='/nvr/delete/preview': return self.send_data(self.n.delete_plan(data))
+            if p in ('/nvr/delete/commit','/nvr/quotas','/nvr/mode','/nvr/cameras/add','/nvr/cameras/edit','/nvr/cameras/archive','/nvr/cameras/test','/nvr/config/export','/nvr/config/import','/nvr/config/password'): self.n.check_admin(data)
+            if p=='/nvr/delete/commit': return self.send_data(self.n.delete_commit(data))
+            if p=='/nvr/quotas': return self.send_data(self.n.quotas(data))
+            if p=='/nvr/mode': return self.send_data(self.n.mode(data))
+            if p=='/nvr/cameras/add': return self.send_data(self.n.add_camera(data))
+            if p=='/nvr/cameras/edit': return self.send_data(self.n.edit_camera(data))
+            if p=='/nvr/cameras/archive': return self.send_data(self.n.archive_camera(data))
+            if p=='/nvr/cameras/test': return self.send_data(self.n.test_camera(data))
+            if p=='/nvr/config/export': return self.send_data(self.n.export_config(data))
+            if p=='/nvr/config/import': return self.send_data(self.n.import_config(data))
+            if p=='/nvr/config/password': return self.send_data(self.n.change_password(data))
+        raise Problem('Endpoint không tồn tại.',404)
+    def dispatch(self):
+        try: self.run_route()
+        except (BrokenPipeError,ConnectionResetError,TimeoutError): pass
+        except Problem as e:
+            self.close_connection=True
+            self.send_data({'error':str(e)},status=e.code)
+        except Exception as e:
+            print('Request failed:',type(e).__name__,flush=True); self.send_data({'error':'Lỗi backend; xem journal.'},status=500)
+    do_GET=do_HEAD=do_POST=dispatch
+
+class Server(ThreadingHTTPServer):
+    daemon_threads=True; request_queue_size=32
+    def __init__(self,*a,**kw): self.slots=threading.BoundedSemaphore(12); super().__init__(*a,**kw)
+    def process_request(self,request,client_address):
+        if not self.slots.acquire(False):
+            try: request.sendall(b'HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
+            finally: self.shutdown_request(request)
+            return
+        super().process_request(request,client_address)
+    def process_request_thread(self,*a):
+        try: super().process_request_thread(*a)
+        finally: self.slots.release()
+    def get_request(self):
+        s,a=super().get_request(); s.settimeout(40); return s,a
+
+if __name__=='__main__':
+    parser=argparse.ArgumentParser(); parser.add_argument('--config',default=str(Path(__file__).resolve().parent.parent/'config/mini-nvr.json')); parser.add_argument('--no-worker',action='store_true'); args=parser.parse_args()
+    cfg=json.loads(Path(args.config).read_text()); cfg['_configFile']=args.config; app=NVR(cfg); server=Server(('127.0.0.1',int(cfg.get('port',8091))),Handler); server.nvr=app
+    if not args.no_worker: threading.Thread(target=app.worker,daemon=True).start()
+    print('Mini NVR listening on loopback',flush=True); server.serve_forever()
