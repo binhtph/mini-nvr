@@ -8,3 +8,9 @@ dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);bo
 .playbackframe video[data-aspect="16:9"]{object-fit:fill;max-width:112vh;aspect-ratio:16/9;height:auto}
 .playbackframe video[data-aspect="4:3"]{object-fit:fill;max-width:84vh;aspect-ratio:4/3;height:auto}
 .playbackframe video[data-aspect="crop"]{object-fit:cover;max-width:112vh;aspect-ratio:16/9;height:auto}
+
+/* Fix single-camera aspect ratio and background */
+.livegrid[data-layout="1"] iframe {
+    width: min(100%, 115.5556vh);
+    margin-inline: auto;
+}

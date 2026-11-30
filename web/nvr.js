@@ -26,9 +26,11 @@ function applyLiveAspect(frame,ratio){
  try{
   const doc=frame.contentDocument;if(!doc?.head)return;
   let style=doc.getElementById('mini-nvr-aspect');if(!style){style=doc.createElement('style');style.id='mini-nvr-aspect';doc.head.append(style);}
-  if(ratio==='auto'){style.textContent='';return;}
+  const bg = 'html, body { background: #020508 !important; }';
+  if(ratio==='auto'){style.textContent=bg;return;}
   const dims=ratio==='4:3'?[133.333333,75]:[177.777778,56.25];
   style.textContent=ratio==='crop'?'video { position:absolute !important;inset:0 !important;margin:auto !important;width:100% !important;height:100% !important;max-width:none !important;max-height:none !important;object-fit:cover !important; }':`video { position:absolute !important;inset:0 !important;margin:auto !important;width:min(100vw,${dims[0]}vh) !important;height:min(100vh,${dims[1]}vw) !important;max-width:none !important;max-height:none !important;object-fit:fill !important; }`;
+  style.textContent = bg + style.textContent;
  }catch(e){console.warn('Mini NVR: không áp dụng được tỷ lệ iframe',e.name);}
 }
 function applyPlaybackAspect(){const v=$('player');const selected=$('pbAspect').value;const ratio=selected==='inherit'?effectiveAspect($('pbCam').value,$('pbQuality').value):selected;v.dataset.aspect=ratio;$('pbAspectHint').textContent='Đang dùng: '+aspectLabel(ratio);}
