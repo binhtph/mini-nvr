@@ -30,6 +30,14 @@ with sync_playwright() as p:
     page.locator('button[data-tab="settings"]').click();assert page.locator('.event-source-row').count()==2
     assert page.locator('#eventHealthRows tr').count()==2
     assert 'ALWAYS' in page.locator('#eventHealthRows').inner_text()
+    # Provider controls + header refresh are tested without sending production credentials.
+    page.locator('#eventNew').click();page.locator('#eventProvider').select_option('software');assert page.locator('#extraFps').is_visible() and page.locator('#extraROI').is_visible() and not page.locator('#eventUrl').is_visible()
+    page.locator('#eventProvider').select_option('homeassistant');assert page.locator('#eventUrl').is_visible() and page.locator('#extraOn').is_visible() and not page.locator('#extraFps').is_visible()
+    page.locator('#eventProvider').select_option('onvif');assert page.locator('#extraNat').is_visible() and page.locator('#extraTopic').is_visible()
+    page.locator('#eventProvider').select_option('mqtt');assert page.locator('#eventOn').input_value()=='ON'
+    page.locator('#eventProvider').select_option('webhook');page.locator('#eventTokenGenerate').click();assert len(page.locator('#eventPass').input_value())==64
+    assert page.locator('#manualCamera option').count()==2
+    page.evaluate('refreshStatus()');page.wait_for_timeout(200);assert page.locator('#manualCamera option').count()==2
     assert not errors,errors
     print('PASS Chromium mock DOM: 8-camera header, per-source fallback, refresh preserves iframe, filters, source list')
     b.close()

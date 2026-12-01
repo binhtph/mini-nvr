@@ -1,16 +1,16 @@
-# Mini NVR v2.7.1 — Unified Event Health & Compact Live Header
+# Mini NVR v2.7.2 — Unified Multi-Protocol Event Engine (release candidate)
 
-Lightweight Linux RTSP NVR — MediaMTX 1.21.4, Python, Nginx, FFmpeg. This release is an in-place upgrade from v2.7 Unified (`VERSION=2.7.1`), with read-only DVR Motion Detection health checks, conservative event fallback, explicit actual recording indicators and a compact camera header. Multi-source, audio, calendar, and maintenance helpers from Unified are preserved.
+Lightweight Linux RTSP NVR — MediaMTX 1.21.4, Python, Nginx, FFmpeg. This release is an in-place upgrade from v2.7.1 (`VERSION=2.7.2`), with seven event provider choices, preserved ISAPI health checks, conservative fallback, and existing recording/audio/storage features. Local tests passed as listed in TEST-RESULTS.md; real HA1 acceptance is required. See section 12 for full Vietnamese multi-provider setup and acceptance procedures.
 
 ## 1. Features and limits
 
 - Up to 32 cameras (including archived), SD/HD separately, 1/4/8 Live View with pagination, aspect ratio per stream, smart AAC audio for one Live camera at a time.
 - Continuous recording: OFF, SD, HD, BOTH. Event recording: EVENT_SD, EVENT_HD, SD_EVENT_HD (continuous SD + event HD). No video transcoding; only audio transcodes when required. H.264/H.265 playback depends on browser/device support.
-- Up to 8 independent **Hikvision ISAPI HTTPS/Digest sources**; each has its own credentials, mapping, post-recording (15–120 s), heartbeat timeout (20–180 s, default 35), reconnect delay (2–60 s, default 3) and TLS policy. One camera can be mapped to only one source. Different sources may use the same channel ID. No ONVIF or proprietary EZVIZ event integration in this release.
+- Up to 8 configured event sources total: ISAPI HTTPS/Digest, ONVIF PullPoint, Software Motion, Home Assistant WebSocket, MQTT, HTTP Webhook, and Manual Only. Each camera has one automatic source; manual triggers may overlay it. Multiple cameras may share one HA entity or MQTT topic. Automatic cross-provider OR/AND/failover and ONVIF topic auto-discovery are not implemented in this candidate; Home Assistant entity selection is available after initial connection. Different ISAPI sources may use the same channel ID. See section 12.
 - Motion event VMD/active starts or extends recording; repeated notifications merge. No VMD for the post interval stops event recording. A heartbeat does not extend it. No RTSP channel 103 required. No HD pre-record buffer. HD on-demand startup/keyframe/API delays can miss the first seconds. If a source fails, mapping is missing/invalid, or idle event configuration is not verified READY, its Event Mode cameras fall back to continuous SD, subject to available storage; other sources continue independently.
 - Live header: SD/HD = stream state (IDLE is normal for on-demand). REC SD / REC HD / REC SD+HD = recording evidence: API record enabled, online, valid storage, file updated within 180 seconds. WAIT SD/HD = recording enabled but not yet confirmed; REC ? = unknown API state; REC OFF = neither configured to record. REC is evidence, not proof of every frame. The viewed SD/HD stream and the configured recording mode remain independent. Fullscreen sits next to the name; indicators use a second compact row, wrapping on very narrow screens. A single filtered camera uses a full-width tile. AUD describes the viewed track, not guaranteed browser playback. Status updates every 10s without recreating live iframe. Filter uses a snapshot on Apply.
 - Event configuration health: read-only HTTPS/Digest GETs with each source's existing TLS policy. EVT RDY = Motion enabled, Center enabled, recognized arming schedule currently active; EVT DIS = explicit DVR Motion OFF; EVT CTR = missing Center linkage in recognized trigger; EVT SCH = outside recognized schedule; EVT ? = missing, unrecognized, stale or unreadable information; EVT ERR = disconnected/unmapped; EVT OFF = Mini NVR Event Mode disabled. MOT/POST indicate received VMD/post timer. FB indicates SD fallback requested, not proof of successful SD writes. Last VMD comes from received event history. Connection/Ready does not prove the detector will trigger. No DVR configuration is changed.
-- Playback: calendar green = ready recording, yellow = pending, orange = VMD history; separate SD/HD selection; timeline seeks to recorded segments. History per source keeps up to 2,000 completed events in 7 days (active event in RAM); an event marker does not guarantee video still exists. HLS fMP4 supports AAC copy and G711 to AAC, preserves video; MP4 Range/Blob original, download original or compatible MP4/AAC (single segment, size limits). Playlist stops at incompatible codec/audio layout changes. No automatic long clip concatenation.
+- Playback: calendar green = ready recording, yellow = pending, orange = event history; separate SD/HD selection; timeline seeks to recorded segments. History per source keeps up to 2,000 completed events in 7 days (active event in RAM); an event marker does not guarantee video still exists. HLS fMP4 supports AAC copy and G711 to AAC, preserves video; MP4 Range/Blob original, download original or compatible MP4/AAC (single segment, size limits). Playlist stops at incompatible codec/audio layout changes. No automatic long clip concatenation.
 - Storage quotas total/per camera, independent cron guard every minute, automatic cleanup, explicit preview/delete, archive/remove camera. 3 GiB free eMMC and 2 GiB free recording filesystem required; newest/recent recordings protected from cleanup. A safety stop requires manual verification before restart. Max recording age and quota are independent, whichever expires first. Event bitrate varies; forecast only reflects currently recording streams with enough completed samples.
 - Admin session separate from viewer login, encrypted portable config backup (AES-256-GCM / PBKDF2 600,000), full project snapshot via age, local rollback, resume and uninstall. One Mini NVR instance per host (fixed port/container/service names). No automated backup scheduler, no blind overwrite restore, no factory reset, no multi-user RBAC.
 
@@ -68,9 +68,9 @@ Set stable UUID mount in `/etc/fstab` yourself and verify reboot before producti
 Unzip release into a separate **source** directory:
 
 ```bash
-mkdir -p /tmp/mini-nvr-271
-unzip -o /tmp/mini-nvr-2.7.1.zip -d /tmp/mini-nvr-271
-cd /tmp/mini-nvr-271/mini-nvr
+mkdir -p /tmp/mini-nvr-272
+unzip -o /tmp/mini-nvr-2.7.2.zip -d /tmp/mini-nvr-272
+cd /tmp/mini-nvr-272/mini-nvr
 bash fresh-install.sh --project-dir /home/binh/mini-nvr
 ```
 
@@ -78,13 +78,13 @@ Fresh prompts: type `FRESH`, recording directory `/mnt/sdcard/recordings` (must 
 
 Installer creates compose/YAML, `.env`, registry/config, cron guard, Nginx Basic Auth and backend unit. MediaMTX images pulled via Docker. External mount must be correct and pre-mounted; `.storage-mount` records mountpoint. Configure sources and recording modes manually after fresh install; no automatic Motion Detection changes on DVR.
 
-## 5. Upgrade v2.6 / v2.7 / v2.7 Unified to v2.7.1
+## 5. Upgrade v2.6 / v2.7 / v2.7 Unified / v2.7.1 to v2.7.2
 
 1. Export encrypted config from Web UI; save important video separately. Optional full snapshot (older runtime may have older backup helper). Confirm `df -h / /mnt/sdcard`, `findmnt /mnt/sdcard`, `./status.sh` and `curl -fsS http://127.0.0.1:8091/nvr/health`.
 2. Unzip unified ZIP to **new** source directory as in section 4, then run:
 
 ```bash
-cd /tmp/mini-nvr-271/mini-nvr
+cd /tmp/mini-nvr-272/mini-nvr
 bash install.sh --project-dir /home/binh/mini-nvr
 ```
 
@@ -100,7 +100,7 @@ grep '^RECORDINGS_' .env
 grep recordDeleteAfter mediamtx.yml
 ```
 
-Expected `2.7.1`, `storageOK: true`, `RECORDINGS_DIR=/mnt/sdcard/recordings`, 20 GiB on HA1 (retention is your existing configuration). Refresh browser Ctrl+F5. Check 10 cameras and selected playback; verify status badges and existing ISAPI source. The upgrade does not deliberately restart MediaMTX; if stale bind is detected, stop and recreate MediaMTX manually only after verifying actual mounted storage, with recording interruption.
+Expected `2.7.2`, `storageOK: true`, `RECORDINGS_DIR=/mnt/sdcard/recordings`, 20 GiB on HA1 (retention is your existing configuration). Refresh browser Ctrl+F5. Check 10 cameras and selected playback; verify status badges and existing ISAPI source. The upgrade does not deliberately restart MediaMTX; if stale bind is detected, stop and recreate MediaMTX manually only after verifying actual mounted storage, with recording interruption.
 
 ### Interrupted / incomplete install or removed containers
 
@@ -154,9 +154,9 @@ Save enables source. Edit then Test/reconnect restarts that listener; watch Conn
 | EVENT_HD | OFF | HD | SD |
 | SD_EVENT_HD | SD | SD+HD | SD |
 
-HA1 recommendation: CAM01–07 = test `SD + Event HD` one at a time; CAM08 Yoosee via DVR channel RTSP 9 = HD if audio needed (SD had no audio). Map CAM08 only after its ISAPI event channel verified. CAM09 independent Hikvision IP = HD, separate source if supported and tested; CAM10 EZVIZ AAC = SD, no event source unless supported ISAPI (not assumed). Camera RTSP source independent of event source. Source failure fallback is always SD in unified release. If backend stops completely MediaMTX may keep last mode; independent storage guard still runs. No high-availability guarantee.
+HA1 recommendation: CAM01–07 = test `SD + Event HD` one at a time; CAM08 Yoosee via DVR channel RTSP 9 = HD if audio needed (SD had no audio). Map CAM08 only after its ISAPI event channel verified. CAM09 independent Hikvision IP = HD, separate source if supported and tested; CAM10 EZVIZ AAC = SD until Software Motion acceptance; then SD + Event HD (ONVIF not confirmed). Camera RTSP source independent of event source. Source failure fallback is always SD in unified release. If backend stops completely MediaMTX may keep last mode; independent storage guard still runs. No high-availability guarantee.
 
-### 6.1. Verify DVR settings (v2.7.1)
+### 6.1. Verify DVR settings (ISAPI health retained from v2.7.1)
 
 After upgrade, open Recording → Hikvision Event Recording. The health table includes the camera, source/channel, Motion DVR ON/OFF/?, Center ON/OFF/?, Schedule, check time, last VMD and reason. **Check Event Configuration (all)** is an authenticated admin action; it invalidates prior health results and queues a fresh check without reconnecting the listener. Test/reconnect also rechecks. No passwords are returned to the browser by the health API. Existing pins and credentials are preserved.
 
@@ -207,16 +207,16 @@ Only if changing from another directory; refuses nonempty target/same filesystem
 
 | Backup type | Includes | Excludes / purpose |
 |---|---|---|
-| Web encrypted `.nvrbackup` | Camera registry/RTSP credentials, modes, quota, aspect, all ISAPI configs/passwords/mappings | No video, admin/viewer auth, physical mount/hard cap/retention, event history; portable host migration |
-| Full encrypted `tar.gz.age` | Runtime project, config including ISAPI and history, auth hashes, compose/YAML, `.env`, storage settings and service templates | No recordings, no Docker images, no OS, no nested backups; disaster recovery/staged extraction |
+| Web encrypted `.nvrbackup` | Camera registry/RTSP credentials, modes, quota, aspect, all event provider configs/passwords/tokens/mappings | No video, admin/viewer auth, physical mount/hard cap/retention, event history; portable host migration |
+| Full encrypted `tar.gz.age` | Runtime project, config including all providers and history, auth hashes, compose/YAML, `.env`, storage settings and service templates | No recordings, no Docker images, no OS, no nested backups; disaster recovery/staged extraction |
 | Upgrade local rollback | Previous runtime files/config, cron/unit and system templates | Not encrypted at rest; permissions 0700; no videos or full OS; same project only |
 | Video backup | Selected original or compatible MP4 copied separately | Recording media is not included in any config archive |
 
 ### A. Portable Web backup
 
-Configuration → Backup & Restore → backup password ≥12 chars → Export encrypted backup → Admin login if session absent. Save `.nvrbackup` off-host and separate password. Encrypted payload includes ISAPI credentials now (not plaintext export), format backward-compatible with older `.nvrbackup`; old backups do not include ISAPI. Import to older releases may ignore new fields or reject new mode; do not downgrade via portable backup without converting modes first.
+Configuration → Backup & Restore → backup password ≥12 chars → Export encrypted backup → Admin login if session absent. Save `.nvrbackup` off-host and separate password. Encrypted payload includes all provider credentials (not plaintext export), format backward-compatible with older `.nvrbackup`; old backups do not include ISAPI. Import to older releases may ignore new fields or reject new mode; do not downgrade via portable backup without converting modes first.
 
-New host: mount storage first, Fresh Install preset N and sufficiently large hard cap, create new viewer/admin passwords. Import with original backup password and new host Admin. Restore validates source IDs, registry, mappings, quota and conflicts. **ISAPI sources restore disabled** on host without existing sources; explicitly edit/save each source to enable after testing. Existing Event Modes fallback SD until source enabled. Imported sources do not automatically overwrite existing sources: when destination already has any sources, imported event sources are skipped and UI reports count; reconcile mapping manually. Camera import merges same IDs only if SD/HD source URLs identical, does not lower existing quota. Existing continuous modes in backup can immediately start recording; verify bandwidth/storage before import. No historical event metadata or video transferred by Web backup. Avoid running both hosts recording the same cameras simultaneously unless capacity verified.
+New host: mount storage first, Fresh Install preset N and sufficiently large hard cap, create new viewer/admin passwords. Import with original backup password and new host Admin. Restore validates source IDs, registry, mappings, quota and conflicts. **All event sources restore disabled** on host without existing sources; explicitly edit/save each source to enable after testing. Existing Event Modes fallback SD until source enabled. Imported sources do not automatically overwrite existing sources: when destination already has any sources, imported event sources are skipped and UI reports count; reconcile mapping manually. Camera import merges same IDs only if SD/HD source URLs identical, does not lower existing quota. Existing continuous modes in backup can immediately start recording; verify bandwidth/storage before import. No historical event metadata or video transferred by Web backup. Avoid running both hosts recording the same cameras simultaneously unless capacity verified.
 
 ### B. Full project backup (age)
 
@@ -232,7 +232,7 @@ Prompts age passphrase. Option `--recipient age1...` uses trusted recipient key.
 Staged recovery from full backup (source checkout, age installed):
 
 ```bash
-cd /tmp/mini-nvr-271/mini-nvr
+cd /tmp/mini-nvr-272/mini-nvr
 bash restore-project.sh /path/backup.tar.gz.age /root/nvr-restore-stage
 ```
 
@@ -261,23 +261,288 @@ Type `UNINSTALL`. Checks ownership of NVR containers/registrations, stops backen
 
 ## 10. GitHub release
 
-Keep source checkout separate. Test HA1 first. Copy source release into repository, not runtime; check `git status` and `git diff --cached` for secrets. Runtime `.env`, config, backend, webui, backups, recordings, age files excluded via `.gitignore`. Do not force-replace existing tags: if original v2.7 tag exists, create the new `v2.7.1` tag without replacing old tags.
+Keep source checkout separate. Test HA1 first. Copy source release into repository, not runtime; check `git status` and `git diff --cached` for secrets. Runtime `.env`, config, backend, webui, backups, recordings, age files excluded via `.gitignore`. Do not force-replace existing tags: if original v2.7 tag exists, create the new `v2.7.2` tag without replacing old tags.
 
 ```bash
 cd /root/src/mini-nvr
 git switch main
 git pull --ff-only origin main
-cp -a /tmp/mini-nvr-271/mini-nvr/. .
+cp -a /tmp/mini-nvr-272/mini-nvr/. .
 git add .
 git status
 git diff --cached --stat
 git diff --cached
-git commit -m "Mini NVR v2.7.1: verified event config and compact recording indicators"
+git commit -m "Mini NVR v2.7.2: multi-protocol event providers"
 git push origin main
-git tag -a v2.7.1 -m "Mini NVR v2.7.1"
-git push origin v2.7.1
+git tag -a v2.7.2 -m "Mini NVR v2.7.2"
+git push origin v2.7.2
 ```
 
 ## 11. Test and acceptance
 
 Development tests use temporary files, media samples, mocked MediaMTX API and local HTTPS Digest server. `selftest-v271.py` covers motion/center/schedule states, stale/late checks, fallback and multi-source isolation. `selftest-event-https.py` verifies actual read-only health GETs alongside streaming over local HTTPS. `selftest-ui.py` uses optional Playwright+Chromium and inline mocked API, not real video or HA1. `selftest-lifecycle.py` tests isolated backup/restore shell flow with mocked age/systemctl (requires root). `selftest-backup-archive.py` tests staged extraction. See `TEST-RESULTS.md` for results. Real Docker/systemd upgrade/fresh/resume/uninstall, actual age encryption, multi-DVR real live recording and real browser playback on HA1 are not tested here. Accept on HA1 one camera at a time; test storage, session, event active/post/fallback, actual HD file, calendar, export/import on spare host, verified backup restore, SD/HD/AAC playback. Do not enable all cameras before validating source bandwidth/CPU/storage. Rollback if issues.
+
+---
+
+## 12. Hướng dẫn v2.7.2 — Multi-Protocol Event Engine (tiếng Việt)
+
+### 12.1. Phạm vi và trạng thái bản phát hành
+
+Đây là **release candidate** để nghiệm thu trên HA1. Không có truy cập SSH/thiết bị thật từ môi trường phát triển. Nâng cấp giữ cấu hình, quota, thư mục ghi hình, tài khoản, RTSP, retention và ISAPI cũ. Không bật provider hoặc thay mode của bất kỳ camera nào tự động. Không format SD. Không cài Home Assistant, broker MQTT hoặc OpenCV vào HA1. FFmpeg/FFprobe là dependency hệ điều hành, không được nhúng binary vào ZIP.
+
+| Provider | Mapping ví dụ | Trạng thái READY |
+|---|---|---|
+| ISAPI | `cam01=1,cam02=2` | Kết nối + kiểm tra motion/center/schedule; VMD thực tế ưu tiên |
+| ONVIF PullPoint | `cam09=*` hoặc `cam09=token1` | Subscription hoạt động và đã nhận trạng thái boolean khớp topic/source |
+| Software Motion | `cam10=SD` | FFmpeg nhận đủ frame, detector đã có trạng thái |
+| Home Assistant | `cam10=binary_sensor.motion` | Auth/subscription/snapshot và state đúng ON/OFF |
+| MQTT | `cam10=mini-nvr/cam10/motion` | Subscribe + nhận payload live hợp lệ chưa hết lease |
+| HTTP Webhook | `cam10=motion` | Request hợp lệ, trạng thái chưa hết lease |
+| Manual Only | `cam10=manual` | Đã enable; không tự phát hiện |
+
+Tối đa 8 nguồn cấu hình tổng cộng, tối đa 32 camera. Một camera chỉ có một provider tự động (mapping độc quyền). Có thể dùng chung sensor hoặc topic cho nhiều camera, manual overlay không hủy event của provider. Chưa có nhóm OR/AND/failover tự động, auto-discovery ONVIF, AI detection, cloud vendor API, HD prebuffer, giới hạn CPU hard riêng từng worker, tự cấu hình motion trên camera hoặc manual ngay trên tile live. Điều kiện AND/OR có thể xử lý bên Home Assistant rồi gửi webhook/MQTT; migration nguồn cần gỡ mapping cũ, không xóa video. Manual chỉ áp dụng camera có mapping và Event Mode. 
+
+### 12.2. Cài mới / Upgrade / Resume
+
+Các bước preflight, fresh install, restore, upgrade, uninstall, storage mount và rollback ở mục 3–11 vẫn áp dụng. Với HA1 đang chạy v2.7.1, dùng **install.sh** (không dùng fresh-install.sh). Trước upgrade: export encrypted backup trên Web UI, sao lưu video quan trọng riêng, xác nhận mount đúng và `storageOK:true`; lưu backup snapshot off-host nếu cần.
+
+```bash
+cd /home/binh/mini-nvr
+cat VERSION
+./status.sh
+findmnt /mnt/sdcard
+curl -fsS http://127.0.0.1:8091/nvr/health
+command -v ffmpeg ffprobe
+```
+
+Sau khi chuyển ZIP mới vào HA1:
+
+```bash
+mkdir -p /tmp/mini-nvr-272
+unzip -o /tmp/mini-nvr-2.7.2.zip -d /tmp/mini-nvr-272
+cd /tmp/mini-nvr-272/mini-nvr
+bash install.sh --project-dir /home/binh/mini-nvr
+```
+
+FFmpeg đã chạy trên HA1 trong benchmark, không cần nâng cấp. Nếu thiếu có thể dùng opt-in `NVR_INSTALL_DEPS=1` khi chạy fresh/install/resume. Nếu cần HA WebSocket và MQTT, có thể cài các gói tùy chọn bằng apt:
+
+```bash
+apt-get update
+apt-get install -y --no-install-recommends python3-websocket python3-paho-mqtt
+/usr/bin/python3 -c 'import websocket; import paho.mqtt.client; print("Event dependencies OK")'
+```
+
+Hoặc opt-in ngay khi nâng cấp (chỉ cài package thiếu):
+
+```bash
+NVR_INSTALL_DEPS=1 NVR_INSTALL_EVENT_DEPS=1 bash install.sh --project-dir /home/binh/mini-nvr
+```
+
+ONVIF dùng curl/stdlib SOAP, không cần Zeep. Gói MQTT và websocket chỉ cần khi dùng provider tương ứng; thiếu gói thì báo lỗi và SD fallback, không làm dừng ISAPI. Opt-in apt cần mạng repository và quyền root, không rollback các package OS khi rollback Mini NVR. Không tự upgrade FFmpeg nếu đã có cả ffmpeg/ffprobe. Giữ cổng backend 8091, MediaMTX 8554/8888/9996/9997 loopback. Cổng UI 8088 chỉ LAN/VPN. Không expose camera/HA/MQTT hoặc webhook ra Internet. 
+
+Sau cài: `cat /home/binh/mini-nvr/VERSION` = 2.7.2; `systemctl is-active mini-nvr cron`; `curl -fsS http://127.0.0.1:8091/nvr/health`; Ctrl+F5. Kiểm tra đủ camera, storage, mode, audio, quota và ISAPI trước khi thêm nguồn. Installer sao lưu config và unit cũ; MediaMTX không chủ động restart, Web UI/backend có gián đoạn ngắn. Admin session và các event active RAM reset. Nếu lỗi, dùng installed `backend/rollback.sh` (mục 9); xác minh lại mode thực tế. Không import backup v2.7.2 vào 2.7.1 vì phiên bản cũ không hiểu provider mới.
+
+### 12.3. Web UI và state machine
+
+Settings/Recording Management → Unified Event Recording → `+ Add source` → chọn Provider → nhập Name, mapping, endpoint/token nếu cần, Post (15–120s), heartbeat (20–180s), retry (2–60s) → Save Event Source → chọn Event Mode ở bảng Recording Management → Apply. Khi edit, giữ mật khẩu bằng cách để trống (chỉ khi endpoint/user không đổi). Test/reconnect reset connection và trạng thái; Check ISAPI Configuration chỉ chạy GET cho ISAPI. Disable giữ mapping/credentials và fallback; Delete xóa nguồn/credentials/history nguồn đó, không xóa file ghi hình. Đổi loại provider bằng tạo nguồn mới sau khi bỏ mapping cũ. Event details chỉ dành Admin, không trả lại mật khẩu.
+
+| Mode | Idle khi READY | Active / POST | Source lỗi hoặc state unknown |
+|---|---|---|---|
+| EVENT_SD | OFF | SD | SD |
+| EVENT_HD | OFF | HD | SD |
+| SD_EVENT_HD | SD | SD+HD | SD |
+| OFF / SD / HD / BOTH | Giữ nguyên | Giữ nguyên | Giữ nguyên |
+
+ISAPI lặp VMD active: gia hạn từ event cuối. HA, ONVIF, software và MQTT/webhook sử dụng level boolean; active liên tục giữ event, inactive bắt đầu post. MQTT/webhook phải refresh state định kỳ, quá lease chuyển UNKNOWN. `unknown`/`unavailable` (HA) không coi là OFF, chuyển fallback. Khi mất kết nối, active window có thể kết thúc sớm để fallback SD; manual đang active vẫn ưu tiên event mode, nhưng không vượt storage guard. Calendar orange là metadata, không chứng minh file video còn tồn tại. REC/WAIT vẫn theo API record + online + mtime/valid storage. Provider badge SWM/ONVIF/HA/MQTT/HOOK/MANUAL; MOT/POST; FB. `EVT RDY` với provider khác ISAPI nghĩa có trạng thái đã nhận, không chứng minh camera có motion detection cấu hình đúng.
+
+### 12.4. CAM10 EZVIZ / Software Motion (ưu tiên nghiệm thu)
+
+CAM10 đã xác minh SD H.265 768×432 10fps và HD 2304×1296 ~15fps, cả hai AAC 16kHz. HA1 4 cores, RAM 1787 MiB; benchmark cũ `scene` cuối 17% một core (~4.25% tổng) và 54.1 MiB RSS. Detector mới sử dụng grayscale frame difference (không phải cùng thuật toán `scene`), nên CPU thực tế cần đo lại. Không cần mở NAT hoặc truy cập camera trực tiếp; đọc luồng local MediaMTX `/cam10`.
+
+- Provider: Software Motion; Name: EZVIZ-CAM10; Mapping `cam10=SD`.
+- FPS 2; Changed pixel fraction 0.03; Pixel delta 20; ROI `0,0,100,100` (% x,y,width,height). Chỉ một camera cho mỗi source; luôn sử dụng SD local, mapping value chỉ là nhãn.
+- Post 30s; Heartbeat 45s; retry 5s. Save, chọn `SD + Event HD`, acceptHD. Worker chỉ chạy khi camera ở Event Mode. `Waiting for Event Mode` khi vẫn SD/HD/OFF.
+- Detector lấy frame xám 320×180, tính tỷ lệ pixel trong ROI có |delta| >= pixel delta so với frame trước. 2/3 frame vượt ngưỡng xác nhận motion; số phiếu giảm thì chuyển inactive, rồi giữ post. Score 0..1 được hiển thị tại source. Giảm fraction/delta tăng độ nhạy. Người đứng yên có thể hết motion; camera quay/IR/ánh sáng, mưa hoặc nén video có thể gây false positive. ROI theo ảnh đã scale, không theo tọa độ native. Không có AI nhận diện người.
+- Worker `nice +10` so với backend (backend đã Nice=10), decoder/filter/output mỗi loại 1 thread; duy nhất 1 worker toàn host. Không có per-worker hard CPU quota. Shared backend CPUQuota=150%, MemoryMax=384M, TasksMax=96 (cũ 100%, 320M, 64). Worker kiểm tra MemAvailable <160 MiB và RSS >128 MiB mỗi 5s thì dừng; retry theo cấu hình. 15s không có decoded frame thì reconnect; stale hoặc mất detector fallback SD. Không tự tăng worker. Mức resource mới phải nghiệm thu HA1; RAM budget không đồng nghĩa cgroup riêng, OOM tổng service có thể xảy ra. Nếu thấy lag/OOM, disable Software Motion hoặc đổi CAM10 SD ngay, rồi kiểm tra service.
+- Kiểm tra SD/HD event: lúc không có motion HD không ghi; tạo chuyển động, quan sát MOT và REC SD+HD (WAIT HD trong lúc khởi tạo), ngừng motion, POST ~30s, quay lại REC SD. Mở Playback calendar để kiểm tra file thật và audio. Nếu detector không READY, SD vẫn ghi. HD không có prebuffer, có thể bỏ lỡ đầu event. Không bật auto-follow nếu false positive quá nhiều, nếu thay đổi đó phù hợp nhu cầu giám sát.
+
+```bash
+ps -C ffmpeg -o pid,ppid,%cpu,%mem,rss,etime,args | sed -E 's#(rtsps?://)[^@[:space:]]+@#\1***@#g'
+vmstat 2 10
+free -m
+systemctl show mini-nvr -p MemoryCurrent -p CPUUsageNSec -p TasksCurrent
+journalctl -u mini-nvr --since '10 min ago' --no-pager
+for Z in /sys/class/thermal/thermal_zone*; do echo "$(cat "$Z/type"): $(awk '{print $1/1000 " °C"}' "$Z/temp")"; done
+```
+
+Đo 24h có live/playback, theo dõi swapping, run queue, nhiệt, timestamp file, SD quota/retention. CAM01–09 vẫn ưu tiên ISAPI đã có; software hoạt động với H.264/H.265 RTSP mọi hãng nếu FFmpeg giải mã được, nhưng không mở nhiều worker trên HA1.
+
+### 12.5. ONVIF PullPoint
+
+Chỉ áp dụng nếu camera có Events service và ONVIF user được cấp quyền. Không đồng nghĩa RTSP có ONVIF Event. Với CAM09 giữ ISAPI nếu đang hoạt động. CAM10 firmware/model chưa xác nhận ONVIF, chỉ biết RTSP NAT 25554; không dùng port RTSP cho SOAP. Tốt nhất VPN/LAN; không thêm public NAT chỉ để thử.
+
+Provider ONVIF; Endpoint `https://camera.example/onvif/device_service` hoặc explicit event service `https://camera.example/onvif/events_service`; username/password ONVIF; TLS Verify hoặc SHA256 public-key pin (HTTPS); NAT override mặc định off. HTTP chỉ mạng tin cậy/VPN. Cấu hình `cam09=*` chỉ cho nguồn map đúng 1 camera; nếu nhiều kênh phải dùng exact source token, ví dụ `cam01=VideoToken1,cam02=VideoToken2`. Wildcard không xác minh kênh, không dùng cho DVR nhiều kênh. Topic suffix `CellMotionDetector/Motion`; boolean item `IsMotion`; source item `VideoSourceConfigurationToken`. Chỉnh theo XML thực tế, ví dụ human event vendor-specific cần đúng topic và item; không giả định chuẩn nào cũng hỗ trợ. `GetCapabilities` lấy XAddr khi endpoint device service, `GetEventProperties`, `CreatePullPointSubscription` PT120S, `SetSynchronizationPoint`, PullMessages PT8S, `Renew` mỗi 45s, best-effort `Unsubscribe`. WSSE UsernameToken PasswordDigest; HTTP 401 retry Digest. Đồng bộ thời gian/NTP camera và HA1; không tự sửa đồng hồ. ONVIF SOAP 1.2, no WS-Discovery, no GetProfiles GUI/auto token discovery, no vendor clock skew correction. Camera tự trả XAddr/SubscriptionReference khác origin bị từ chối trừ khi explicit NAT override; override chỉ giữ path/query và đưa về origin do Admin cấu hình, không theo redirect. Có thể có firmware không tương thích với SOAP action, WS-Addressing refs, authentication hoặc renewal. Khi chưa nhận boolean state đúng, `EVT ?` và fallback SD là bình thường. Validate active/inactive + expiry/reconnect trên camera thật; không coi Connected = motion verified.
+
+### 12.6. Home Assistant WebSocket (không cần HA cài trên HA1)
+
+Cài package `python3-websocket` trên HA1. Home Assistant có thể ở máy chủ riêng, miễn HA1 tới được URL qua LAN/VPN. Tạo tài khoản riêng với quyền tối thiểu phù hợp và Long-lived Access Token trong profile Home Assistant. Ưu tiên `wss://` hoặc `https://` với CA tin cậy; `ws/http` chỉ mạng tin cậy. Token có quyền theo tài khoản HA, không gửi ra ngoài hoặc chia sẻ log.
+
+Settings → Unified Event Recording → Add source → Home Assistant WebSocket. Endpoint `https://ha.example.lan:8123` (hoặc `wss://...`). Password/Token: token HA; username không cần. Mapping:
+
+```text
+cam10=binary_sensor.motion_sensor_occupancy
+```
+
+Hoặc fanout cùng sensor:
+
+```text
+cam09=binary_sensor.front_door,cam10=binary_sensor.front_door
+```
+
+Nhập exact entity ID từ HA Developer Tools → States, hoặc lưu nguồn HA khi chưa có mapping, đợi Connected rồi Edit để lấy danh sách tối đa 2.000 entity ID từ snapshot. Chọn entity và camera, nhấn Add entity mapping, Save lại. Danh sách chỉ Admin thấy, không trả token hoặc state/attributes toàn HA. Active state `on`, Inactive `off` (case-sensitive); ví dụ cửa, PIR, mmWave, alarm, switch. Numeric sensor cần tạo binary template/automation bên HA để so sánh ngưỡng. Với một source, mọi mapping dùng chung cặp state. Save và chọn `SD + Event HD`; test ON/OFF. Native provider subscribe `state_changed`, `get_states` snapshot sau subscription, ping định kỳ và reconnect; `unknown` / `unavailable` / entity mất -> fallback. Sensor ON lúc backend restart sẽ khởi động lại event từ snapshot. Sensor OFF/ON thay đổi -> post và resume. Không cần YAML automation với native provider. Nếu cùng camera đã có ISAPI/Software Motion, bỏ mapping trước hoặc xử lý OR/AND trong HA và dùng một webhook/MQTT source thay thế. Không auto-record khi sensor ON nếu managed mode là OFF/SD/HD/BOTH.
+
+### 12.7. HTTP Webhook
+
+Provider HTTP Webhook, Name, mapping `cam10=motion` (value chỉ là nhãn), Generate webhook token hoặc token ngẫu nhiên tối thiểu 32 ký tự; copy trước Save vì token không hiện lại. Sau Save, UI hiển thị `/nvr/events/webhook/<source-id>`; dùng port 8088 (không expose backend loopback). Header `X-NVR-Event-Token`, không dùng viewer Basic Auth; Nginx chỉ cho RFC1918/localhost/IPv6 ULA; backend kiểm token độc lập, scope camera mapping, giới hạn payload 4 KiB, timestamp ±60s, id chống replay RAM 120s, 5 event/s/camera, cache giới hạn 512 id. Replay cache reset khi restart/edit. Token gửi qua HTTP không được mã hóa; dùng HTTPS private reverse proxy hoặc VPN. Không expose route qua public reverse proxy (private proxy address có thể vượt ACL), hạn chế firewall. 
+
+```bash
+# Trên LAN/VPN, đọc token ẩn; không đưa token vào history/argv.
+read -rsp 'Webhook token: ' TOKEN; echo
+read -rp 'Source ID: ' SID
+printf 'header = "X-NVR-Event-Token: %s"\n' "$TOKEN" | curl -q --config - -fsS \
+  -H 'Content-Type: application/json' \
+  --data "{\"camera\":\"cam10\",\"state\":\"pulse\",\"timestamp\":$(date +%s),\"id\":\"$(openssl rand -hex 16)\"}" \
+  "http://ha1:8088/nvr/events/webhook/$SID"
+unset TOKEN
+```
+
+`active` giữ event cho đến inactive hoặc lease hết; `pulse` kích hoạt post một lần; `inactive` duy trì idle / kết thúc active và bắt đầu post nếu trước đó active. Cần gửi trạng thái mỗi ~20s với heartbeat 45s để không fallback khi idle. Dùng sender time đồng bộ NTP. Không gửi `unknown` thành inactive; ngừng refresh để lease hết. Trạng thái chỉ ảnh hưởng Event Mode. 
+
+Ví dụ Home Assistant `configuration.yaml` (thay URL/source-id đúng, dùng trusted TLS/VPN):
+
+```yaml
+rest_command:
+  mini_nvr_event:
+    url: "http://ha1:8088/nvr/events/webhook/SOURCE_ID"
+    method: POST
+    headers:
+      X-NVR-Event-Token: !secret mini_nvr_event_token
+    content_type: "application/json"
+    payload: >-
+      {{ {'camera':'cam10','state':event_state,
+          'timestamp':as_timestamp(now())|int,
+          'id':now().strftime('%Y%m%d%H%M%S%f')} | to_json }}
+    timeout: 10
+```
+
+Trong `secrets.yaml`: `mini_nvr_event_token: "YOUR_RANDOM_TOKEN"`.
+
+```yaml
+alias: Mini NVR CAM10 presence
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.motion_sensor_occupancy
+    to: "on"
+  - trigger: state
+    entity_id: binary_sensor.motion_sensor_occupancy
+    to: "off"
+  - trigger: time_pattern
+    seconds: "/20"
+conditions:
+  - condition: template
+    value_template: "{{ states('binary_sensor.motion_sensor_occupancy') in ['on','off'] }}"
+actions:
+  - action: rest_command.mini_nvr_event
+    data:
+      event_state: "{{ 'active' if is_state('binary_sensor.motion_sensor_occupancy','on') else 'inactive' }}"
+mode: queued
+```
+
+Để kết hợp nhiều sensor/AND/OR, dùng một template binary sensor HA hoặc automation điều kiện, gửi state tổng hợp. Không có API điều khiển DVR từ webhook. 
+
+### 12.8. MQTT
+
+Cài `python3-paho-mqtt`. Broker có sẵn trên máy khác hoặc LAN; không tự cài Mosquitto trên HA1. Provider MQTT → Endpoint `mqtts://broker.example:8883` (TLS CA verify) hoặc `mqtt://broker:1883` trên trusted network, username/password nếu cần; Mapping `cam10=mini-nvr/cam10/motion`; ON=`ON`, OFF=`OFF`; heartbeat 45s. Topic chính xác, không wildcard; subscribe QoS 1. Bỏ retained để không ghi do state cũ. Sender phải publish trạng thái live mỗi ~20s kể cả OFF; mất refresh -> SD fallback, reconnect không dùng retained. MQTT 1.x và 2.x callback adapter có trong code; local test sử dụng callback mock, chưa test broker thật.
+
+```yaml
+# Trong HA automation, trigger state + time_pattern như ví dụ webhook.
+actions:
+  - action: mqtt.publish
+    data:
+      topic: mini-nvr/cam10/motion
+      payload: "{{ 'ON' if is_state('binary_sensor.motion_sensor_occupancy','on') else 'OFF' }}"
+      qos: 1
+      retain: false
+```
+
+Giữ conditions kiểm state hợp lệ như trên. Broker ACL chỉ cho sender publish topic của mình và Mini NVR subscribe. Khi test dùng `mosquitto_pub` từ máy có client, gửi ON/OFF non-retained, không in credential ra log.
+
+### 12.9. Manual Recording
+
+Trong Settings/Unified Event Recording chọn Manual camera, Duration 15–600s, Manual start / stop, đăng nhập Admin. Camera cần mapping và Event Mode. Manual dùng mode sẵn có (EVENT_SD ghi SD; EVENT_HD ghi HD; SD_EVENT_HD ghi cả hai); không override OFF hoặc continuous mode. Nếu muốn camera chỉ ghi theo thao tác, tạo Manual Only source, map `cam10=manual`, chọn Event Mode. Manual start gia hạn thời gian, stop chỉ hủy manual, không hủy automatic event đang active. Overlay có marker MANUAL; history giữ riêng, đọc chung timeline. Restart làm mất active manual trong RAM; history hoàn tất đã lưu. Storage guard vẫn áp dụng. 
+
+### 12.10. Kiểm tra CLI và khắc phục sự cố
+
+```bash
+cd /home/binh/mini-nvr
+./status.sh
+curl -fsS http://127.0.0.1:8091/nvr/status | python3 -c '
+import json,sys
+s=json.load(sys.stdin)
+for src in s.get("events",{}).get("sources",[]):
+ print(src["name"],src.get("provider","isapi"),src.get("connected"),src.get("message"),src.get("score"),src.get("workerCPU"),src.get("workerRSS"))
+for c,e in s.get("events",{}).get("cameras",{}).items():
+ print(c,e.get("provider"),e.get("health",{}).get("state"),e.get("phase"),e.get("fallback"))'
+```
+
+| Symptom | Kiểm tra / hành động |
+|---|---|
+| ISAPI curl 90 | Pin riêng của camera; đối chiếu chứng chỉ từ nguồn tin cậy, không copy pin DVR khác |
+| ONVIF different origin | URL returned nội bộ; dùng NAT override chỉ với explicit camera origin đã xác minh |
+| ONVIF Connected / EVT ? | Chưa nhận đúng topic/state/source token; inspect bằng client ONVIF trên LAN; fallback SD |
+| HA auth failed | URL/token/user, TLS và quyền; không đăng token trong log |
+| HA unknown | Entity ID sai hoặc sensor unavailable; kiểm HA Developer Tools |
+| MQTT/HOOK lease hết | Sender refresh ON/OFF, đồng bộ clock, ACL/token, retained=false |
+| Software worker limit | Chỉ 1 worker; disable nguồn khác hoặc đổi mode khác để giải phóng slot |
+| Software low memory / RSS | Disable nguồn, kiểm tra UniFi/Playback, memory/CPU/temp, không tăng quota bừa |
+| WAIT HD | Kiểm tra stream HD có online, storageOK, free space, file mtime, GOP latency |
+| Không có video dù có event | Event history không chứng minh ghi thành công; xem actual REC, MediaMTX logs và mount |
+| Sau upgrade web lỗi | Ctrl+F5, `docker logs camera-webui`, `journalctl -u mini-nvr`, rollback nếu cần |
+
+### 12.11. Test case nghiệm thu HA1 (thực hiện tuần tự)
+
+Không xóa recordings để test. Trước khi thử nguồn mới chọn SD cho camera đó. Kiểm tra media quan trọng đã sao lưu, mount và free space đúng. Mọi trường hợp 'expected' dưới đây là nghiệm thu chưa được thực hiện trên HA1 từ môi trường phát triển.
+
+| ID | Test / thao tác | Expected |
+|---|---|---|
+| A01 | Export backup, kiểm version/mount/health trước upgrade; chạy install | Snapshot, VERSION 2.7.2, 10 camera/mode/quota/retention giữ nguyên |
+| A02 | Restart backend, Ctrl+F5, login viewer/admin | Session admin cũ invalid; viewer xem được; không lộ credentials |
+| A03 | ISAPI DVR01 + CAM09 tạo motion, ngắt từng event source | VMD/POST, actual HD file, fallback SD độc lập; không ảnh hưởng source khác |
+| A04 | CAM10 SWM add, giữ mode SD rồi chọn SD_EVENT_HD | Worker không chạy lúc SD, bắt đầu ở event mode; READY, CPU/RSS/score hiện |
+| A05 | Tạo chuyển động CAM10 rồi ngừng | MOT -> REC SD+HD -> POST -> REC SD, có file HD/audio AAC |
+| A06 | Camera xoay/IR, ánh sáng, ROI masking | Đo false positives, chỉnh threshold/pixelDelta, không kỳ vọng AI |
+| A07 | Disable detector / ngắt stream / đổi mode SD | Worker giải phóng, FB SD nếu event mode, không bỏ qua storage guard |
+| A08 | Thử source software thứ hai có camera riêng | Chỉ một worker; source thứ hai fallback (chỉ thử sau khi kiểm tra tải) |
+| A09 | ONVIF camera hỗ trợ, đúng token, active/inactive, chờ >2 phút | PullPoint state, renew, post, reconnect; nếu XML không tương thích thì fallback |
+| A10 | ONVIF endpoint trả URL khác origin, NAT override off/on | Từ chối mặc định; chỉ rewrite khi explicit, không follow redirect |
+| A11 | HA sensor ON/OFF, HA restart, sensor unavailable | Snapshot reconnect, active/post, fallback khi unavailable; không hiểu unknown là off |
+| A12 | HA một entity map hai camera rảnh | Cả hai camera đúng Event Mode, không map nhầm |
+| A13 | Webhook token sai, camera ngoài mapping, timestamp cũ, replay | 403/400/duplicate; không kích hoạt event trái phép |
+| A14 | Webhook pulse, heartbeat active/inactive, ngừng heartbeat | Post, sustained, fallback khi lease hết; test từ LAN/VPN |
+| A15 | MQTT live ON/OFF và retained cũ, ngắt broker | Retained bị bỏ; lease fallback; reconnect cần live state |
+| A16 | Manual start/stop khi automatic active; hết duration | Manual overlay theo mode, stop không hủy automatic; timeout kết thúc |
+| A17 | Test SD/HD playback iPhone/desktop, AAC/G711, calendar | File thật decode được, calendar event độc lập file, status đúng |
+| A18 | Storage guard dry review, không ngắt SD đang ghi thật | Không bypass guard; nếu test mount, chỉ trên host spare/fixture |
+| A19 | Web backup export/import trên host spare | Credentials mã hóa, restore sources disabled, không overwrite source cũ |
+| A20 | Full age backup, decrypt stage trên spare, rollback/reinstall | Không có video trong archive; restore không tự overwrite; rollback giữ video |
+| A21 | 24h cùng UniFi/MediaMTX, live multi-camera, playback | Không OOM/restart bất thường, CPU/RAM/temp/latency trong ngưỡng chấp nhận; ghi đầy đủ |
+
+### 12.12. Tham khảo protocol và giới hạn kiểm thử
+
+- ONVIF event WSDL: https://www.onvif.org/ver10/events/wsdl/event.wsdl
+- Home Assistant WebSocket: https://developers.home-assistant.io/docs/api/websocket/
+- Home Assistant REST command: https://www.home-assistant.io/integrations/rest_command/
+- Paho MQTT: https://eclipse.dev/paho/files/paho.mqtt.python/html/
+- FFmpeg: https://ffmpeg.org/ffmpeg-filters.html
+
+Xem `TEST-RESULTS.md` trong ZIP để phân biệt test đã chạy, mock, timeout và acceptance chưa chạy. Đây là candidate; không cam kết ONVIF compatibility trên mọi firmware hoặc production HA1 ổn định 24/7 trước khi nghiệm thu. Giữ ISAPI đang hoạt động, triển khai CAM10 Software Motion trước, bật các provider mới từng nguồn. Automatic multi-provider OR/AND/failover và ONVIF capability/topic GUI, dedicated cgroup worker, live manual button, cloud API và AI là hạng mục sau khi nghiệm thu candidate.

@@ -3,6 +3,16 @@ set -Eeuo pipefail
 umask 077
 SRC=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 [[ $EUID == 0 ]] || { echo 'Run as root: sudo bash fresh-install.sh'; exit 1; }
+# Opt-in install only missing packages; do not upgrade working FFmpeg.
+if [[ ${NVR_INSTALL_DEPS:-0} == 1 ]]; then
+  packages=()
+  if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then packages+=(ffmpeg); fi
+  if [[ ${NVR_INSTALL_EVENT_DEPS:-0} == 1 ]]; then
+    /usr/bin/python3 -c 'import websocket' 2>/dev/null || packages+=(python3-websocket)
+    /usr/bin/python3 -c 'import paho.mqtt.client' 2>/dev/null || packages+=(python3-paho-mqtt)
+  fi
+  if (( ${#packages[@]} )); then apt-get update; apt-get install -y --no-install-recommends "${packages[@]}"; fi
+fi
 for cmd in docker python3 curl ffmpeg ffprobe flock findmnt mountpoint systemctl openssl htpasswd ss realpath; do command -v "$cmd" >/dev/null || { echo "Missing $cmd; see README"; exit 1; }; done
 source "$SRC/project-path.sh"
 select_project fresh "$@"

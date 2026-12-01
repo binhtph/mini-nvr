@@ -1,27 +1,70 @@
-# Mini NVR v2.7.1 — development test results
+# Mini NVR v2.7.2 — local test report / release candidate
 
-All 28 test/syntax commands in the v2.7.1 local regression run passed. Actual DVR, Docker/systemd installation and production playback are not simulated as successes.
+Base: exact `mini-nvr-2.7.1.zip`. Version 2.7.2 adds seven provider choices, including Manual Only with an independent manual overlay. Tests use isolated temporary state, never the HA1 runtime or production credentials. The package is a candidate, not a production deployment. Local tests do not certify ONVIF interoperability or 24-hour stability on HA1.
 
-| Test | Result | Scope |
+## Executed test results
+
+| Test | Result | Coverage and limitations |
 |---|---|---|
-| Python compilation / Bash syntax / JS syntax | PASS | Backend, scripts and UI |
-| selftest-v271.py | PASS | Read-only Motion/Center/Schedule parser, disabled/unknown, partial schedule, stale results, manual check and late-response rejection, active VMD takes priority, source isolation, SD fallback, secret redaction |
-| selftest-v27.py | PASS | Repeated VMD, post timeout, heartbeat, mode reconciliation via mocked API, separate calendar markers |
-| selftest-multisource.py | PASS | Legacy migration, same channel across DVRs, isolated failure, duplicate mapping prevention, encrypted restore disabled, credential handling |
-| selftest-event-https.py | PASS | Actual curl HTTPS public-key pin, Digest challenge, split XML stream and health GETs against local mock DVR |
-| selftest-ui.py | PASS | Chromium DOM with mocked API: compact grid header, REC SD+HD/SD/WAIT HD, DVR OFF/READY, fallback, status refresh preserves iframe, filters, single camera full-width, source and health lists |
-| selftest-v26.py | PASS | Actual sample HEVC + G711 A/µ-law, AAC, no audio; HLS audio/video decode; compatible MP4, original unchanged; calendar |
-| selftest-v25.py | PASS | Admin session, delete protections, mocked AAC relay |
-| selftest-aspect.py / selftest-config.py / selftest-dynamic.py | PASS | Registry, aspect, encrypted config/tamper, auth, quota forecast |
-| selftest.py / selftest.py --hevc | PASS | Actual sample H264/HEVC, Range, HLS decode, delete/CSRF |
-| selftest-paths.sh | PASS | Path selection, actual local TCP listener |
-| selftest-backup-archive.py | PASS | Staged extraction, reject traversal, absolute paths, symlinks, video |
-| selftest-lifecycle.py | PASS | Mock age/systemctl, isolated snapshot, staged restore, video exclusion |
+| Python / Bash / JavaScript syntax | PASS | Compile all Python, `bash -n` scripts, `node --check` |
+| Nginx configuration test | PASS | `nginx -t` on local config; initial unquoted regex detected and fixed; production proxy/ACL not exercised |
+| `selftest-v272.py` — state machine | PASS | All 7 source types, exclusive mapping, active/inactive/post, fallback, generation invalidation, HA unknown, lease, manual overlay not canceling automatic recording |
+| `selftest-v272.py` — webhook | PASS | Actual local HTTP route, valid token, invalid token/camera/timestamp, duplicate ID, rate limit, secret redaction; not actual HA/Nginx client |
+| `selftest-v272.py` — ONVIF | PASS (simulated camera) | Actual curl SOAP over loopback: WSSE header, GetCapabilities, GetEventProperties, CreatePullPointSubscription, SetSynchronizationPoint, PullMessages, Renew (accelerated test interval), Unsubscribe, reference parameter and NAT override. No actual camera, TLS/HTTP Digest challenge, firmware compatibility or real subscription expiry test |
+| `selftest-v272.py` — HA | PASS (simulated HA) | Real local WebSocket client/server: auth, subscribe, get_states, initial state, change, entity listing admin-only, one entity to two cameras; no actual Home Assistant server |
+| `selftest-v272.py` — MQTT | PASS (callback mock) | Live ON/OFF path, retained ignore, exact topic, lease fallback; Paho package/broker unavailable in development environment; real MQTT connection, TLS, reconnect and ACL untested |
+| `selftest-v272.py` — FFmpeg | PASS | Actual generated frames at 768×432/10fps scaled to 320×180/2fps grayscale; score math; full worker with real FFmpeg synthetic input substituted for RTSP, 2/3 confirmation, one worker semaphore, cancellation and child cleanup. Real CAM10 RTSP/CPU of new detector not tested here |
+| `selftest-v272.py` — backup | PASS | AES-GCM encrypted backup with all 7 providers, restored disabled, fallback and credentials retained without public disclosure |
+| `selftest-v271.py` | PASS | ISAPI health, unknown schedule, stale generation, active VMD override, independent source and fallback |
+| `selftest-v27.py` | PASS | Repeat VMD, post, heartbeat, recording mode transitions mocked, history, restart, source identity |
+| `selftest-multisource.py` | PASS | Legacy migration, multiple ISAPI namespaces, duplicate mapping rejection, encrypted restore, source lifecycle |
+| `selftest-event-https.py` | PASS | Actual local mock DVR HTTPS/Digest/public-key pin, streaming multipart VMD and read-only health GETs |
+| `selftest-ui.py` | PASS (mock DOM) | Chromium compact header, REC/WAIT/fallback, live iframe preserved, filters, sources, new provider controls, token generation, manual camera selector; not actual HLS network video |
+| `selftest-v26.py` | PARTIAL / TIMEOUT | Actual HEVC+G711 µ-law, HEVC+G711 A-law, HEVC+AAC each passed HLS decode/compatible MP4/original preservation. Runner timed out after 200s during remaining cases; no claim of complete no-audio/cross-month/track-change regression for this run. Base v2.7.1 had passed this suite; rerun on development host with sufficient time. |
+| `selftest-v25.py` | PASS | Auth/session/CSRF, camera deletion protections, mocked AAC relay, password invalidation |
+| `selftest-aspect.py` | PASS | Aspect defaults, bulk mapping, export/import |
+| `selftest-config.py` | PASS | Config, password, tamper, archive, import collision, permissions |
+| `selftest-dynamic.py` | PASS | Registry, modes, restart, retention forecast |
+| `selftest.py` | PASS | Actual H264 sample Range/HLS decode, deletion, quota, CSRF, auth, mocked recording mode |
+| `selftest.py --hevc` | PASS | Actual HEVC sample Range/HLS decode, deletion, quota, CSRF, auth, mocked recording mode |
+| `selftest-paths.sh` | PASS | Paths and actual local TCP listener |
+| `selftest-backup-archive.py` | PASS | Staging extractor, permissions, traversal/symlink/video rejection |
+| `selftest-lifecycle.py` | PASS (mock systemctl/age) | Snapshot, stop/resume, staged restore, excludes recordings; real age encryption, Docker/systemd install/rollback not exercised |
 
-## Known limits / acceptance required
+## Reproduce tests
 
-- Read-only health API results on the real DS-7208HGHI-K1, including its schedule XML, have not been tested on HA1. Unknown schedule is deliberately not considered verified READY. Fallback SD continues while idle, but received valid VMD still triggers its configured event/post window. Continuous recording modes are unaffected. No PUT request is issued to the DVR.
-- Configuration polling is best-effort per mapped camera; slow or many channels may take longer than five minutes. Results expire after ten minutes. No proof of actual event detection from configuration alone.
-- REC indicators require valid storage, MediaMTX record enabled, online and file mtime within 180 seconds, not direct proof of every frame or recorder process. WAIT means enabled but unconfirmed.
-- Chromium tests use mocked backend data and local DOM, not real RTSP/HLS network playback. Safari/iOS and actual multi-DVR live recording remain acceptance tests.
-- Real Docker/systemd fresh install, upgrade, resume, uninstall/rollback and actual age encryption are not tested in this environment; scripts preserved from Unified and regression mock flow tested. Make/export a backup, verify mount, upgrade HA1 and confirm cameras/recording files/audio/event health. Pre-recording HD, ONVIF event and scheduled backup remain out of scope.
+From extracted release directory on a disposable development host with Python, cryptography, FFmpeg/FFprobe, curl, OpenSSL, Node, Nginx, and optional Playwright Chromium/websocket-client/websockets:
+
+```bash
+python3 -m py_compile *.py
+for f in *.sh; do bash -n "$f" || exit; done
+node --check web/nvr.js
+python3 selftest-v272.py
+python3 selftest-v271.py
+python3 selftest-v27.py
+python3 selftest-multisource.py
+python3 selftest-event-https.py
+python3 selftest-ui.py
+python3 selftest-v26.py  # allow several minutes
+python3 selftest-v25.py
+python3 selftest-aspect.py
+python3 selftest-config.py
+python3 selftest-dynamic.py
+python3 selftest.py
+python3 selftest.py --hevc
+bash selftest-paths.sh
+python3 selftest-backup-archive.py
+sudo python3 selftest-lifecycle.py
+```
+
+The HA local server test skips when the optional `websockets` test server package is absent. `selftest-v272.py` expects the websocket client package for the HA local integration test. Test fixtures only; never run tests against deployed state. MQTT mock is deliberately not presented as broker integration. `selftest-lifecycle.py` uses temporary paths and fake systemctl/age; root is required by the backup scripts.
+
+## Pending / known limits
+
+- All 21 acceptance cases A01–A21 are in README §12.11. Real HA1 fresh/upgrade/resume/rollback/uninstall, actual age, actual cameras/ONVIF, HA/MQTT networks, real Nginx authorization/access, storage guard with a mounted SD, Safari, and 24h load remain untested here. Back up before testing. No actual SSH or repository push performed.
+- ONVIF uses fixed explicit topic/item/source selectors, SOAP 1.2, WSSE and Digest retry, and no discovery or vendor-specific dialects. No auto clock skew adjustment; test NTP. Endpoint NAT override is explicit and only rewrites to configured origin. Actual camera may not support this dialect. Connection alone does not establish motion capability.
+- HA entity list is available after a configured source connects; entity states/attributes are not exported to UI. Existing source mapping is exclusive. AND/OR/failover across automatic providers is deferred (HA template/automation can aggregate and send one external state). Manual overlay is implemented in Settings, not tile-level controls.
+- SWM algorithm is pixel difference, distinct from HA1's previous `scene` test. Shared backend resource quota increased to CPUQuota=150%, MemoryMax=384M, TasksMax=96; one FFmpeg worker, nice, RSS and available memory guards. No independent per-worker hard CPU cgroup. Monitor actual host; rollback/disable if recording or UniFi performance degrades. No HD prebuffer, no AI classification.
+- HTTP webhook and MQTT need periodic live state to avoid stale state; webhook replay cache is memory-only. Use trusted network/TLS/VPN, not public NAT. Real broker/client test needed. Optional packages can be missing; provider fails to SD, not installation failure unless optional apt installation explicitly requested and fails.
+- Existing ISAPI schedule behavior is unchanged: unknown/unsupported XML is not READY, fallback SD while idle; valid VMD still triggers. Actual schedule XML of the target DVR remains unverified.
+- Existing retention/quota and REC evidence semantics preserved. No guarantee of video file from event marker; no prebuffer; actual recorder and mount must be checked.

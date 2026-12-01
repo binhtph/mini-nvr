@@ -378,6 +378,328 @@ class EventFeed:
             deadline=time.monotonic()+cfg.get('retry',3)
             while not self.retired and generation==self.generation and time.monotonic()<deadline: time.sleep(.5)
 
+# v2.7.2: external providers use the same recording/history interface as ISAPI.
+import selectors, ssl, urllib.parse, xml.etree.ElementTree as ET
+from xml.sax.saxutils import escape as xml_escape
+
+EXTERNAL_PROVIDERS={'software','onvif','webhook','mqtt','homeassistant','manual'}
+SOFTWARE_SLOTS=threading.BoundedSemaphore(1)
+ONVIF_RENEW_INTERVAL=45
+
+def safe_endpoint(value,schemes):
+    try:
+        u=urlsplit(value)
+        if not isinstance(value,str) or len(value)>500 or u.scheme not in schemes or not u.hostname or u.username or u.password or u.fragment or u.port==0 or any(ord(x)<33 for x in value):raise ValueError()
+        return u
+    except (ValueError,TypeError,AttributeError):raise Problem('Endpoint không hợp lệ.')
+
+def short_text(v,limit=256,empty=False):
+    if not isinstance(v,str) or len(v)>limit or (not empty and not v) or any(ord(x)<32 or ord(x)==127 for x in v):raise Problem('Giá trị cấu hình không hợp lệ.')
+    return v
+
+def motion_score(a,b,pixel_delta=20):
+    return sum(abs(x-y)>=pixel_delta for x,y in zip(a,b))/len(a)
+
+class ExternalFeed(EventFeed):
+    def __init__(self,n,source_id,provider):
+        super().__init__(n,source_id);self.provider=provider;self.levels={};self.score=None;self.worker_rss=None;self.worker_cpu=None;self.rate={};self.seen={};self.last_state={};self.proc=None;self.entities=[]
+    def build(self,data,registry=None,enabled=True):
+        registry=self.n.registry if registry is None else registry
+        p=self.provider; m=data.get('mapping'); out={}
+        if not isinstance(m,dict) or len(m)>32 or (p=='software' and len(m)!=1 and (enabled or len(m)!=0)):raise Problem('Mapping không hợp lệ; software cần đúng một camera.')
+        for c,key in m.items():
+            if (c not in registry and c not in self.n.legacy) or registry.get(c,{}).get('archived'):raise Problem('Camera không hợp lệ.')
+            if not isinstance(key,(str,int)) or isinstance(key,bool):raise Problem('Mapping key không hợp lệ.')
+            key=short_text(str(key),180)
+            if p=='software' and key.upper()!='SD':raise Problem('Software Motion mapping phải là camXX=SD.')
+            if p=='homeassistant' and not re.fullmatch(r'[a-z0-9_]+\.[a-z0-9_]+',key):raise Problem('Entity ID không hợp lệ.')
+            if p=='mqtt' and ('+' in key or '#' in key):raise Problem('MQTT dùng topic chính xác, không wildcard.')
+            out[c]={'channel':key,'identity':self.identity_for(c,registry)}
+        cfg=dict(provider=p,name=short_text(data.get('name',p),64),enabled=enabled,mapping=out,post=number(data.get('post',30),15,120,'Post'),heartbeat=number(data.get('heartbeat',45),20,180,'Heartbeat'),retry=number(data.get('retry',5),2,60,'Retry'))
+        if p=='software':
+            cfg.update(fps=int(number(data.get('fps',2),1,3,'FPS')),threshold=number(data.get('threshold',.03),.005,.5,'Changed pixel fraction'),pixelDelta=int(number(data.get('pixelDelta',20),5,100,'Pixel delta')))
+            roi=data.get('roi',[0,0,100,100]);
+            if not isinstance(roi,list) or len(roi)!=4:raise Problem('ROI: [x,y,w,h] percent.')
+            x,y,w,h=[number(v,0,100,'ROI') for v in roi]
+            if w<5 or h<5 or x+w>100 or y+h>100:raise Problem('ROI không hợp lệ.')
+            cfg['roi']=[x,y,w,h]
+        elif p=='manual':pass
+        elif p=='webhook':
+            token=short_text(data.get('password',''),256)
+            if len(token)<32:raise Problem('Webhook token tối thiểu 32 ký tự ngẫu nhiên.')
+            cfg['password']=token
+        else:
+            schemes={'onvif':('http','https'),'mqtt':('mqtt','mqtts'),'homeassistant':('ws','wss','http','https')}[p]
+            url=short_text(data.get('url',''),500);u=safe_endpoint(url,schemes)
+            if u.query:raise Problem('Endpoint không được có query.')
+            if p in ('mqtt','homeassistant') and u.path not in ('','/','/api/websocket'):raise Problem('Chỉ nhập origin.')
+            cfg.update(url=url,username=short_text(data.get('username',''),128,True),password=short_text(data.get('password',''),1024,p=='mqtt'))
+            if p=='onvif':
+                if not cfg['username'] or ':' in cfg['username']:raise Problem('ONVIF username required')
+                cfg.update(nat=data.get('nat') is True,topic=short_text(data.get('topic','CellMotionDetector/Motion'),180),item=short_text(data.get('item','IsMotion'),80),sourceItem=short_text(data.get('sourceItem','VideoSourceConfigurationToken'),80),tls=data.get('tls','verify'),pin=data.get('pin',''))
+                if cfg['tls'] not in ('verify','pin') or cfg['tls']=='pin' and (u.scheme!='https' or not isinstance(cfg['pin'],str) or not re.fullmatch(r'sha256//[A-Za-z0-9+/]{43}=',cfg['pin'])):raise Problem('ONVIF TLS pin không hợp lệ.')
+            if p in ('mqtt','homeassistant'):
+                cfg.update(on=short_text(data.get('on','on' if p=='homeassistant' else 'ON'),128),off=short_text(data.get('off','off' if p=='homeassistant' else 'OFF'),128))
+                if cfg['on']==cfg['off']:raise Problem('ON/OFF phải khác nhau.')
+        return cfg
+    def reset(self):
+        self.levels.clear();self.last_state.clear();self.score=None;self.worker_cpu=None;self.worker_rss=None;self.rate.clear();self.seen.clear();self.entities=[]
+    def touch(self,g):
+        with self.lock:
+            if self.retired or self.generation!=g or not self.cfg or not self.cfg.get('enabled',True):return False
+            self.last=time.monotonic();self.last_wall=time.time();self.error='Connected';return True
+    def signal(self,c,state,g,lease=None):
+        with self.lock:
+            if self.retired or g!=self.generation or not self.cfg or not self.cfg.get('enabled',True) or not self.mapped(c):return
+            now=time.monotonic();wall=time.time();post=self.cfg['post']
+            # State None = unknown, never equivalent to OFF.
+            if state is None:
+                self.levels.pop(c,None);self.last_state.pop(c,None);self.finish(c);return
+            self.last_state[c]=(now,lease)
+            if state:
+                self.levels[c]=True
+                e=self.active.setdefault(c,{'camera':c,'identity':self.identity(c),'start':wall,'end':wall,'until':now})
+                e.update(end=wall,until=now+post)
+            else:
+                if self.levels.get(c) and c in self.active:self.active[c].update(end=wall,until=now+post)
+                self.levels[c]=False
+    def expire(self,now=None):
+        now=time.monotonic() if now is None else now
+        with self.lock:
+            for c in list(self.levels):
+                if not self.ready(c,now) or not self.connected(now) or not self.mapped(c):self.levels.pop(c,None);self.last_state.pop(c,None);self.finish(c)
+                elif self.levels[c] and c in self.active:self.active[c].update(end=time.time(),until=now+self.cfg['post'])
+            super().expire(now)
+    def health(self,c,now=None):
+        now=time.monotonic() if now is None else now
+        ok=self.connected(now) and self.ready(c,now)
+        return {'state':'READY' if ok else 'UNKNOWN','motion':None,'center':None,'schedule':'N/A','checkedAt':self.last_wall,'reason':('Waiting for a valid state / lease expired' if self.connected(now) else self.error) if not ok else 'Provider connected; state known'}
+    def connected(self,now=None):
+        if self.provider=='manual':return bool(self.cfg and self.cfg.get('enabled',True))
+        return super().connected(now)
+    def desired(self,c,mode,now=None):
+        self.expire(now);return super().desired(c,mode,now)
+    def ready(self,c,now):
+        if self.provider=='manual':return self.mapped(c)
+        if c not in self.levels:return False
+        t,lease=self.last_state.get(c,(0,0))
+        return lease is None or now-t<=lease
+    def status(self):
+        with self.lock:
+            self.expire();s=super().status();s['recentVMD']=[c for c in s['active'] if self.levels.get(c)];s.update(provider=self.provider,score=self.score,workerRSS=self.worker_rss,workerCPU=self.worker_cpu);return s
+    def check_worker(self):return
+    def listener(self):
+        while not self.retired:
+            with self.lock:cfg=self.cfg;g=self.generation
+            if not cfg or not cfg.get('enabled',True) or self.provider in ('webhook','manual'):time.sleep(1);continue
+            if self.provider=='software' and not any(self.mapped(c) and self.n.settings['modes'].get(c) in EVENT_MODES for c in cfg['mapping']):
+                with self.lock:self.error='Waiting for Event Mode'
+                time.sleep(1);continue
+            try:
+                {'software':self.software,'homeassistant':self.ha,'mqtt':self.mqtt,'onvif':self.onvif}[self.provider](cfg,g)
+            except Exception as e:
+                with self.lock:
+                    if g==self.generation:self.error='Provider error: '+(str(e) if isinstance(e,Problem) else type(e).__name__)
+            finally:
+                with self.lock:
+                    if g==self.generation:self.last=0.;self.finish_all();self.reset()
+            deadline=time.monotonic()+cfg.get('retry',5)
+            while not self.retired and g==self.generation and time.monotonic()<deadline:time.sleep(.5)
+    def running(self,g):return not self.retired and self.generation==g
+    def software(self,cfg,g):
+        c=next(iter(cfg['mapping']))
+        if not self.mapped(c) or self.n.settings['modes'].get(c) not in EVENT_MODES:raise Problem('Waiting for Event Mode')
+        if int(next(l.split()[1] for l in Path('/proc/meminfo').read_text().splitlines() if l.startswith('MemAvailable:')))<160*1024:raise Problem('Low available memory')
+        if not SOFTWARE_SLOTS.acquire(False):raise Problem('Software worker limit: 1')
+        p=None
+        try:
+            p=subprocess.Popen(['nice','-n','10','ffmpeg','-nostdin','-hide_banner','-loglevel','error','-rtsp_transport','tcp','-threads','1','-filter_threads','1','-i','rtsp://127.0.0.1:8554/'+c,'-an','-sn','-dn','-vf',f"fps={cfg['fps']},scale=320:180,format=gray",'-threads','1','-c:v','rawvideo','-f','rawvideo','pipe:1'],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+            buf=bytearray();prev=None;votes=collections.deque(maxlen=3);last=time.monotonic();metric=last;ticks=None;size=320*180;x,y,w,h=cfg['roi'];x0=int(x*3.2);y0=int(y*1.8);x1=int((x+w)*3.2);y1=int((y+h)*1.8)
+            with selectors.DefaultSelector() as sel:
+                sel.register(p.stdout,selectors.EVENT_READ)
+                while self.running(g) and self.mapped(c) and self.n.settings['modes'].get(c) in EVENT_MODES:
+                    now=time.monotonic()
+                    if now-last>15:raise Problem('No decoded frame')
+                    if now-metric>=5:
+                        mem=int(next(l.split()[1] for l in Path('/proc/meminfo').read_text().splitlines() if l.startswith('MemAvailable:')))
+                        rss=int(next(l.split()[1] for l in Path(f'/proc/{p.pid}/status').read_text().splitlines() if l.startswith('VmRSS:')))
+                        cpu_ticks=sum(map(int,Path(f'/proc/{p.pid}/stat').read_text().rsplit(')',1)[1].split()[11:13]))
+                        with self.lock:
+                            self.worker_rss=rss*1024
+                            if ticks is not None:self.worker_cpu=round(100*(cpu_ticks-ticks)/os.sysconf('SC_CLK_TCK')/(now-metric),1)
+                        ticks=cpu_ticks
+                        if mem<160*1024 or rss>128*1024:raise Problem('Low memory / worker RSS limit')
+                        metric=now
+                    if not sel.select(1):continue
+                    chunk=os.read(p.stdout.fileno(),65536)
+                    if not chunk:raise Problem('FFmpeg stream ended')
+                    buf.extend(chunk)
+                    while len(buf)>=size:
+                        frame=bytes(buf[:size]);del buf[:size];last=time.monotonic()
+                        roi=b''.join(frame[row*320+x0:row*320+x1] for row in range(y0,y1))
+                        if prev is not None:
+                            score=motion_score(prev,roi,cfg['pixelDelta']);votes.append(score>=cfg['threshold'])
+                            with self.lock:self.score=round(score,4)
+                            if len(votes)==3 and self.touch(g):self.signal(c,sum(votes)>=2,g)
+                        prev=roi
+        finally:
+            if p:
+                p.terminate()
+                try:p.wait(timeout=3)
+                except subprocess.TimeoutExpired:p.kill();p.wait()
+                p.stdout.close()
+            SOFTWARE_SLOTS.release()
+    def deliver(self,cfg,g,key,value,lease=None):
+        state=True if value==cfg.get('on') else False if value==cfg.get('off') else None
+        for c,e in cfg['mapping'].items():
+            if e['channel']==key:self.signal(c,state,g,lease)
+    def ha(self,cfg,g):
+        try:import websocket
+        except ImportError:raise Problem('Install python3-websocket')
+        u=safe_endpoint(cfg['url'],('ws','wss','http','https'));scheme='wss' if u.scheme in ('https','wss') else 'ws'
+        ws=websocket.create_connection(urllib.parse.urlunsplit((scheme,u.netloc,'/api/websocket','','')),timeout=8,http_no_proxy=[u.hostname],redirect_limit=0,suppress_origin=True)
+        try:
+            def send(x):ws.send(json.dumps(x))
+            def recv():
+                raw=ws.recv()
+                if len(raw)>2*1024*1024:raise Problem('HA response too large')
+                return json.loads(raw)
+            if recv().get('type')!='auth_required':raise Problem('HA authentication protocol')
+            send({'type':'auth','access_token':cfg['password']})
+            if recv().get('type')!='auth_ok':raise Problem('HA auth failed')
+            send({'id':1,'type':'subscribe_events','event_type':'state_changed'});send({'id':2,'type':'get_states'});pending={};ready=False;sub=False;last_ping=time.monotonic();last_rx=last_ping;ws.settimeout(2)
+            while self.running(g):
+                now=time.monotonic()
+                if now-last_ping>=10:send({'id':3,'type':'ping'});last_ping=now
+                try:m=recv()
+                except websocket.WebSocketTimeoutException:
+                    if now-last_rx>cfg['heartbeat']:raise Problem('HA heartbeat timeout')
+                    continue
+                last_rx=time.monotonic()
+                if m.get('type')=='result' and m.get('id')==1:
+                    if not m.get('success'):raise Problem('HA subscribe failed')
+                    sub=True
+                elif m.get('type')=='result' and m.get('id')==2:
+                    if not m.get('success') or not sub:raise Problem('HA get_states / subscription failed')
+                    if not self.touch(g):return
+                    with self.lock:
+                        if self.running(g):self.entities=sorted({s.get('entity_id') for s in m.get('result',[]) if isinstance(s,dict) and isinstance(s.get('entity_id'),str) and re.fullmatch(r'[a-z0-9_]+\.[a-z0-9_]+',s['entity_id'])})[:2000]
+                    for s in m.get('result',[]):self.deliver(cfg,g,s.get('entity_id'),s.get('state'))
+                    for k,v in pending.items():self.deliver(cfg,g,k,v)
+                    pending.clear();ready=True
+                elif m.get('type')=='event' and m.get('id')==1:
+                    d=m.get('event',{}).get('data',{});key=d.get('entity_id');v=(d.get('new_state') or {}).get('state')
+                    if key in {e['channel'] for e in cfg['mapping'].values()}:
+                        if ready:self.touch(g);self.deliver(cfg,g,key,v)
+                        else:pending[key]=v
+                if ready and sub:self.touch(g)
+        finally:ws.close()
+    def mqtt(self,cfg,g):
+        try:import paho.mqtt.client as mqtt
+        except ImportError:raise Problem('Install python3-paho-mqtt')
+        u=safe_endpoint(cfg['url'],('mqtt','mqtts'));cl=mqtt.Client(mqtt.CallbackAPIVersion.VERSION2) if hasattr(mqtt,'CallbackAPIVersion') else mqtt.Client();sub=[False];failed=[False]
+        if cfg['username']:cl.username_pw_set(cfg['username'],cfg['password'])
+        if u.scheme=='mqtts':cl.tls_set_context(ssl.create_default_context())
+        topics=sorted({e['channel'] for e in cfg['mapping'].values()})
+        def connect(client,userdata,flags,rc,*extra):
+            if rc!=0:failed[0]=True;return
+            client.subscribe([(x,1) for x in topics])
+        def subscribed(client,userdata,mid,codes,*extra):
+            if any(getattr(x,'is_failure',False) or isinstance(x,int) and x>=128 for x in codes):failed[0]=True
+            else:sub[0]=True
+        def message(client,userdata,m):
+            if m.retain or len(m.payload)>256:return
+            try:v=m.payload.decode('utf8')
+            except UnicodeError:return
+            if sub[0] and self.touch(g):self.deliver(cfg,g,m.topic,v,cfg['heartbeat'])
+        cl.on_connect=connect;cl.on_subscribe=subscribed;cl.on_message=message
+        try:
+            cl.connect(u.hostname,u.port or (8883 if u.scheme=='mqtts' else 1883),keepalive=20)
+            while self.running(g):
+                if cl.loop(timeout=1)!=0 or failed[0]:raise Problem('MQTT disconnected / rejected')
+                if sub[0]:self.touch(g)
+        finally:cl.disconnect()
+    def onvif(self,cfg,g):
+        self.onvif_loop(cfg,g)
+    @staticmethod
+    def onvif_target(base,returned,nat):
+        a=safe_endpoint(base,('http','https'));b=safe_endpoint(returned,('http','https'))
+        if a.scheme==b.scheme and a.netloc.lower()==b.netloc.lower():return returned
+        if not nat:raise Problem('ONVIF returned different origin; configure NAT override explicitly')
+        return urllib.parse.urlunsplit((a.scheme,a.netloc,b.path,b.query,''))
+    @staticmethod
+    def soap(cfg,url,action,body,refs=()):
+        # SOAP 1.2, WS-Addressing, WSSE UsernameToken PasswordDigest; no secrets in argv.
+        from uuid import uuid4
+        s='http://www.w3.org/2003/05/soap-envelope';a='http://www.w3.org/2005/08/addressing';w='http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd';u='http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd';profile='http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-username-token-profile-1.0'
+        created=dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ');nonce=secrets.token_bytes(16);digest=base64.b64encode(hashlib.sha1(nonce+created.encode()+cfg['password'].encode()).digest()).decode()
+        security=f'<wsse:Security><wsse:UsernameToken><wsse:Username>{xml_escape(cfg["username"])}</wsse:Username><wsse:Password Type="{profile}#PasswordDigest">{digest}</wsse:Password><wsse:Nonce EncodingType="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-soap-message-security-1.0#Base64Binary">{base64.b64encode(nonce).decode()}</wsse:Nonce><wsu:Created>{created}</wsu:Created></wsse:UsernameToken></wsse:Security>'
+        extra=''
+        for r in refs:
+            r.set('{'+a+'}IsReferenceParameter','true');extra+=ET.tostring(r,encoding='unicode')
+        envelope=f'<s:Envelope xmlns:s="{s}" xmlns:a="{a}" xmlns:wsse="{w}" xmlns:wsu="{u}" xmlns:tev="http://www.onvif.org/ver10/events/wsdl" xmlns:tds="http://www.onvif.org/ver10/device/wsdl" xmlns:wsnt="http://docs.oasis-open.org/wsn/b-2"><s:Header><a:Action>{xml_escape(action)}</a:Action><a:MessageID>urn:uuid:{uuid4()}</a:MessageID><a:To>{xml_escape(url)}</a:To><a:ReplyTo><a:Address>{a}/anonymous</a:Address></a:ReplyTo>{security}{extra}</s:Header><s:Body>{body}</s:Body></s:Envelope>'
+        def q(v):return '"'+v.replace('\\','\\\\').replace('"','\\"').replace('\n','\\n').replace('\r','\\r')+'"'
+        options='url = '+q(url)+'\nuser = '+q(cfg['username']+':'+cfg['password'])+'\nheader = '+q('Content-Type: application/soap+xml; charset=utf-8; action="'+action+'"')+'\ndata-binary = '+q(envelope)+'\n'
+        if cfg['tls']=='pin':options+='insecure\npinnedpubkey = '+q(cfg['pin'])+'\n'
+        args=['curl','-q','--config','-','--silent','--connect-timeout','4','--max-time','18','--max-filesize','524288','--noproxy','*','--globoff','--proto','=http,https','--write-out','\n%{http_code}']
+        # WSSE-only devices must receive the full SOAP body on the first request.
+        # If HTTP Digest is also required, retry on HTTP 401 only, never redirect.
+        for digest in (False,True):
+            opt=options if digest else '\n'.join(line for line in options.splitlines() if not line.startswith('user = '))+'\n'
+            result=subprocess.run(args+(['--digest'] if digest else []),input=opt.encode(),stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=20)
+            if result.returncode:raise Problem('ONVIF curl exit '+str(result.returncode))
+            raw,sep,status=result.stdout.rpartition(b'\n')
+            if status!=b'401' or digest:break
+        if not sep or status!=b'200':raise Problem('ONVIF HTTP '+status.decode('ascii','replace')[:3])
+        if len(raw)>524288 or b'<!' in raw:raise Problem('ONVIF XML invalid')
+        root=ET.fromstring(raw)
+        if any(x.tag.rsplit('}',1)[-1]=='Fault' for x in root.iter()):raise Problem('ONVIF SOAP fault')
+        return root
+    def onvif_messages(self,root,cfg,g):
+        for note in root.iter():
+            if note.tag.rsplit('}',1)[-1]!='NotificationMessage':continue
+            topic=next((x.text or '' for x in note if x.tag.rsplit('}',1)[-1]=='Topic'),'')
+            # Match explicit suffix, e.g. RuleEngine/CellMotionDetector/Motion (prefix ignored).
+            if not (topic==cfg['topic'] or topic.endswith('/'+cfg['topic']) or topic.endswith(':'+cfg['topic'])):continue
+            source={};data={}
+            for x in note.iter():
+                kind=x.tag.rsplit('}',1)[-1]
+                if kind in ('Source','Data'):
+                    target=source if kind=='Source' else data
+                    for v in x:
+                        if v.tag.rsplit('}',1)[-1]=='SimpleItem':target[v.get('Name')]=v.get('Value')
+            val=data.get(cfg['item'],'').lower()
+            if val not in ('true','false','1','0'):continue
+            for c,e in cfg['mapping'].items():
+                if e['channel']==source.get(cfg['sourceItem']) or (e['channel']=='*' and len(cfg['mapping'])==1):self.signal(c,val in ('true','1'),g)
+    def onvif_loop(self,cfg,g):
+        url=cfg['url'];ev='http://www.onvif.org/ver10/events/wsdl';sub='http://docs.oasis-open.org/wsn/bw-2/SubscriptionManager';device='http://www.onvif.org/ver10/device/wsdl'
+        if urlsplit(url).path.rstrip('/').endswith('device_service') or urlsplit(url).path in ('','/'):
+            if urlsplit(url).path in ('','/'):url=url.rstrip('/')+'/onvif/device_service'
+            r=self.soap(cfg,url,device+'/GetCapabilities','<tds:GetCapabilities><tds:Category>Events</tds:Category></tds:GetCapabilities>')
+            addr=next((x.text for node in r.iter() if node.tag.rsplit('}',1)[-1]=='Events' for x in node if x.tag.rsplit('}',1)[-1]=='XAddr'),None)
+            if not addr:raise Problem('ONVIF Events capability missing')
+            url=self.onvif_target(cfg['url'],addr,cfg['nat'])
+        self.soap(cfg,url,ev+'/EventPortType/GetEventPropertiesRequest','<tev:GetEventProperties/>')
+        r=self.soap(cfg,url,ev+'/EventPortType/CreatePullPointSubscriptionRequest','<tev:CreatePullPointSubscription><tev:InitialTerminationTime>PT120S</tev:InitialTerminationTime></tev:CreatePullPointSubscription>')
+        node=next((x for x in r.iter() if x.tag.rsplit('}',1)[-1]=='SubscriptionReference'),None)
+        if node is None:raise Problem('ONVIF subscription missing')
+        addr=next((x.text for x in node if x.tag.rsplit('}',1)[-1]=='Address'),None)
+        if not addr:raise Problem('ONVIF subscription address missing')
+        target=self.onvif_target(cfg['url'],addr,cfg['nat']);refs=[x for el in node if el.tag.rsplit('}',1)[-1]=='ReferenceParameters' for x in el];renew=time.monotonic()+ONVIF_RENEW_INTERVAL
+        try:
+            self.soap(cfg,target,ev+'/PullPointSubscription/SetSynchronizationPointRequest','<tev:SetSynchronizationPoint/>',refs)
+            while self.running(g):
+                if time.monotonic()>=renew:
+                    self.soap(cfg,target,sub+'/RenewRequest','<wsnt:Renew><wsnt:TerminationTime>PT120S</wsnt:TerminationTime></wsnt:Renew>',refs);renew=time.monotonic()+ONVIF_RENEW_INTERVAL
+                r=self.soap(cfg,target,ev+'/PullPointSubscription/PullMessagesRequest','<tev:PullMessages><tev:Timeout>PT8S</tev:Timeout><tev:MessageLimit>32</tev:MessageLimit></tev:PullMessages>',refs)
+                if self.touch(g):self.onvif_messages(r,cfg,g)
+                time.sleep(.2)
+        finally:
+            try:self.soap(cfg,target,sub+'/UnsubscribeRequest','<wsnt:Unsubscribe/>',refs)
+            except Exception:pass
+
+
 class EventManager:
     """Up to eight independent ISAPI feeds. Each source owns its channel namespace."""
     def __init__(self,n):
@@ -387,7 +709,40 @@ class EventManager:
         for p in n.state.glob('event-source-*.json'):
             i=p.stem.removeprefix('event-source-')
             if re.fullmatch(r'[a-f0-9]{12}',i): ids.add(i)
-        for i in sorted(ids): self.feeds[i]=EventFeed(n,i)
+        for i in sorted(ids): self.feeds[i]=self.make_feed(i)
+        self.manual=EventFeed(n,'manual-runtime')
+    def make_feed(self,i,provider=None):
+        if provider is None:
+            path=self.n.state/('event-source.json' if i=='legacy' else 'event-source-'+i+'.json')
+            try:provider=json.loads(path.read_text()).get('provider','isapi')
+            except Exception:provider='isapi'
+        if provider=='isapi':return EventFeed(self.n,i)
+        if provider in EXTERNAL_PROVIDERS:return ExternalFeed(self.n,i,provider)
+        raise Problem('Unknown event provider')
+    def trigger_manual(self,data):
+        c=data.get('camera');action=data.get('action','start')
+        if not isinstance(c,str) or c not in self.n.cams or self.n.registry.get(c,{}).get('archived') or self.n.settings['modes'].get(c) not in EVENT_MODES or not self.mapped(c):raise Problem('Manual trigger requires mapped camera in Event Mode.')
+        if action not in ('start','stop'):raise Problem('Invalid manual action')
+        with self.lock,self.manual.lock:
+            if action=='stop':self.manual.finish(c);return {'ok':True}
+            seconds=number(data.get('seconds',60),15,600,'Manual duration');now=time.monotonic();wall=time.time()
+            e=self.manual.active.setdefault(c,{'camera':c,'identity':self.manual.identity(c),'start':wall,'end':wall,'until':now})
+            e.update(end=wall,until=now+seconds);return {'ok':True}
+    def webhook(self,i,token,data):
+        with self.lock:
+            f=self.feeds.get(i)
+            if not isinstance(f,ExternalFeed) or f.provider!='webhook' or not f.cfg or not f.cfg.get('enabled') or not hmac.compare_digest(f.cfg['password'].encode(),token.encode()):raise Problem('Invalid event token/source',403)
+            with f.lock:
+                c=data.get('camera');state=data.get('state');now=time.monotonic();stamp=data.get('timestamp');nonce=data.get('id')
+                if not isinstance(c,str) or not f.mapped(c) or state not in ('active','inactive','pulse') or not isinstance(nonce,str) or not re.fullmatch(r'[A-Za-z0-9_-]{8,100}',nonce) or not isinstance(stamp,(int,float)) or not math.isfinite(stamp) or abs(time.time()-stamp)>60:raise Problem('Invalid event camera/state/timestamp/id')
+                f.seen={k:v for k,v in f.seen.items() if now-v<120}
+                if nonce in f.seen:return {'ok':True,'duplicate':True}
+                if now-f.rate.get(c,0)<.2 or len(f.seen)>=512:raise Problem('Event rate limit',429)
+                f.seen[nonce]=now;f.rate[c]=now;f.touch(f.generation)
+                f.signal(c,state!='inactive',f.generation,f.cfg['heartbeat'])
+                if state=='pulse':f.signal(c,False,f.generation,f.cfg['heartbeat'])
+                return {'ok':True}
+
     def owner(self,c):
         matches=[f for f in self.feeds.values() if f.mapped(c)]
         return matches[0] if len(matches)==1 else None
@@ -396,7 +751,12 @@ class EventManager:
     def desired(self,c,mode,now=None):
         if mode not in EVENT_MODES:return mode
         with self.lock:
-            f=self.owner(c); return f.desired(c,mode,now) if f else 'SD'
+            f=self.owner(c);base=f.desired(c,mode,now) if f else 'SD'
+            t=time.monotonic() if now is None else now
+            e=self.manual.active.get(c)
+            if e and not self.n.registry.get(c,{}).get('archived') and e['identity']==self.manual.identity(c) and t<e['until']:
+                return 'SD' if mode=='EVENT_SD' else 'BOTH' if mode=='SD_EVENT_HD' else 'HD'
+            return base
     def save(self,data):
         if data.get('confirm')!='SAVE EVENT': raise Problem('Cần xác nhận SAVE EVENT.')
         action=data.get('action','save'); i=data.get('id')
@@ -404,13 +764,15 @@ class EventManager:
             f=self.feeds.get(i) if isinstance(i,str) else None
             if i and not f: raise Problem('Nguồn không tồn tại.',404)
             if action=='check':
-                targets=[f] if f else list(self.feeds.values())
+                targets=[x for x in ([f] if f else list(self.feeds.values())) if not isinstance(x,ExternalFeed)]
                 for target in targets:
                     with target.lock:target.check_revision+=1
                 return {'ok':True,'queued':len(targets)}
             if action=='test':
                 if not f or not f.cfg or not f.cfg.get('enabled',True):raise Problem('Bật nguồn trước khi test.')
-                with f.lock:f.finish_all();f.generation+=1;f.last=0.;f.last_wall=None;f.error='Reconnecting'
+                with f.lock:
+                    f.finish_all();f.generation+=1;f.last=0.;f.last_wall=None;f.error='Reconnecting'
+                    if isinstance(f,ExternalFeed):f.reset()
                 return {'ok':True}
             if action=='delete':
                 if not f:raise Problem('Chọn nguồn.')
@@ -421,56 +783,70 @@ class EventManager:
                 if not f or not f.cfg:raise Problem('Chọn nguồn.')
                 with f.lock:
                     cfg={**f.cfg,'enabled':False}; atomic_json(f.path,cfg); f.finish_all(); f.cfg=cfg; f.generation+=1; f.last=0.; f.error='Disabled'
+                    if isinstance(f,ExternalFeed):f.reset()
                 return {'ok':True}
             if action!='save':raise Problem('Action không hợp lệ.')
             if not f:
-                if sum(bool(x.cfg) for x in self.feeds.values())>=8:raise Problem('Tối đa 8 nguồn ISAPI.')
-                i=secrets.token_hex(6); f=EventFeed(self.n,i)
+                if sum(bool(x.cfg) for x in self.feeds.values())>=8:raise Problem('Tối đa 8 nguồn event.')
+                i=secrets.token_hex(6); f=self.make_feed(i,data.get('provider','isapi'))
+            if data.get('provider',getattr(f,'provider','isapi'))!=getattr(f,'provider','isapi'):raise Problem('Create a new source to change provider.')
             data=dict(data)
             if not data.get('password') and f.cfg:
-                if data.get('url','').rstrip('/')!=f.cfg.get('url') or data.get('username')!=f.cfg.get('username'):raise Problem('Đổi URL/tài khoản cần nhập lại mật khẩu ISAPI.')
+                if f.cfg.get('url') and (data.get('url','').rstrip('/')!=f.cfg.get('url','').rstrip('/') or data.get('username','')!=f.cfg.get('username','')):raise Problem('Đổi URL/tài khoản cần nhập lại mật khẩu.')
                 data['password']=f.cfg.get('password','')
             cfg=f.build(data)
             for other in self.feeds.values():
                 if other is not f and set(cfg['mapping']) & set((other.cfg or {}).get('mapping',{})):raise Problem('Camera đã map nguồn khác. Gỡ mapping cũ trước.',409)
             with f.lock:
                 atomic_json(f.path,cfg); f.finish_all(); f.cfg=cfg; f.generation+=1; f.last=0.; f.last_wall=None; f.error='Connecting'
+                if isinstance(f,ExternalFeed):f.reset()
             self.feeds[i]=f; return {'ok':True,'id':i}
     def details(self,data):
         with self.lock:
             f=self.feeds.get(data.get('id'))
             if not f or not f.cfg:raise Problem('Nguồn không tồn tại.',404)
             with f.lock:
-                cfg=f.cfg; return {**{k:cfg.get(k) for k in ('name','url','username','tls','pin','post')},'name':cfg.get('name','Hikvision DVR'),'heartbeat':cfg.get('heartbeat',35),'retry':cfg.get('retry',3),'id':f.id,'enabled':cfg.get('enabled',True),'passwordSet':bool(cfg.get('password')),'mapping':{c:e['channel'] for c,e in cfg['mapping'].items()}}
+                cfg=f.cfg
+                if isinstance(f,ExternalFeed):return {**{k:v for k,v in cfg.items() if k not in ('password','mapping')},'id':f.id,'passwordSet':bool(cfg.get('password')),'mapping':{c:e['channel'] for c,e in cfg['mapping'].items()},**({'entities':list(f.entities)} if f.provider=='homeassistant' else {})}
+                return {**{k:cfg.get(k) for k in ('name','url','username','tls','pin','post')},'name':cfg.get('name','Hikvision DVR'),'heartbeat':cfg.get('heartbeat',35),'retry':cfg.get('retry',3),'id':f.id,'enabled':cfg.get('enabled',True),'passwordSet':bool(cfg.get('password')),'mapping':{c:e['channel'] for c,e in cfg['mapping'].items()}}
     def status(self):
         with self.lock:
             sources=[]; mapping={}; active={}; cameras={}
             for i,f in self.feeds.items():
                 if not f.cfg:continue
                 s=f.status(); cfg=f.cfg; name=cfg.get('name','Hikvision DVR'); enabled=cfg.get('enabled',True)
-                sources.append({'id':i,'name':name,'enabled':enabled,**s})
+                sources.append({'id':i,'name':name,'enabled':enabled,'provider':getattr(f,'provider','isapi'),**s})
                 for c,e in cfg['mapping'].items():
                     valid=self.owner(c) is f
                     if valid: mapping[c]=e['channel']
                     if valid and c in s['active'] and s['connected']:active[c]=s['active'][c]
                     health=f.health(c); connected=valid and s['connected']; receiving=active.get(c,0)>0
-                    cameras[c]={'sourceId':i,'sourceName':name,'channel':e['channel'],'mapped':valid,'connected':connected,'active':active.get(c,0),'phase':('VMD' if c in s.get('recentVMD',[]) else 'POST') if receiving else 'IDLE','health':health,'fallback':not connected or (not receiving and health['state']!='READY'),'lastMotion':f.last_motion(c) if valid else None}
+                    cameras[c]={'sourceId':i,'sourceName':name,'provider':getattr(f,'provider','isapi'),'channel':e['channel'],'mapped':valid,'connected':connected,'active':active.get(c,0),'phase':('VMD' if c in s.get('recentVMD',[]) else 'POST') if receiving else 'IDLE','health':health,'fallback':not connected or (not receiving and health['state']!='READY'),'lastMotion':f.last_motion(c) if valid else None}
+            for c,e in self.manual.active.items():
+                if c in cameras and self.n.settings['modes'].get(c) in EVENT_MODES and e['identity']==self.manual.identity(c) and e['until']>time.monotonic():
+                    remaining=round(e['until']-time.monotonic(),1);active[c]=max(active.get(c,0),remaining);cameras[c].update(active=active[c],manual=True,fallback=False)
             return {'configured':bool(sources),'connected':any(s['connected'] for s in sources),'sources':sources,'mapping':mapping,'active':active,'cameras':cameras}
     def remove_camera(self,c):
         with self.lock:
             for f in self.feeds.values():f.remove_camera(c)
+            self.manual.remove_camera(c)
     def expire(self):
         with self.lock:
             for f in self.feeds.values():f.expire()
+            with self.manual.lock:
+                now=time.monotonic()
+                for c,e in list(self.manual.active.items()):
+                    if e['until']<=now or e['identity']!=self.manual.identity(c) or self.n.settings['modes'].get(c) not in EVENT_MODES:self.manual.finish(c)
+                    else:e['end']=time.time()
     def intervals(self,c,start,end):
-        with self.lock:return sorted((e for f in self.feeds.values() for e in f.intervals(c,start,end)),key=lambda e:e['start'])
+        with self.lock:return sorted((e for f in list(self.feeds.values())+[self.manual] for e in f.intervals(c,start,end)),key=lambda e:e['start'])
     def listener(self):
         while True:
             with self.lock:
                 for i,f in self.feeds.items():
-                    if f.cfg and (i not in self.threads or not self.threads[i].is_alive()):
+                    if f.cfg and getattr(f,'provider','isapi') not in ('webhook','manual') and (i not in self.threads or not self.threads[i].is_alive()):
                         t=threading.Thread(target=f.listener,daemon=True);self.threads[i]=t;t.start()
-                    if f.cfg and (i not in self.check_threads or not self.check_threads[i].is_alive()):
+                    if not isinstance(f,ExternalFeed) and f.cfg and (i not in self.check_threads or not self.check_threads[i].is_alive()):
                         t=threading.Thread(target=f.check_worker,daemon=True);self.check_threads[i]=t;t.start()
                 for i,t in list(self.check_threads.items()):
                     if i not in self.feeds and not t.is_alive():self.check_threads.pop(i)
@@ -489,14 +865,14 @@ class EventManager:
             if not isinstance(i,str) or not re.fullmatch(r'(?:legacy|[a-f0-9]{12})',i) or i in ids or not isinstance(m,dict):raise Problem('Backup event mapping không hợp lệ.')
             if any(not isinstance(e,dict) for e in m.values()) or seen & set(m):raise Problem('Backup event mapping trùng.')
             # Retain only identity-valid mappings; old/stale mapping never attaches to replacement camera.
-            f=EventFeed(self.n,i); clean={c:e.get('channel') for c,e in m.items() if e.get('identity')==f.identity_for(c,registry) and c in registry and not registry[c].get('archived')}
+            f=self.make_feed(i,item.get('provider','isapi')); clean={c:e.get('channel') for c,e in m.items() if e.get('identity')==f.identity_for(c,registry) and c in registry and not registry[c].get('archived')}
             cfg=f.build({**item,'mapping':clean},registry,enabled=False); prepared.append((i,cfg));seen.update(m);ids.add(i)
         return prepared
     def restore(self,prepared):
         with self.lock:
             if any(f.cfg for f in self.feeds.values()):return {'eventSourcesRestored':0,'eventSourcesSkipped':len(prepared)}
             for i,cfg in prepared:
-                f=self.feeds.get(i) or EventFeed(self.n,i)
+                f=self.feeds.get(i) or self.make_feed(i,cfg.get('provider','isapi'))
                 with f.lock:atomic_json(f.path,cfg);f.cfg=cfg;f.last=0.;f.error='Disabled (restored)';f.generation+=1
                 self.feeds[i]=f
             return {'eventSourcesRestored':len(prepared),'eventSourcesSkipped':0}
@@ -1113,7 +1489,7 @@ class NVR:
         if mode in HD_MODES and data.get('acceptHD') is not True: raise Problem('Cần xác nhận băng thông và dung lượng HD.')
         with self.mode_lock:
             if self.registry.get(c,{}).get('archived'): raise Problem('Camera đã lưu trữ.',409)
-            if mode in EVENT_MODES and not self.events.mapped(c): raise Problem('Cấu hình mapping ISAPI cho camera trước.',409)
+            if mode in EVENT_MODES and not self.events.mapped(c): raise Problem('Cấu hình mapping Event Provider cho camera trước.',409)
             if mode in HD_MODES and not self.has_hd(c): raise Problem('Camera chưa có Main-stream.',409)
             if mode!='YAML': self.apply_mode(c,self.events.desired(c,mode))
             with self.lock:
@@ -1242,7 +1618,7 @@ class NVR:
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version='HTTP/1.1'
-    server_version='MiniNVR/2.7.1'
+    server_version='MiniNVR/2.7.2'
     def log_message(self,fmt,*args): pass  # Never log URLs/credentials.
     @property
     def n(self): return self.server.nvr
@@ -1318,6 +1694,16 @@ class Handler(BaseHTTPRequestHandler):
             if m:
                 f,(base,size)=self.n.vod_file(*m.groups()); return self.serve_file(f,base,size,'video/mp4')
         elif self.command=='POST':
+            match=re.fullmatch(r'/nvr/events/webhook/([a-f0-9]{12})',p)
+            if match:
+                token=self.headers.get('X-NVR-Event-Token','')
+                if len(token)>256 or not token:raise Problem('Invalid token',403)
+                if self.headers.get('Content-Type','').split(';')[0]!='application/json':raise Problem('JSON required')
+                try:
+                    size=int(self.headers.get('Content-Length','0'));assert 0<size<=4096
+                    data=json.loads(self.rfile.read(size));assert isinstance(data,dict)
+                except (ValueError,AssertionError,TypeError):raise Problem('Invalid webhook body')
+                return self.send_data(self.n.events.webhook(match[1],token,data))
             data=self.request_body()
             if p=='/nvr/auth/login': return self.send_data({'ok':True},headers=[self.cookie_header(self.n.admin_login(data))])
             if p=='/nvr/auth/status': return self.send_data({'active':self.n.admin_session(self.admin_cookie())})
@@ -1328,10 +1714,12 @@ class Handler(BaseHTTPRequestHandler):
             if p=='/nvr/audio/stop': return self.send_data(self.n.audio_action(data,True))
             if p=='/nvr/playlist': return self.send_data(self.n.playlist(data.get('path'),epoch(data.get('start')),data.get('minutes')))
             if p=='/nvr/delete/preview': return self.send_data(self.n.delete_plan(data))
-            if p in ('/nvr/events/config','/nvr/events/details','/nvr/delete/commit','/nvr/quotas','/nvr/mode','/nvr/cameras/add','/nvr/cameras/bulk','/nvr/config/display','/nvr/cameras/edit','/nvr/cameras/archive','/nvr/cameras/delete','/nvr/cameras/test','/nvr/config/export','/nvr/config/import','/nvr/config/password'):
+            if p in ('/nvr/events/manual','/nvr/events/config','/nvr/events/details','/nvr/delete/commit','/nvr/quotas','/nvr/mode','/nvr/cameras/add','/nvr/cameras/bulk','/nvr/config/display','/nvr/cameras/edit','/nvr/cameras/archive','/nvr/cameras/delete','/nvr/cameras/test','/nvr/config/export','/nvr/config/import','/nvr/config/password'):
                 if not self.n.admin_session(self.admin_cookie(),True): self.n.check_admin(data)
             if p=='/nvr/delete/commit': return self.send_data(self.n.delete_commit(data))
             if p=='/nvr/quotas': return self.send_data(self.n.quotas(data))
+            if p=='/nvr/events/manual':
+                with self.n.mode_lock:return self.send_data(self.n.events.trigger_manual(data))
             if p=='/nvr/events/details': return self.send_data(self.n.events.details(data))
             if p=='/nvr/events/config':
                 with self.n.mode_lock: return self.send_data(self.n.events.save(data))

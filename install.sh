@@ -3,6 +3,16 @@ set -Eeuo pipefail
 umask 077
 SRC=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 [[ $EUID == 0 ]] || { echo 'Run as root: sudo bash install.sh'; exit 1; }
+# Opt-in install only missing packages; do not upgrade working FFmpeg.
+if [[ ${NVR_INSTALL_DEPS:-0} == 1 ]]; then
+  packages=()
+  if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then packages+=(ffmpeg); fi
+  if [[ ${NVR_INSTALL_EVENT_DEPS:-0} == 1 ]]; then
+    /usr/bin/python3 -c 'import websocket' 2>/dev/null || packages+=(python3-websocket)
+    /usr/bin/python3 -c 'import paho.mqtt.client' 2>/dev/null || packages+=(python3-paho-mqtt)
+  fi
+  if (( ${#packages[@]} )); then apt-get update; apt-get install -y --no-install-recommends "${packages[@]}"; fi
+fi
 for cmd in python3 ffmpeg ffprobe curl docker systemctl systemd-tmpfiles findmnt flock realpath ss mountpoint; do
   command -v "$cmd" >/dev/null || { echo "Missing $cmd"; exit 1; }
 done
@@ -159,9 +169,9 @@ ProtectControlGroups=true
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_FOWNER
 Nice=10
-CPUQuota=100%
-MemoryMax=320M
-TasksMax=64
+CPUQuota=150%
+MemoryMax=384M
+TasksMax=96
 LimitNOFILE=512
 
 [Install]
