@@ -14,13 +14,22 @@ with sync_playwright() as p:
     html=Path('web/index.html').read_text().replace('<script defer src="/nvr.js"></script>','').replace('<link rel="stylesheet" href="/nvr.css">','')
     page.set_content(html);page.add_style_tag(content=Path('web/nvr.css').read_text());page.evaluate('(data)=>{window.fixture=data;window.fetch=async (url,opts)=>new Response(JSON.stringify(url.endsWith("/status")?window.fixture:{active:true}),{status:200,headers:{"Content-Type":"application/json"}})}',fixture);page.add_script_tag(content=Path('web/nvr.js').read_text());page.wait_for_selector('.tile-status .tile-flag',timeout=5000)
     assert page.locator('.tile-status').inner_text().find('MOT')>=0,page.locator('.tile-status').inner_text()
-    assert page.locator('.tile-status .tile-flag.ok').count()>=3
+    assert page.locator('.tile-status .tile-flag.ok').count()>=2
+    assert 'REC SD+HD' in page.locator('.tile-status').inner_text()
+    assert 'EVT ?' in page.locator('.tile-status').inner_text()
     page.locator('button[data-layout="8"]').click();assert page.locator('.tile').count()==8
     assert page.locator('.tile-status').nth(1).inner_text().find('FB')>=0
+    assert page.locator('.tilehead > button').first.evaluate('(e)=>getComputedStyle(e).gridRowStart')=='1'
+    assert page.locator('.tile-status').first.evaluate('(e)=>getComputedStyle(e).gridRowStart')=='2'
     page.evaluate('document.querySelector(".tile iframe").dataset.marker="preserve";window.fixture.events.cameras.cam01.phase="POST";refreshStatus()');page.wait_for_function('document.querySelector(".tile-status").innerText.includes("POST")');assert page.locator('.tile iframe').first.get_attribute('data-marker')=='preserve'
+    page.evaluate('window.fixture.events.cameras.cam01={...window.fixture.events.cameras.cam01,active:0,health:{state:"DVR_OFF",motion:false,center:true,schedule:"ALWAYS",reason:"Motion OFF"},fallback:true};window.fixture.cameras[0].streams[1].recent=false;refreshStatus()');page.wait_for_function('document.querySelector(".tile-status").innerText.includes("EVT DIS")');assert 'REC SD' in page.locator('.tile-status').first.inner_text() and 'WAIT HD' in page.locator('.tile-status').first.inner_text() and 'FB' in page.locator('.tile-status').first.inner_text();assert page.locator('.tile iframe').first.get_attribute('data-marker')=='preserve'
+    page.evaluate('window.fixture.events.cameras.cam01={...window.fixture.events.cameras.cam01,health:{state:"READY",motion:true,center:true,schedule:"ALWAYS"},fallback:false};window.fixture.cameras[0].streams[1].record=false;refreshStatus()');page.wait_for_function('document.querySelector(".tile-status").innerText.includes("EVT RDY")');assert 'WAIT HD' not in page.locator('.tile-status').first.inner_text()
     page.locator('#liveFilter').select_option('event');page.locator('#applyLiveFilter').click();assert page.locator('.tile').count()==2
     page.locator('#liveSource').select_option('abcd12345678');page.locator('#applyLiveFilter').click();assert page.locator('.tile').count()==1 and 'FB' in page.locator('.tile-status').inner_text()
+    assert page.locator('#liveGrid').get_attribute('data-layout')=='1'
     page.locator('button[data-tab="settings"]').click();assert page.locator('.event-source-row').count()==2
+    assert page.locator('#eventHealthRows tr').count()==2
+    assert 'ALWAYS' in page.locator('#eventHealthRows').inner_text()
     assert not errors,errors
     print('PASS Chromium mock DOM: 8-camera header, per-source fallback, refresh preserves iframe, filters, source list')
     b.close()

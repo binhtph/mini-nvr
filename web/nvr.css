@@ -22,3 +22,12 @@ dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);bo
 .tilehead{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.tilehead>span:first-child{flex:1 1 80px;min-width:0;overflow:hidden;text-overflow:ellipsis}.tilehead>button{flex:none;margin-left:auto}.tile-status{display:flex;flex-wrap:wrap;gap:3px;align-items:center;justify-content:flex-end;max-width:100%}.tile-flag{font:600 10px/1.2 system-ui,sans-serif;letter-spacing:.1px;padding:3px 5px;border:1px solid #34475a;border-radius:5px;color:#9aabba;background:#1c2938;white-space:nowrap}.tile-flag.ok{color:#73e5ad;background:#15392e;border-color:#236347}.tile-flag.idle{color:#91baff;background:#1c3457;border-color:#355686}.tile-flag.warn{color:#f7c87c;background:#493820;border-color:#745529}.tile-flag.motion{color:#ffd29e;background:#633817;border-color:#9b5c24}.tile-flag.bad{color:#ffa5a5;background:#4f252c;border-color:#823d45}.event-source-row{display:flex;justify-content:space-between;gap:12px;align-items:center;border-bottom:1px solid var(--line);padding:10px 0}.event-source-row small{display:block;color:var(--muted);overflow-wrap:anywhere}.live-legend{font-size:12px}@media(max-width:600px){.tile-status{order:3;flex-basis:100%;justify-content:flex-start}.tile-flag{font-size:9px;padding:2px 4px}}
 
 .live-summary{padding:7px 10px;border:1px solid var(--line);border-radius:8px;font-size:12px}.live-filters{margin-top:8px;align-items:end}.camgrid small{overflow-wrap:anywhere}
+
+/* v2.7.1: stable two-row header; fullscreen stays next to name. */
+.tilehead{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;justify-content:stretch;gap:3px 5px;padding:5px 6px}
+.tilehead>span:first-child{grid-column:1;grid-row:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tilehead>button{grid-column:2;grid-row:1;margin:0;padding:0;width:28px;height:28px;min-height:28px;border-radius:5px;font-size:13px}
+.tilehead>.tile-status{grid-column:1/-1;grid-row:2;display:flex;flex-wrap:wrap;justify-content:flex-start;gap:2px;min-width:0;max-width:100%;order:0}
+.tile-flag{font:600 9px/1.2 system-ui,sans-serif;padding:2px 3px;letter-spacing:0;border-radius:4px}
+.tile-flag.rec{color:#ffc2c2;background:#4f252c;border-color:#994454}
+.camgrid small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}

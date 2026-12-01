@@ -78,13 +78,57 @@ EVENT_MODES={'EVENT_SD','EVENT_HD','SD_EVENT_HD'}
 ALL_MODES=set(MODES)|EVENT_MODES
 HD_MODES={'HD','BOTH','EVENT_HD','SD_EVENT_HD'}
 
+# Health checks are read-only, independent from alertStream, and fail closed to SD.
+EVENT_CHECK_INTERVAL=300
+EVENT_CHECK_TTL=600
+
+def isapi_xml(raw):
+    import xml.etree.ElementTree as ET
+    if len(raw)>262144 or b'<!' in raw: raise ValueError('Invalid XML')
+    root=ET.fromstring(raw)
+    for node in root.iter(): node.tag=node.tag.rsplit('}',1)[-1]
+    return root
+
+def schedule_ranges(root,ch):
+    # Recognize explicit weekly TimeBlockList only. Unknown firmware stays UNKNOWN.
+    if root.tag!='Schedule' or root.findtext('eventType','').lower()!='vmd': raise ValueError('Schedule format')
+    if root.findtext('id')!=f'VMD_video{ch}': raise ValueError('Schedule ID')
+    ident=root.findtext('videoInputChannelID') or root.findtext('dynVideoInputChannelID')
+    if ident is not None and ident!=str(ch): raise ValueError('Schedule channel')
+    if root.findtext('enabled','').lower()=='false': return []
+    lst=root.find('TimeBlockList')
+    if lst is None: raise ValueError('Missing schedule')
+    def sec(x):
+        m=re.fullmatch(r'(\d{2}):(\d{2})(?::(\d{2}))?',x or '')
+        if not m: raise ValueError('Time format')
+        h,mn,ss=(int(v or 0) for v in m.groups())
+        if h>24 or mn>59 or ss>59 or (h==24 and (mn or ss)): raise ValueError('Time range')
+        return h*3600+mn*60+ss
+    ranges=[]
+    for block in lst:
+        if block.tag!='TimeBlock': raise ValueError('Schedule block')
+        day=int(block.findtext('dayOfWeek','0'))
+        a,b=sec(block.findtext('TimeRange/beginTime')),sec(block.findtext('TimeRange/endTime'))
+        if not 1<=day<=7 or a>b: raise ValueError('Schedule range')
+        if a!=b: ranges.append((day,a,b))
+    return ranges
+
+def full_week(ranges):
+    for day in range(1,8):
+        end=0
+        for _,a,b in sorted(x for x in ranges if x[0]==day):
+            if a>end: break
+            end=max(end,b)
+        if end!=86400:return False
+    return True
+
 class EventFeed:
     """One explicit Hikvision mapping; no motion analysis, no DVR config writes."""
     def __init__(self,n,source_id='legacy'):
         self.n=n; self.id=source_id; self.retired=False; self.lock=threading.RLock()
         suffix='' if source_id=='legacy' else '-'+source_id
         self.path=n.state/('event-source'+suffix+'.json'); self.history_path=n.state/('event-history'+suffix+'.json')
-        self.cfg=None; self.generation=0; self.last=0.; self.last_wall=None; self.error='Not configured'; self.active={}; self.history=[]
+        self.cfg=None; self.generation=0; self.check_revision=0; self.checks={}; self.clock=None; self.last=0.; self.last_wall=None; self.error='Not configured'; self.active={}; self.history=[]
         if self.path.exists():
             try: self.cfg=json.loads(self.path.read_text())
             except Exception: self.error='Invalid event-source.json'
@@ -150,7 +194,86 @@ class EventFeed:
             # Fail safe on missing mapping, no heartbeat, bad auth or network outage.
             if not self.mapped(c) or not self.connected(now): return 'SD'
             active=c in self.active and now<self.active[c]['until']
+            # A received VMD is stronger evidence than cached configuration. Honor it.
+            if not active and self.health(c,now)['state']!='READY': return 'SD'
             return ('SD' if active else 'OFF') if mode=='EVENT_SD' else ('HD' if active else 'OFF') if mode=='EVENT_HD' else ('BOTH' if active else 'SD')
+    def health(self,c,now=None):
+        now=time.monotonic() if now is None else now
+        with self.lock:
+            v=self.checks.get(c)
+            if not v or v['generation']!=self.generation or v['revision']!=self.check_revision or v['identity']!=self.identity(c) or now-v['mono']>EVENT_CHECK_TTL:
+                return {'state':'UNKNOWN','motion':None,'center':None,'schedule':'UNKNOWN','checkedAt':None,'reason':'Chưa kiểm tra hoặc kết quả hết hạn'}
+            motion,center,ranges=v['motion'],v['center'],v['ranges']; schedule='UNKNOWN'
+            if ranges is not None:
+                if full_week(ranges): schedule='ALWAYS'
+                elif not ranges: schedule='OUTSIDE'
+                elif self.clock and self.clock[0]==self.generation and now-self.clock[1]<=self.cfg.get('heartbeat',35):
+                    # Offset from recent DVR XML; refuse skewed/naive clocks.
+                    local=dt.datetime.fromtimestamp(time.time(),self.clock[2]); sec=local.hour*3600+local.minute*60+local.second
+                    schedule='ARMED' if any(d==local.isoweekday() and a<=sec<b for d,a,b in ranges) else 'OUTSIDE'
+            state,reason=('UNKNOWN','Chưa xác minh đủ Motion, Center và lịch')
+            if motion is False:state,reason='DVR_OFF','Motion Detection trên DVR đang tắt'
+            elif center is False:state,reason='CENTER_OFF','Notify Surveillance Center chưa bật'
+            elif schedule=='OUTSIDE':state,reason='SCHEDULE_OFF','Ngoài lịch Motion Detection'
+            elif motion is True and center is True and schedule in ('ALWAYS','ARMED'):state,reason='READY','Đã xác minh cấu hình; cần VMD thực tế để nghiệm thu'
+            if state=='UNKNOWN' and v['errors']:reason+=': '+', '.join(v['errors'])
+            return {'state':state,'motion':motion,'center':center,'schedule':schedule,'checkedAt':v['wall'],'reason':reason}
+    def check_camera(self,c,ch,cfg,generation,revision,identity):
+        errors=[]; motion=None; center=None; ranges=None
+        def get(path,kind):
+            try:return self.read_xml(cfg,path)
+            except Exception as e:
+                errors.append(kind+': '+(str(e) if isinstance(e,Problem) else 'XML/API không xác minh được'));return None
+        root=get(f'/ISAPI/System/Video/inputs/channels/{ch}/motionDetection','Motion')
+        if root is not None and root.tag=='MotionDetection':
+            v=root.findtext('enabled','').lower();motion=True if v=='true' else False if v=='false' else None
+        root=get(f'/ISAPI/Event/triggers/VMD-{ch}','Center')
+        if root is not None and root.tag=='EventTrigger' and root.findtext('id')==f'VMD-{ch}' and root.findtext('eventType','').lower()=='vmd':
+            ident=root.findtext('videoInputChannelID') or root.findtext('dynVideoInputChannelID')
+            lst=root.find('EventTriggerNotificationList')
+            if lst is not None and (ident is None or ident==str(ch)):
+                center=any(x.findtext('notificationMethod','').lower()=='center' for x in lst.findall('EventTriggerNotification'))
+        root=get(f'/ISAPI/Event/schedules/motionDetections/VMD_video{ch}','Schedule')
+        if root is None:
+            root=get('/ISAPI/Event/schedules/motionDetections','Schedule list')
+        if root is not None:
+            try:
+                if root.tag=='MotionDetectionScheduleList':
+                    root=next(x for x in root.findall('Schedule') if x.findtext('id')==f'VMD_video{ch}')
+                ranges=schedule_ranges(root,ch)
+            except (ValueError,TypeError,StopIteration):errors.append('Schedule: XML không nhận diện')
+        with self.lock:
+            if self.retired or generation!=self.generation or revision!=self.check_revision or identity!=self.identity(c) or not self.mapped(c):return
+            self.checks[c]={'generation':generation,'revision':revision,'identity':identity,'mono':time.monotonic(),'wall':time.time(),'motion':motion,'center':center,'ranges':ranges,'errors':errors}
+    @classmethod
+    def read_xml(cls,cfg,path):
+        try:
+            result=subprocess.run(['curl','-q','--config','-','--digest','--fail','--silent','--connect-timeout','4','--max-time','7','--max-filesize','262144','--noproxy','*','--globoff','--proto','=https'],input=cls.curl_config(cfg,path),stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=9)
+            if result.returncode:raise Problem('curl exit '+str(result.returncode))
+            return isapi_xml(result.stdout)
+        except subprocess.TimeoutExpired:raise Problem('timeout')
+    def check_worker(self):
+        while not self.retired:
+            job=None
+            with self.lock:
+                if self.connected():
+                    cfg=self.cfg; now=time.monotonic()
+                    due=[]
+                    for c,e in cfg['mapping'].items():
+                        if not self.mapped(c):continue
+                        v=self.checks.get(c,{})
+                        fresh=v.get('generation')==self.generation and v.get('revision')==self.check_revision and v.get('identity')==self.identity(c)
+                        if not fresh or now-v.get('mono',0)>=EVENT_CHECK_INTERVAL:due.append((v.get('mono',0) if fresh else -1,c,e['channel']))
+                    if due:
+                        _,c,ch=min(due);job=(c,ch,cfg,self.generation,self.check_revision,self.identity(c))
+            if job:
+                try:self.check_camera(*job)
+                except Exception:print('ISAPI configuration check failed',flush=True)
+            time.sleep(1)
+    def last_motion(self,c):
+        with self.lock:
+            ident=self.identity(c)
+            return max((e['end'] for e in self.history+list(self.active.values()) if e['camera']==c and e['identity']==ident),default=None)
     def status(self):
         with self.lock:
             cfg=self.cfg or {}; now=time.monotonic()
@@ -187,7 +310,13 @@ class EventFeed:
         now=time.monotonic() if now is None else now; wall=time.time() if wall is None else wall
         with self.lock:
             if generation!=self.generation or not self.cfg or not self.cfg.get('enabled',True): return
+            if not self.connected(now):self.check_revision+=1
             self.last=now; self.last_wall=wall; self.error='Connected'
+            try:
+                clock=dt.datetime.fromisoformat(fields.get('dateTime','').replace('Z','+00:00'))
+                if clock.tzinfo is not None and abs(clock.timestamp()-wall)<=300:self.clock=(generation,now,clock.tzinfo)
+                else:self.clock=None
+            except (ValueError,TypeError,AttributeError,OverflowError):self.clock=None
             self.expire(now)
             if fields['eventType'].lower()!='vmd' or fields['eventState']!='active': return
             try: ch=int(fields.get('channelID') or '')
@@ -198,9 +327,9 @@ class EventFeed:
             e=self.active.setdefault(c,{'camera':c,'identity':self.identity(c),'start':wall,'end':wall,'until':now})
             e.update(end=wall,until=now+self.cfg['post'])
     @staticmethod
-    def curl_config(cfg):
+    def curl_config(cfg,path='/ISAPI/Event/notification/alertStream'):
         def q(s): return '"'+s.replace('\\','\\\\').replace('"','\\"')+'"'
-        text='url = '+q(cfg['url']+'/ISAPI/Event/notification/alertStream')+'\nuser = '+q(cfg['username']+':'+cfg['password'])+'\n'
+        text='url = '+q(cfg['url']+path)+'\nuser = '+q(cfg['username']+':'+cfg['password'])+'\n'
         if cfg['tls'] in ('pin','insecure'): text+='insecure\n'
         if cfg['tls']=='pin': text+='pinnedpubkey = '+q(cfg['pin'])+'\n'
         return text.encode()
@@ -252,7 +381,7 @@ class EventFeed:
 class EventManager:
     """Up to eight independent ISAPI feeds. Each source owns its channel namespace."""
     def __init__(self,n):
-        self.n=n; self.lock=threading.RLock(); self.feeds={}; self.threads={}
+        self.n=n; self.lock=threading.RLock(); self.feeds={}; self.threads={}; self.check_threads={}
         ids=set()
         if (n.state/'event-source.json').exists() or (n.state/'event-history.json').exists(): ids.add('legacy')
         for p in n.state.glob('event-source-*.json'):
@@ -274,6 +403,11 @@ class EventManager:
         with self.lock:
             f=self.feeds.get(i) if isinstance(i,str) else None
             if i and not f: raise Problem('Nguồn không tồn tại.',404)
+            if action=='check':
+                targets=[f] if f else list(self.feeds.values())
+                for target in targets:
+                    with target.lock:target.check_revision+=1
+                return {'ok':True,'queued':len(targets)}
             if action=='test':
                 if not f or not f.cfg or not f.cfg.get('enabled',True):raise Problem('Bật nguồn trước khi test.')
                 with f.lock:f.finish_all();f.generation+=1;f.last=0.;f.last_wall=None;f.error='Reconnecting'
@@ -319,7 +453,8 @@ class EventManager:
                     valid=self.owner(c) is f
                     if valid: mapping[c]=e['channel']
                     if valid and c in s['active'] and s['connected']:active[c]=s['active'][c]
-                    cameras[c]={'sourceId':i,'sourceName':name,'channel':e['channel'],'mapped':valid,'connected':valid and s['connected'],'active':active.get(c,0),'phase':('VMD' if c in s.get('recentVMD',[]) else 'POST') if active.get(c,0)>0 else 'IDLE'}
+                    health=f.health(c); connected=valid and s['connected']; receiving=active.get(c,0)>0
+                    cameras[c]={'sourceId':i,'sourceName':name,'channel':e['channel'],'mapped':valid,'connected':connected,'active':active.get(c,0),'phase':('VMD' if c in s.get('recentVMD',[]) else 'POST') if receiving else 'IDLE','health':health,'fallback':not connected or (not receiving and health['state']!='READY'),'lastMotion':f.last_motion(c) if valid else None}
             return {'configured':bool(sources),'connected':any(s['connected'] for s in sources),'sources':sources,'mapping':mapping,'active':active,'cameras':cameras}
     def remove_camera(self,c):
         with self.lock:
@@ -335,6 +470,10 @@ class EventManager:
                 for i,f in self.feeds.items():
                     if f.cfg and (i not in self.threads or not self.threads[i].is_alive()):
                         t=threading.Thread(target=f.listener,daemon=True);self.threads[i]=t;t.start()
+                    if f.cfg and (i not in self.check_threads or not self.check_threads[i].is_alive()):
+                        t=threading.Thread(target=f.check_worker,daemon=True);self.check_threads[i]=t;t.start()
+                for i,t in list(self.check_threads.items()):
+                    if i not in self.feeds and not t.is_alive():self.check_threads.pop(i)
                 for i,t in list(self.threads.items()):
                     if i not in self.feeds and not t.is_alive():self.threads.pop(i)
             time.sleep(.5)
@@ -1103,7 +1242,7 @@ class NVR:
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version='HTTP/1.1'
-    server_version='MiniNVR/2.7'
+    server_version='MiniNVR/2.7.1'
     def log_message(self,fmt,*args): pass  # Never log URLs/credentials.
     @property
     def n(self): return self.server.nvr

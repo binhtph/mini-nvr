@@ -1,14 +1,15 @@
-# Mini NVR v2.7 Unified
+# Mini NVR v2.7.1 — Unified Event Health & Compact Live Header
 
-Lightweight Linux RTSP NVR — MediaMTX 1.21.4, Python, Nginx, FFmpeg. This release merges the original v2.7 Event Recording and the proposed v2.8 multi-source/status UI into **v2.7**. `VERSION` is `2.7-unified` to distinguish it from the first v2.7 ZIP. No separate v2.8 release is required.
+Lightweight Linux RTSP NVR — MediaMTX 1.21.4, Python, Nginx, FFmpeg. This release is an in-place upgrade from v2.7 Unified (`VERSION=2.7.1`), with read-only DVR Motion Detection health checks, conservative event fallback, explicit actual recording indicators and a compact camera header. Multi-source, audio, calendar, and maintenance helpers from Unified are preserved.
 
 ## 1. Features and limits
 
 - Up to 32 cameras (including archived), SD/HD separately, 1/4/8 Live View with pagination, aspect ratio per stream, smart AAC audio for one Live camera at a time.
 - Continuous recording: OFF, SD, HD, BOTH. Event recording: EVENT_SD, EVENT_HD, SD_EVENT_HD (continuous SD + event HD). No video transcoding; only audio transcodes when required. H.264/H.265 playback depends on browser/device support.
 - Up to 8 independent **Hikvision ISAPI HTTPS/Digest sources**; each has its own credentials, mapping, post-recording (15–120 s), heartbeat timeout (20–180 s, default 35), reconnect delay (2–60 s, default 3) and TLS policy. One camera can be mapped to only one source. Different sources may use the same channel ID. No ONVIF or proprietary EZVIZ event integration in this release.
-- Motion event VMD/active starts or extends recording; repeated notifications merge. No VMD for the post interval stops event recording. A heartbeat does not extend it. No RTSP channel 103 required. No HD pre-record buffer. HD on-demand startup/keyframe/API delays can miss the first seconds. If a source fails or mapping is missing/invalid, its Event Mode cameras fall back to continuous SD, subject to available storage; other sources continue independently.
-- Live header badges SD/HD (stream state), R-S/R-H (recording), EVT (mode), MOT (VMD received recently), POST (remaining event recording), AUD (detected audio track on viewed stream), FB (fallback). Green R-S/R-H requires record enabled, online and a file updated in last 3 minutes, with valid storage; it does not mean every frame is present. Amber means enabled/waiting or uncertain. On-demand IDLE is normal. EVT blue = armed; MOT/POST orange; grey = off/no track; red = offline. AUD describes a detected track, not guaranteed browser playback. MOT/POST reflect 10-second status polling, so very short motions may not be visible live. Calendar/history retains received VMD. Header refresh does not recreate the live iframe. Live View filter is applied to the current status snapshot on request; refresh it manually to avoid disrupting playing video. Group sorting and source filter use source labels.
+- Motion event VMD/active starts or extends recording; repeated notifications merge. No VMD for the post interval stops event recording. A heartbeat does not extend it. No RTSP channel 103 required. No HD pre-record buffer. HD on-demand startup/keyframe/API delays can miss the first seconds. If a source fails, mapping is missing/invalid, or idle event configuration is not verified READY, its Event Mode cameras fall back to continuous SD, subject to available storage; other sources continue independently.
+- Live header: SD/HD = stream state (IDLE is normal for on-demand). REC SD / REC HD / REC SD+HD = recording evidence: API record enabled, online, valid storage, file updated within 180 seconds. WAIT SD/HD = recording enabled but not yet confirmed; REC ? = unknown API state; REC OFF = neither configured to record. REC is evidence, not proof of every frame. The viewed SD/HD stream and the configured recording mode remain independent. Fullscreen sits next to the name; indicators use a second compact row, wrapping on very narrow screens. A single filtered camera uses a full-width tile. AUD describes the viewed track, not guaranteed browser playback. Status updates every 10s without recreating live iframe. Filter uses a snapshot on Apply.
+- Event configuration health: read-only HTTPS/Digest GETs with each source's existing TLS policy. EVT RDY = Motion enabled, Center enabled, recognized arming schedule currently active; EVT DIS = explicit DVR Motion OFF; EVT CTR = missing Center linkage in recognized trigger; EVT SCH = outside recognized schedule; EVT ? = missing, unrecognized, stale or unreadable information; EVT ERR = disconnected/unmapped; EVT OFF = Mini NVR Event Mode disabled. MOT/POST indicate received VMD/post timer. FB indicates SD fallback requested, not proof of successful SD writes. Last VMD comes from received event history. Connection/Ready does not prove the detector will trigger. No DVR configuration is changed.
 - Playback: calendar green = ready recording, yellow = pending, orange = VMD history; separate SD/HD selection; timeline seeks to recorded segments. History per source keeps up to 2,000 completed events in 7 days (active event in RAM); an event marker does not guarantee video still exists. HLS fMP4 supports AAC copy and G711 to AAC, preserves video; MP4 Range/Blob original, download original or compatible MP4/AAC (single segment, size limits). Playlist stops at incompatible codec/audio layout changes. No automatic long clip concatenation.
 - Storage quotas total/per camera, independent cron guard every minute, automatic cleanup, explicit preview/delete, archive/remove camera. 3 GiB free eMMC and 2 GiB free recording filesystem required; newest/recent recordings protected from cleanup. A safety stop requires manual verification before restart. Max recording age and quota are independent, whichever expires first. Event bitrate varies; forecast only reflects currently recording streams with enough completed samples.
 - Admin session separate from viewer login, encrypted portable config backup (AES-256-GCM / PBKDF2 600,000), full project snapshot via age, local rollback, resume and uninstall. One Mini NVR instance per host (fixed port/container/service names). No automated backup scheduler, no blind overwrite restore, no factory reset, no multi-user RBAC.
@@ -67,9 +68,9 @@ Set stable UUID mount in `/etc/fstab` yourself and verify reboot before producti
 Unzip release into a separate **source** directory:
 
 ```bash
-mkdir -p /tmp/mini-nvr-27-unified
-unzip -o /tmp/mini-nvr-2.7-unified.zip -d /tmp/mini-nvr-27-unified
-cd /tmp/mini-nvr-27-unified/mini-nvr
+mkdir -p /tmp/mini-nvr-271
+unzip -o /tmp/mini-nvr-2.7.1.zip -d /tmp/mini-nvr-271
+cd /tmp/mini-nvr-271/mini-nvr
 bash fresh-install.sh --project-dir /home/binh/mini-nvr
 ```
 
@@ -77,17 +78,17 @@ Fresh prompts: type `FRESH`, recording directory `/mnt/sdcard/recordings` (must 
 
 Installer creates compose/YAML, `.env`, registry/config, cron guard, Nginx Basic Auth and backend unit. MediaMTX images pulled via Docker. External mount must be correct and pre-mounted; `.storage-mount` records mountpoint. Configure sources and recording modes manually after fresh install; no automatic Motion Detection changes on DVR.
 
-## 5. Upgrade v2.6 / original v2.7 / reinstall unified
+## 5. Upgrade v2.6 / v2.7 / v2.7 Unified to v2.7.1
 
 1. Export encrypted config from Web UI; save important video separately. Optional full snapshot (older runtime may have older backup helper). Confirm `df -h / /mnt/sdcard`, `findmnt /mnt/sdcard`, `./status.sh` and `curl -fsS http://127.0.0.1:8091/nvr/health`.
 2. Unzip unified ZIP to **new** source directory as in section 4, then run:
 
 ```bash
-cd /tmp/mini-nvr-27-unified/mini-nvr
+cd /tmp/mini-nvr-271/mini-nvr
 bash install.sh --project-dir /home/binh/mini-nvr
 ```
 
-The installer validates `.fresh-nvr`, files, Docker mounts, **actual live recording bind device/inode**, storage mount, API/ports and service/cron ownership. It locks maintenance operations, stops backend briefly before copying rollback snapshot, leaves MediaMTX running, replaces backend/UI and cron/service templates, recreates Nginx, checks backend health and Web Auth. Preserves `.env`, compose, `mediamtx.yml`, mount, quota, retention, registry, existing modes, password hashes, event source credentials/history, video. Original v2.7 source loads as `legacy`; no manual migration. v2.6 installs with no source until configured. No forced recording mode changes; admin session login again. Existing active event window may be lost on backend restart; fallback SD until feed reconnects. Old dynamic-registry versions may also pass prerequisites, but direct upgrades from legacy YAML-only or incomplete installs are not guaranteed; use explicit migration/backup.
+The installer validates `.fresh-nvr`, files, Docker mounts, **actual live recording bind device/inode**, storage mount, API/ports and service/cron ownership. It locks maintenance operations, stops backend briefly before copying rollback snapshot, leaves MediaMTX running, replaces backend/UI and cron/service templates, recreates Nginx, checks backend health and Web Auth. Preserves `.env`, compose, `mediamtx.yml`, mount, quota, retention, registry, existing modes, password hashes, event source credentials/history, video. Original v2.7 source loads as `legacy`; no manual migration. v2.6 installs with no source until configured. No forced recording mode changes; admin session login again. Existing active event window may be lost on backend restart; fallback SD until feed reconnects and configuration is checked. Existing source settings require no schema migration; health results are RAM-only and are deliberately recomputed on each restart. Old dynamic-registry versions may also pass prerequisites, but direct upgrades from legacy YAML-only or incomplete installs are not guaranteed; use explicit migration/backup.
 
 ```bash
 cd /home/binh/mini-nvr
@@ -99,7 +100,7 @@ grep '^RECORDINGS_' .env
 grep recordDeleteAfter mediamtx.yml
 ```
 
-Expected `2.7-unified`, `storageOK: true`, `RECORDINGS_DIR=/mnt/sdcard/recordings`, 20 GiB on HA1 (retention is your existing configuration). Refresh browser Ctrl+F5. Check 10 cameras and selected playback; verify status badges and existing ISAPI source. The upgrade does not deliberately restart MediaMTX; if stale bind is detected, stop and recreate MediaMTX manually only after verifying actual mounted storage, with recording interruption.
+Expected `2.7.1`, `storageOK: true`, `RECORDINGS_DIR=/mnt/sdcard/recordings`, 20 GiB on HA1 (retention is your existing configuration). Refresh browser Ctrl+F5. Check 10 cameras and selected playback; verify status badges and existing ISAPI source. The upgrade does not deliberately restart MediaMTX; if stale bind is detected, stop and recreate MediaMTX manually only after verifying actual mounted storage, with recording interruption.
 
 ### Interrupted / incomplete install or removed containers
 
@@ -145,7 +146,7 @@ printf 'sha256//'; openssl x509 -in dvr.crt -pubkey -noout | openssl pkey -pubin
 
 Save enables source. Edit then Test/reconnect restarts that listener; watch Connected and event state, not just HTTP success. Test does not write DVR config. Disable retains credentials and mapping, sets fallback; Delete permanently removes source credentials and **its event metadata**, not recordings or camera registry. Event Mode then uses SD fallback. To stop recording entirely choose OFF. A disconnected feed does not disable other feeds. Adding DVR2: create source, set its own origin/credentials, map `cam11=1,cam12=2`, etc. Confirm its actual event channel IDs; RTSP channel numbers and ISAPI event IDs need not match. No automatic event-source discovery. Camera URL/channel edits invalidate old mapping identity; re-save mapping explicitly after verification. One configured source per camera.
 
-| Mode | Idle connected | VMD/post | Source missing/down |
+| Mode | Idle connected + verified READY | VMD/post | Source missing/down or idle health not READY |
 |---|---|---|---|
 | OFF | OFF | OFF | OFF |
 | SD / HD / BOTH | selected mode | same | same |
@@ -154,6 +155,20 @@ Save enables source. Edit then Test/reconnect restarts that listener; watch Conn
 | SD_EVENT_HD | SD | SD+HD | SD |
 
 HA1 recommendation: CAM01–07 = test `SD + Event HD` one at a time; CAM08 Yoosee via DVR channel RTSP 9 = HD if audio needed (SD had no audio). Map CAM08 only after its ISAPI event channel verified. CAM09 independent Hikvision IP = HD, separate source if supported and tested; CAM10 EZVIZ AAC = SD, no event source unless supported ISAPI (not assumed). Camera RTSP source independent of event source. Source failure fallback is always SD in unified release. If backend stops completely MediaMTX may keep last mode; independent storage guard still runs. No high-availability guarantee.
+
+### 6.1. Verify DVR settings (v2.7.1)
+
+After upgrade, open Recording → Hikvision Event Recording. The health table includes the camera, source/channel, Motion DVR ON/OFF/?, Center ON/OFF/?, Schedule, check time, last VMD and reason. **Check Event Configuration (all)** is an authenticated admin action; it invalidates prior health results and queues a fresh check without reconnecting the listener. Test/reconnect also rechecks. No passwords are returned to the browser by the health API. Existing pins and credentials are preserved.
+
+Each connected source has an independent check worker. It reads these endpoints per mapped channel with bounded connection/overall timeouts (4/7 seconds per GET; sequential within one source; results best-effort every 5 minutes, expire after 10 minutes):
+
+- `/ISAPI/System/Video/inputs/channels/<ch>/motionDetection` — root-level `enabled`.
+- `/ISAPI/Event/triggers/VMD-<ch>` — `EventTriggerNotificationList` and `notificationMethod=center`.
+- `/ISAPI/Event/schedules/motionDetections/VMD_video<ch>` — recognized weekly `TimeBlockList`, ISO day 1=Monday; fall back to schedule collection GET on failure. Full-week coverage is ALWAYS. Partial schedule is evaluated using the offset from a recent, timezone-aware DVR alert timestamp if its clock is within 5 minutes of HA1. No guessed timezone or assumed schedule. Unrecognized or unsupported XML/HTTP is UNKNOWN, not OFF. Empty/explicitly disabled recognized schedule is outside schedule. Firmware variants may require a different parser. These checks cannot prove detection area, human/vehicle classification, holiday exceptions, detector sensitivity or event delivery.
+
+With no active VMD, all Event Modes fall back to continuous SD unless health is READY and the listener is connected. This includes unknown/unsupported schedule, permission errors, startup, and a manual refresh while results are pending. A received valid VMD (even if a cached configuration check conflicts or is unknown) still triggers the configured event/post window; after it expires, the idle fallback rule applies. Continuous SD/HD/BOTH/OFF never change due to health. Check outcomes may take longer than 5 minutes for slow/many channels. For HA1, verify each analog channel and CAM08 event mapping before relying on Event-only mode. Ensure sufficient storage and bitrate for fallback. No DVR PUT requests.
+
+CLI: `./status.sh` or `curl -fsS http://127.0.0.1:8091/nvr/status`. In `events.cameras.cam01`, inspect `health.state`, `health.motion`, `health.center`, `health.schedule`, `health.checkedAt`, `lastMotion`, `fallback`, `phase`. `fallback` represents desired protection, subject to valid storage/API and recorder status.
 
 ## 7. Playback / Live / Storage operations
 
@@ -217,7 +232,7 @@ Prompts age passphrase. Option `--recipient age1...` uses trusted recipient key.
 Staged recovery from full backup (source checkout, age installed):
 
 ```bash
-cd /tmp/mini-nvr-27-unified/mini-nvr
+cd /tmp/mini-nvr-271/mini-nvr
 bash restore-project.sh /path/backup.tar.gz.age /root/nvr-restore-stage
 ```
 
@@ -246,23 +261,23 @@ Type `UNINSTALL`. Checks ownership of NVR containers/registrations, stops backen
 
 ## 10. GitHub release
 
-Keep source checkout separate. Test HA1 first. Copy source release into repository, not runtime; check `git status` and `git diff --cached` for secrets. Runtime `.env`, config, backend, webui, backups, recordings, age files excluded via `.gitignore`. Do not force-replace existing tags: if original v2.7 tag exists, create `v2.7-unified` tag while UI version remains 2.7.
+Keep source checkout separate. Test HA1 first. Copy source release into repository, not runtime; check `git status` and `git diff --cached` for secrets. Runtime `.env`, config, backend, webui, backups, recordings, age files excluded via `.gitignore`. Do not force-replace existing tags: if original v2.7 tag exists, create the new `v2.7.1` tag without replacing old tags.
 
 ```bash
 cd /root/src/mini-nvr
 git switch main
 git pull --ff-only origin main
-cp -a /tmp/mini-nvr-27-unified/mini-nvr/. .
+cp -a /tmp/mini-nvr-271/mini-nvr/. .
 git add .
 git status
 git diff --cached --stat
 git diff --cached
-git commit -m "Mini NVR v2.7 unified: multi-source events, live status and lifecycle"
+git commit -m "Mini NVR v2.7.1: verified event config and compact recording indicators"
 git push origin main
-git tag -a v2.7-unified -m "Mini NVR v2.7 unified"
-git push origin v2.7-unified
+git tag -a v2.7.1 -m "Mini NVR v2.7.1"
+git push origin v2.7.1
 ```
 
 ## 11. Test and acceptance
 
-Development tests use temporary files, media samples, mocked MediaMTX API and local HTTPS Digest server. `selftest-ui.py` uses optional Playwright+Chromium and inline mocked API, not real video or HA1. `selftest-lifecycle.py` tests isolated backup/restore shell flow with mocked age/systemctl (requires root). `selftest-backup-archive.py` tests staged extraction. See `TEST-RESULTS.md` for results. Real Docker/systemd upgrade/fresh/resume/uninstall, actual age encryption, multi-DVR real live recording and real browser playback on HA1 are not tested here. Accept on HA1 one camera at a time; test storage, session, event active/post/fallback, actual HD file, calendar, export/import on spare host, verified backup restore, SD/HD/AAC playback. Do not enable all cameras before validating source bandwidth/CPU/storage. Rollback if issues.
+Development tests use temporary files, media samples, mocked MediaMTX API and local HTTPS Digest server. `selftest-v271.py` covers motion/center/schedule states, stale/late checks, fallback and multi-source isolation. `selftest-event-https.py` verifies actual read-only health GETs alongside streaming over local HTTPS. `selftest-ui.py` uses optional Playwright+Chromium and inline mocked API, not real video or HA1. `selftest-lifecycle.py` tests isolated backup/restore shell flow with mocked age/systemctl (requires root). `selftest-backup-archive.py` tests staged extraction. See `TEST-RESULTS.md` for results. Real Docker/systemd upgrade/fresh/resume/uninstall, actual age encryption, multi-DVR real live recording and real browser playback on HA1 are not tested here. Accept on HA1 one camera at a time; test storage, session, event active/post/fallback, actual HD file, calendar, export/import on spare host, verified backup restore, SD/HD/AAC playback. Do not enable all cameras before validating source bandwidth/CPU/storage. Rollback if issues.

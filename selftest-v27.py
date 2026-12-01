@@ -32,6 +32,8 @@ with tempfile.TemporaryDirectory() as tmp:
     assert configs['cam01']['record'] and not configs['cam01hd']['record'] and configs['cam02']['record']
     t=time.monotonic(); wall=time.time(); gen=feed.generation
     feed.message(xml(0,'videoloss','inactive'),gen,t,wall)
+    # Simulate verified DVR settings for this regression of the original recording controller.
+    for c in ('cam01','cam02'):feed.checks[c]={'generation':gen,'revision':feed.check_revision,'identity':feed.identity(c),'mono':t,'wall':wall,'motion':True,'center':True,'ranges':[(d,0,86400) for d in range(1,8)],'errors':[]}
     assert feed.desired('cam02','EVENT_HD',t)=='OFF'; assert feed.desired('cam01','SD_EVENT_HD',t)=='SD'
     for i in range(8):feed.message(xml(1),gen,t+i,wall+i)
     feed.message(xml(0,'videoloss','inactive'),gen,t+16,wall+16)
