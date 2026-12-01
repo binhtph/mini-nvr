@@ -637,3 +637,28 @@ docker stats --no-stream
 ```
 
 Kiểm thử tự động v2.7.3: `python3 selftest-v273.py` tạo video H264/G711 và H265/AAC trong thư mục tạm và gọi HTTP loopback; `python3 selftest-ui-v273.py` dùng Chromium/Playwright và player/API mock. Chạy trên development host, không cần trên HA1. Xem TEST-RESULTS.md về các regression test đã chạy và các giới hạn còn lại.
+
+## 14. v2.7.3.1 — Software Motion stream lifecycle hotfix
+
+CAM10 thực tế bị vòng lặp RTSP EOF: `record=false, sourceOnDemand=true` khi detector sẵn sàng, rồi `record=true, sourceOnDemand=false` khi detector mất RTSP. MediaMTX tái tạo path khi sourceOnDemand thay đổi. Hotfix tách ý định duy trì đầu vào detector khỏi trạng thái record, áp dụng chung cho apply_mode và reconcile_cameras (registry động và legacy). Chỉ PATCH thuộc tính thay đổi. Không thay đổi codec, storage quota, event modes, playback, cấu hình nguồn hoặc dependency.
+
+Khi camera ở Event Mode và có mapping Software Motion hợp lệ đang bật, SD luôn có sourceOnDemand=false, kể cả idle, fallback, khởi tạo và storage guard. Điều này giữ kết nối SD và băng thông SD liên tục ngay cả nếu không lưu file. Khi rời Event Mode hoặc disable/xóa mapping, quay về chính sách on-demand theo record. HD vẫn theo chính sách cũ. Không thay đổi giới hạn worker (1). Đổi provider/mode có thể cần một lần tái tạo path; không phải cam kết không gián đoạn trong mọi trường hợp.
+
+### Upgrade / kiểm tra
+
+Sao lưu encrypted config và video quan trọng. Tải ZIP, giải nén thư mục riêng, chạy `bash install.sh --project-dir /home/binh/mini-nvr`. Kiểm tra `cat VERSION`, `./status.sh`, `curl -fsS http://127.0.0.1:8091/nvr/health`. Không chạy fresh-install. Installer restart backend/UI và giữ cơ chế rollback; có thể mất trạng thái event tạm thời.
+
+Sau nâng cấp, bật Software Motion mapping `cam10=SD` và chọn `EVENT_SD`. Kiểm tra:
+
+```bash
+for i in $(seq 1 60); do
+    printf '%s ' "$(date +%T)"
+    curl -fsS http://127.0.0.1:9997/v3/config/paths/get/cam10 | python3 -c 'import json,sys; d=json.load(sys.stdin); print("record:",d.get("record"),"sourceOnDemand:",d.get("sourceOnDemand"))'
+    ps -C ffmpeg -o pid,%cpu,%mem,rss,etime
+    sleep 2
+done
+```
+
+Không có motion: record=false, sourceOnDemand=false. Có motion: record=true, sourceOnDemand=false. Sau post 30s: record=false, sourceOnDemand=false. FFmpeg PID giữ nguyên trong một chu kỳ ổn định. Sau 2 phút kiểm tra `docker logs --since 2m mediamtx 2>&1 | grep -F '[path cam10]'`. Không còn `path is closing` lặp lại; recorder start/stop khi có event là bình thường. Kiểm tra cả EVENT_HD và SD_EVENT_HD nếu cần. Kiểm tra SD fallback khi detector lỗi, và quota/storage guard trên môi trường test, không tháo SD đang ghi production.
+
+Nếu vẫn lỗi: chuyển CAM10 về SD liên tục, lấy journalctl và MediaMTX logs. Rollback bằng `bash /home/binh/mini-nvr/backend/rollback.sh`. Không tăng CPU/RAM limits để xử lý vòng lặp. Chưa bổ sung stderr/exit code/reconnect backoff hoặc UI test detector trong hotfix này. Chưa nghiệm thu trên HA1 hoặc MediaMTX thật; xem TEST-RESULTS.md.

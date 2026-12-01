@@ -63,3 +63,15 @@ python3 selftest.py
 python3 selftest.py --hevc
 bash selftest-paths.sh
 ```
+
+## v2.7.3.1 hotfix — current release verification
+
+Derived from original v2.7.3 ZIP. The earlier v2.7.3 report above is historical, not a claim of rerunning every test for this hotfix.
+
+Executed in this build (all exit 0):
+- `python3 -m py_compile server.py selftest-v2731.py`
+- `python3 selftest-v2731.py`: dynamic and legacy paths, EVENT_SD/EVENT_HD/SD_EVENT_HD, idle/motion/post/fallback, no sourceOnDemand patch on detector SD across these states, no duplicate PATCH, mode exit, provider disable, unaffected other camera, dynamic storage guard.
+- `python3 selftest-v27.py`, `selftest-dynamic.py`, `selftest-v271.py`, `selftest-multisource.py`, `selftest-v272.py`, `selftest-v273.py`, `selftest-config.py`: regression tests exit 0 (local fixtures/mocks and actual FFmpeg media). Optional dependency skips, if present, are listed below.
+
+MediaMTX API in lifecycle tests is mocked; not proof of actual RTSP PID persistence. No live HA1 upgrade, real MediaMTX executable, real remote cameras, UI browser regression, or 24-hour soak run in this build. Advanced FFmpeg diagnostics are deferred. Acceptance: README section 14.
+No optional test skips reported in selftest-v272.py.

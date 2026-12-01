@@ -748,6 +748,13 @@ class EventManager:
         return matches[0] if len(matches)==1 else None
     def mapped(self,c):
         with self.lock: return self.owner(c) is not None
+    def software_input_required(self,c,mode):
+        # Detector demand is a configured intent, not a result of current health.
+        # Keep SD attached even during initial connection, fallback and post-recording.
+        if mode not in EVENT_MODES:return False
+        with self.lock:
+            f=self.owner(c)
+            return bool(f and getattr(f,'provider','isapi')=='software' and f.cfg and f.cfg.get('enabled',True))
     def desired(self,c,mode,now=None):
         if mode not in EVENT_MODES:return mode
         with self.lock:
@@ -910,6 +917,9 @@ class NVR:
             if u.scheme not in ('rtsp','rtsps') or not u.hostname or u.fragment or u.port==0: raise ValueError()
         except ValueError: raise Problem('Chỉ hỗ trợ URL rtsp:// hoặc rtsps:// hợp lệ.')
         return value
+    def recording_path_config(self,c,p,rec,configured_mode):
+        keep_input=p==c and self.events.software_input_required(c,configured_mode)
+        return {'record':rec,'sourceOnDemand':not (rec or keep_input)}
     def reconcile_cameras(self):
         if not self.registry: return
         actual={p['name']:p for p in (mtx('/config/paths/list?itemsPerPage=100').get('items') or [])}
@@ -923,9 +933,11 @@ class NVR:
                 if not src: continue
                 # Keep on-demand if filesystem protection has tripped; don't re-enable recording.
                 if rec and (not self.storage_ok() or disk('/')['free']<3*GIB or disk(self.root)['free']<2*GIB): rec=False
-                desired={'source':src,'sourceOnDemand':not rec,'record':rec,'rtspTransport':'tcp','sourceOnDemandStartTimeout':'20s','sourceOnDemandCloseAfter':'10s'}
+                desired={'source':src,**self.recording_path_config(c,p,rec,mode),'rtspTransport':'tcp','sourceOnDemandStartTimeout':'20s','sourceOnDemandCloseAfter':'10s'}
                 if p not in actual: mtx('/config/paths/add/'+p,desired)
-                elif any(actual[p].get(k)!=v for k,v in desired.items() if k not in ('sourceOnDemandStartTimeout','sourceOnDemandCloseAfter')): mtx('/config/paths/patch/'+p,desired)
+                else:
+                    patch={k:v for k,v in desired.items() if k not in ('sourceOnDemandStartTimeout','sourceOnDemandCloseAfter') and actual[p].get(k)!=v}
+                    if patch: mtx('/config/paths/patch/'+p,patch)
     def add_camera(self,data):
         if data.get('confirm')!='ADD': raise Problem('Cần xác nhận ADD.')
         label=str(data.get('label','')).strip(); channel=str(data.get('channel','')).strip()
@@ -1518,21 +1530,23 @@ class NVR:
             result=self.remove(chosen.values()); remaining=self.scan(True); over=sum(r['allocated'] for r in remaining)>settings['totalGiB']*GIB or any(q and sum(r['allocated'] for r in remaining if r['path'] in (c,c+'hd'))>q*GIB for c,q in settings['cameraGiB'].items())
             self.last_quota=('CẢNH BÁO: vẫn vượt quota (file được bảo vệ). ' if over else 'OK. ')+f'Đã xóa {result["count"]} file.'
             if result['count']: print('Quota cleanup:',result,flush=True)
-    def apply_mode(self,c,mode):
+    def apply_mode(self,c,mode,configured_mode=None):
+        if configured_mode is None: configured_mode=self.settings['modes'].get(c,mode)
         actual={p['name']:p for p in (mtx('/config/paths/list?itemsPerPage=100').get('items') or [])}; pair=MODES[mode]; targets=[(p,v) for p,v in zip((c,c+'hd'),pair) if p in self.paths]; previous={}
         if pair[1] and not self.has_hd(c): raise Problem('Camera chưa có Main-stream.',409)
         for p,v in targets:
             if p not in actual: raise Problem('Thiếu path '+p,409)
             previous[p]={'record':bool(actual[p]['record']),'sourceOnDemand':bool(actual[p]['sourceOnDemand'])}
-        if all(previous[p]=={'record':v,'sourceOnDemand':not v} for p,v in targets): return
+        desired={p:self.recording_path_config(c,p,v,configured_mode) for p,v in targets}
+        if all(previous[p]==desired[p] for p,v in targets): return
         if any(pair):
             self.guard()
             if disk('/')['free']<3*GIB or disk(self.root)['free']<2*GIB: raise Problem('Không đủ dung lượng an toàn để bật ghi hình.',409)
         changed=[]
         try:
             for p,v in sorted(targets,key=lambda x:not x[1]):
-                patch={'record':v,'sourceOnDemand':not v}
-                if previous[p]!=patch:
+                patch={k:v for k,v in desired[p].items() if previous[p].get(k)!=v}
+                if patch:
                     changed.append(p); mtx('/config/paths/patch/'+p,patch)
         except Problem:
             for p in reversed(changed):
@@ -1549,7 +1563,7 @@ class NVR:
             if self.registry.get(c,{}).get('archived'): raise Problem('Camera đã lưu trữ.',409)
             if mode in EVENT_MODES and not self.events.mapped(c): raise Problem('Cấu hình mapping Event Provider cho camera trước.',409)
             if mode in HD_MODES and not self.has_hd(c): raise Problem('Camera chưa có Main-stream.',409)
-            if mode!='YAML': self.apply_mode(c,self.events.desired(c,mode))
+            if mode!='YAML': self.apply_mode(c,self.events.desired(c,mode),configured_mode=mode)
             with self.lock:
                 if mode=='YAML': self.settings['modes'].pop(c,None)
                 else: self.settings['modes'][c]=mode
@@ -1676,7 +1690,7 @@ class NVR:
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version='HTTP/1.1'
-    server_version='MiniNVR/2.7.3'
+    server_version='MiniNVR/2.7.3.1'
     def log_message(self,fmt,*args): pass  # Never log URLs/credentials.
     @property
     def n(self): return self.server.nvr
