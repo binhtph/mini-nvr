@@ -2,6 +2,7 @@
 """Mini NVR: loopback-only, no Docker socket, no RTSP credentials exposed."""
 import base64, argparse, collections, contextlib, datetime as dt, fcntl, hashlib, hmac, json, math, os, re, secrets, shutil, socket, stat, struct, subprocess, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.cookies import SimpleCookie, CookieError
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs, urlencode, quote
 from urllib.request import Request, urlopen
@@ -68,7 +69,7 @@ class NVR:
         self.state=Path(cfg['state']); self.state.mkdir(parents=True,exist_ok=True)
         self.cache=Path(cfg['cache']); self.cache.mkdir(parents=True,exist_ok=True)
         self.settings_file=self.state/'settings.json'; self.lock=threading.RLock(); self.scan_lock=threading.Lock(); self.remux_lock=threading.Lock(); self.mode_lock=threading.Lock()
-        self.snapshot=[]; self.scan_at=0; self.probes=collections.OrderedDict(); self.sessions={}; self.plans={}; self.last_quota='Chưa chạy'; self.last_mode=''; self.cpu_prev=None; self.admin_failures=[]
+        self.snapshot=[]; self.scan_at=0; self.probes=collections.OrderedDict(); self.sessions={}; self.plans={}; self.last_quota='Chưa chạy'; self.last_mode=''; self.cpu_prev=None; self.admin_failures=[]; self.admin_sessions={}; self.audio_lock=threading.Lock(); self.audio_relay=None
         self.registry_file=self.state/'cameras.json'; self.registry=json.loads(self.registry_file.read_text()) if self.registry_file.exists() else {}
         self.legacy=[] if cfg.get('fresh') else list(CAMS)
         self.settings={'totalGiB':self.hard,'cameraGiB':{c:0 for c in self.cams},'modes':{},'defaultAspectRatio':'auto'}
@@ -201,16 +202,49 @@ class NVR:
             settings=json.loads(json.dumps(self.settings)); settings['modes'][c]='OFF'
             self.persist_registry({**self.registry,c:entry},settings)
         with self.mode_lock: return self.sync_result()
+    def delete_camera(self,data):
+        c=data.get('camera')
+        if not isinstance(c,str) or not re.fullmatch(r'cam[0-9]{2}',c) or data.get('confirm')!='DELETE CAMERA': raise Problem('Cần xác nhận DELETE CAMERA.')
+        with self.mode_lock, self.cleanup_lock(), self.lock:
+            old=self.managed_camera(c)
+            if not old.get('archived'): raise Problem('Archive camera trước khi xóa vĩnh viễn.',409)
+            actual={p['name'] for p in (mtx('/config/paths/list?itemsPerPage=100').get('items') or [])}
+            if any(p in actual for p in (c,c+'hd')): raise Problem('Chờ MediaMTX ngắt path trước khi xóa.',409)
+            files=[]; folders=[]
+            for path in (c,c+'hd'):
+                folder=self.root/path
+                if folder.is_symlink(): raise Problem('Thư mục camera không an toàn.',409)
+                if not folder.exists(): continue
+                if not folder.is_dir(): raise Problem('Đường dẫn camera không hợp lệ.',409)
+                folders.append(folder)
+                for f in folder.iterdir():
+                    info=f.lstat()
+                    if not stat.S_ISREG(info.st_mode) or not NAME.fullmatch(f.name): raise Problem('Có file lạ; cần kiểm tra thủ công, không xóa.',409)
+                    if time.time()-info.st_mtime<180: raise Problem('Còn file mới ghi trong 180 giây; thử lại sau.',409)
+                    files.append((f,info))
+            if files and data.get('deleteRecordings') is not True: raise Problem('Camera còn video. Dùng Archive để giữ video, hoặc xác nhận xóa toàn bộ video.',409)
+            # No stream is configured, shared cleanup lock held; verify every inode before unlink.
+            for f,info in files:
+                self.guard(); now=f.lstat()
+                if (now.st_dev,now.st_ino,now.st_size,now.st_mtime_ns)!=(info.st_dev,info.st_ino,info.st_size,info.st_mtime_ns): raise Problem('File đã thay đổi; dừng xóa, kiểm tra lại.',409)
+                f.unlink()
+            for folder in folders: folder.rmdir()
+            settings=json.loads(json.dumps(self.settings)); settings['modes'].pop(c,None); settings['cameraGiB'].pop(c,None)
+            registry=dict(self.registry); registry.pop(c)
+            self.persist_registry(registry,settings)
+            self.plans.clear(); self.sessions.clear()
+            return {'ok':True,'deletedFiles':len(files)}
     def test_camera(self,data):
         c=data.get('camera'); old=self.managed_camera(c); quality=data.get('quality')
         if old.get('archived') or quality not in ('sd','hd') or (quality=='hd' and not old.get('hd')): raise Problem('Stream không khả dụng.',409)
         path=c+('hd' if quality=='hd' else '')
         # Test only through local MediaMTX; never put source credentials in ffprobe arguments.
         try:
-            p=subprocess.run(['ffprobe','-v','error','-rtsp_transport','tcp','-select_streams','v:0','-show_entries','stream=codec_name,width,height,r_frame_rate,sample_aspect_ratio,display_aspect_ratio','-of','json','rtsp://127.0.0.1:8554/'+path],capture_output=True,timeout=25,check=True)
+            p=subprocess.run(['ffprobe','-v','error','-rtsp_transport','tcp','-show_entries','stream=codec_type,codec_name,width,height,r_frame_rate,sample_aspect_ratio,display_aspect_ratio,sample_rate,channels','-of','json','rtsp://127.0.0.1:8554/'+path],capture_output=True,timeout=25,check=True)
             streams=json.loads(p.stdout).get('streams',[])
-            if not streams: raise ValueError()
-            return {'ok':True,'video':streams[0]}
+            video=next((x for x in streams if x.get('codec_type')=='video'),None)
+            if video is None: raise ValueError()
+            return {'ok':True,'video':video,'audio':[x for x in streams if x.get('codec_type')=='audio']}
         except Exception: raise Problem('Không đọc được stream qua MediaMTX trong 25 giây. Kiểm tra URL, kết nối và log.',422)
     @staticmethod
     def backup_key(password,salt):
@@ -272,7 +306,7 @@ class NVR:
         with self.lock:
             salt=secrets.token_bytes(16); value=salt.hex()+':'+hashlib.pbkdf2_hmac('sha256',new.encode(),salt,300000).hex()
             cfg={k:v for k,v in self.cfg.items() if k!='_configFile'}; cfg['adminHash']=value
-            atomic_json(Path(path),cfg); self.cfg['adminHash']=value
+            atomic_json(Path(path),cfg); self.cfg['adminHash']=value; self.admin_sessions.clear()
         return {'ok':True}
     @staticmethod
     def duration_seconds(value):
@@ -300,7 +334,12 @@ class NVR:
             if unknown: missing=True
             total_rate+=rate
         used=sum(r['allocated'] for r in rows)
-        extra=max(0,min(settings['totalGiB']*GIB-used,disk('/')['free']-3*GIB,disk(self.root)['free']-2*GIB)) if valid else 0
+        # Root reserve is a separate safety condition on external storage, not its capacity.
+        root_free=disk('/')['free']; extra=0
+        if valid and root_free>=3*GIB:
+            limits_extra=[settings['totalGiB']*GIB-used,disk(self.root)['free']-2*GIB]
+            if self.root.stat().st_dev==Path('/').stat().st_dev: limits_extra.append(root_free-3*GIB)
+            extra=max(0,min(limits_extra))
         budget=min(settings['totalGiB']*GIB,used+extra)
         common=budget/total_rate if total_rate and not missing else None
         for c in cameras:
@@ -321,6 +360,26 @@ class NVR:
             if not hmac.compare_digest(calc,digest):
                 self.admin_failures.append(time.monotonic()); raise Problem('Sai mật khẩu quản trị.',403)
             self.admin_failures.clear()
+    def admin_login(self,data):
+        self.check_admin(data)
+        token=secrets.token_urlsafe(32); now=time.monotonic(); key=hashlib.sha256(token.encode()).hexdigest()
+        with self.lock:
+            self.admin_sessions={k:v for k,v in self.admin_sessions.items() if v[0]>now and v[1]>now}
+            while len(self.admin_sessions)>=32: self.admin_sessions.pop(next(iter(self.admin_sessions)))
+            self.admin_sessions[key]=(now+1800,now+28800)
+        return token
+    def admin_session(self,token,touch=False):
+        if not isinstance(token,str) or not re.fullmatch(r'[A-Za-z0-9_-]{43}',token): return False
+        key=hashlib.sha256(token.encode()).hexdigest(); now=time.monotonic()
+        with self.lock:
+            v=self.admin_sessions.get(key)
+            if not v or min(v)<=now:
+                self.admin_sessions.pop(key,None); return False
+            if touch: self.admin_sessions[key]=(min(now+1800,v[1]),v[1])
+            return True
+    def admin_logout(self,token):
+        if isinstance(token,str):
+            with self.lock: self.admin_sessions.pop(hashlib.sha256(token.encode()).hexdigest(),None)
     def storage_ok(self):
         return self.root.is_dir() and not self.root.is_symlink() and self.root.resolve()==self.root and (self.mount==Path('/') or self.mount.is_mount()) and (self.root==self.mount or self.mount in self.root.parents) and self.root.stat().st_dev==self.mount.stat().st_dev
     def guard(self):
@@ -581,6 +640,71 @@ class NVR:
                 atomic_json(self.settings_file,self.settings)
             self.last_mode=f'{c}: {mode}'; print('Recording mode:',c,mode,flush=True)
         return {'ok':True}
+    AUDIO_PATH='mini_nvr_audio'
+    def _audio_close(self):
+        r=self.audio_relay
+        if r:
+            p=r['process']
+            if p.poll() is None:
+                p.terminate()
+                try: p.wait(timeout=3)
+                except subprocess.TimeoutExpired: p.kill(); p.wait(timeout=3)
+            self.audio_relay=None
+        # Dedicated reserved path, not any camera recording path.
+        try:
+            actual={p['name']:p for p in (mtx('/config/paths/list?itemsPerPage=100').get('items') or [])}
+            if self.AUDIO_PATH in actual:
+                a=actual[self.AUDIO_PATH]
+                if a.get('source')=='publisher' and a.get('record') is False: mtx('/config/paths/delete/'+self.AUDIO_PATH)
+        except Problem: pass
+    def audio_start(self,data):
+        c=data.get('camera'); quality=data.get('quality')
+        if not isinstance(c,str) or c not in self.cams or quality not in ('sd','hd') or self.registry.get(c,{}).get('archived') or (quality=='hd' and not self.has_hd(c)): raise Problem('Stream không khả dụng.',409)
+        path=c+('hd' if quality=='hd' else '')
+        with self.audio_lock:
+            if self.audio_relay and self.audio_relay['until']>time.monotonic() and self.audio_relay['process'].poll() is None: raise Problem('Một phiên AAC đang hoạt động. Dừng phiên đó hoặc chờ hết hạn.',409)
+            self._audio_close()
+            actual={p['name'] for p in (mtx('/config/paths/list?itemsPerPage=100').get('items') or [])}
+            if self.AUDIO_PATH in actual: raise Problem('Path AAC đã tồn tại; kiểm tra cấu hình MediaMTX.',409)
+            mtx('/config/paths/add/'+self.AUDIO_PATH,{'source':'publisher','sourceOnDemand':False,'record':False,'overridePublisher':False})
+            token=secrets.token_urlsafe(24)
+            cmd=['ffmpeg','-nostdin','-hide_banner','-loglevel','error','-rtsp_transport','tcp','-rw_timeout','15000000','-i','rtsp://127.0.0.1:8554/'+path,'-map','0:v:0','-map','0:a:0','-c:v','copy','-c:a','aac','-b:a','64k','-ar','48000','-ac','1','-threads','1','-f','rtsp','-rtsp_transport','tcp','rtsp://127.0.0.1:8554/'+self.AUDIO_PATH]
+            try:
+                p=subprocess.Popen(cmd,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                self.audio_relay={'process':p,'token':token,'until':time.monotonic()+60,'path':path}
+                # Wait for actual publish, not just ffmpeg spawn.
+                deadline=time.monotonic()+30
+                while time.monotonic()<deadline:
+                    if p.poll() is not None: break
+                    try:
+                        if mtx('/paths/get/'+self.AUDIO_PATH).get('ready'):
+                            self.audio_relay['until']=time.monotonic()+60
+                            return {'ok':True,'token':token,'path':self.AUDIO_PATH,'leaseSeconds':60}
+                    except Problem: pass
+                    time.sleep(.5)
+                raise Problem('Không tạo được AAC relay. Stream có thể không có audio hoặc không kết nối được.',422)
+            except Exception:
+                self._audio_close(); raise
+    def audio_action(self,data,stop=False):
+        token=data.get('token')
+        with self.audio_lock:
+            r=self.audio_relay
+            if not r or not isinstance(token,str) or not hmac.compare_digest(token,r['token']): raise Problem('Phiên AAC đã hết hạn.',409)
+            if stop:
+                self._audio_close(); return {'ok':True}
+            if r['process'].poll() is not None or r['until']<=time.monotonic():
+                self._audio_close(); raise Problem('AAC relay đã dừng.',409)
+            r['until']=time.monotonic()+60
+            return {'ok':True}
+    def audio_worker(self):
+        # Clear an orphaned reserved publisher after backend restart.
+        with self.audio_lock:
+            if not self.audio_relay: self._audio_close()
+        while True:
+            time.sleep(5)
+            with self.audio_lock:
+                r=self.audio_relay
+                if r and (r['until']<=time.monotonic() or r['process'].poll() is not None): self._audio_close()
     def worker(self):
         while True:
             try: self.quota_cycle()
@@ -597,13 +721,15 @@ class NVR:
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version='HTTP/1.1'
-    server_version='MiniNVR/2.4'
+    server_version='MiniNVR/2.5'
     def log_message(self,fmt,*args): pass  # Never log URLs/credentials.
     @property
     def n(self): return self.server.nvr
-    def send_data(self,data,ctype='application/json',status=200):
+    def send_data(self,data,ctype='application/json',status=200,headers=()):
         if not isinstance(data,bytes): data=json.dumps(data,ensure_ascii=False,allow_nan=False).encode()
-        self.send_response(status); self.send_header('Content-Type',ctype); self.send_header('Content-Length',str(len(data))); self.send_header('Cache-Control','no-store'); self.send_header('X-Content-Type-Options','nosniff'); self.end_headers()
+        self.send_response(status); self.send_header('Content-Type',ctype); self.send_header('Content-Length',str(len(data))); self.send_header('Cache-Control','no-store'); self.send_header('X-Content-Type-Options','nosniff')
+        for k,v in headers: self.send_header(k,v)
+        self.end_headers()
         if self.command!='HEAD': self.wfile.write(data)
     def serve_file(self,f,base,size,ctype,download=None):
         with f:
@@ -640,6 +766,13 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(data,dict): raise ValueError()
             return data
         except (ValueError,TypeError): raise Problem('JSON không hợp lệ.')
+    def admin_cookie(self):
+        try:
+            c=SimpleCookie(self.headers.get('Cookie','')); return c['nvr_admin'].value if 'nvr_admin' in c else None
+        except CookieError: return None
+    def cookie_header(self,token,clear=False):
+        secure='; Secure' if self.headers.get('X-Forwarded-Proto')=='https' else ''
+        return ('Set-Cookie',f'nvr_admin={token}; Path=/nvr/; HttpOnly; SameSite=Strict'+secure+('; Max-Age=0' if clear else ''))
     def run_route(self):
         u=urlsplit(self.path); p=u.path; q=parse_qs(u.query); val=lambda k,d=None:q.get(k,[d])[0]
         if self.command in ('GET','HEAD'):
@@ -658,9 +791,17 @@ class Handler(BaseHTTPRequestHandler):
                 f,(base,size)=self.n.vod_file(*m.groups()); return self.serve_file(f,base,size,'video/mp4')
         elif self.command=='POST':
             data=self.request_body()
+            if p=='/nvr/auth/login': return self.send_data({'ok':True},headers=[self.cookie_header(self.n.admin_login(data))])
+            if p=='/nvr/auth/status': return self.send_data({'active':self.n.admin_session(self.admin_cookie())})
+            if p=='/nvr/auth/logout':
+                self.n.admin_logout(self.admin_cookie()); return self.send_data({'ok':True},headers=[self.cookie_header('',True)])
+            if p=='/nvr/audio/start': return self.send_data(self.n.audio_start(data))
+            if p=='/nvr/audio/keepalive': return self.send_data(self.n.audio_action(data))
+            if p=='/nvr/audio/stop': return self.send_data(self.n.audio_action(data,True))
             if p=='/nvr/playlist': return self.send_data(self.n.playlist(data.get('path'),epoch(data.get('start')),data.get('minutes')))
             if p=='/nvr/delete/preview': return self.send_data(self.n.delete_plan(data))
-            if p in ('/nvr/delete/commit','/nvr/quotas','/nvr/mode','/nvr/cameras/add','/nvr/cameras/bulk','/nvr/config/display','/nvr/cameras/edit','/nvr/cameras/archive','/nvr/cameras/test','/nvr/config/export','/nvr/config/import','/nvr/config/password'): self.n.check_admin(data)
+            if p in ('/nvr/delete/commit','/nvr/quotas','/nvr/mode','/nvr/cameras/add','/nvr/cameras/bulk','/nvr/config/display','/nvr/cameras/edit','/nvr/cameras/archive','/nvr/cameras/delete','/nvr/cameras/test','/nvr/config/export','/nvr/config/import','/nvr/config/password'):
+                if not self.n.admin_session(self.admin_cookie(),True): self.n.check_admin(data)
             if p=='/nvr/delete/commit': return self.send_data(self.n.delete_commit(data))
             if p=='/nvr/quotas': return self.send_data(self.n.quotas(data))
             if p=='/nvr/mode': return self.send_data(self.n.mode(data))
@@ -669,6 +810,7 @@ class Handler(BaseHTTPRequestHandler):
             if p=='/nvr/config/display': return self.send_data(self.n.set_display(data))
             if p=='/nvr/cameras/edit': return self.send_data(self.n.edit_camera(data))
             if p=='/nvr/cameras/archive': return self.send_data(self.n.archive_camera(data))
+            if p=='/nvr/cameras/delete': return self.send_data(self.n.delete_camera(data))
             if p=='/nvr/cameras/test': return self.send_data(self.n.test_camera(data))
             if p=='/nvr/config/export': return self.send_data(self.n.export_config(data))
             if p=='/nvr/config/import': return self.send_data(self.n.import_config(data))
@@ -702,5 +844,7 @@ class Server(ThreadingHTTPServer):
 if __name__=='__main__':
     parser=argparse.ArgumentParser(); parser.add_argument('--config',default=str(Path(__file__).resolve().parent.parent/'config/mini-nvr.json')); parser.add_argument('--no-worker',action='store_true'); args=parser.parse_args()
     cfg=json.loads(Path(args.config).read_text()); cfg['_configFile']=args.config; app=NVR(cfg); server=Server(('127.0.0.1',int(cfg.get('port',8091))),Handler); server.nvr=app
-    if not args.no_worker: threading.Thread(target=app.worker,daemon=True).start()
+    if not args.no_worker:
+        threading.Thread(target=app.worker,daemon=True).start()
+        threading.Thread(target=app.audio_worker,daemon=True).start()
     print('Mini NVR listening on loopback',flush=True); server.serve_forever()

@@ -1,10 +1,10 @@
-# Mini NVR 2.4
+# Mini NVR 2.5
 
 **Lightweight RTSP Network Video Recorder · MediaMTX · Python · Nginx**
 
 Mini NVR dành cho Linux (Armbian, Debian, Ubuntu), ghi hình RTSP từ DVR/NVR hoặc IP camera. Ưu tiên không transcoding video, tiết kiệm CPU/RAM và dung lượng ổ đĩa. Hỗ trợ H.264/H.265 tùy khả năng giải mã của trình duyệt.
 
-Tài liệu này dành cho mã nguồn **v2.4**, không bổ sung tính năng chưa có trong phiên bản này. Các lệnh giả định Debian/Ubuntu/Armbian có systemd, Bash và quyền quản trị. Ví dụ dùng HA1 với project `/home/binh/mini-nvr`; host mới có thể chọn `/opt/mini-nvr`. Thay các đường dẫn, địa chỉ và tài khoản ví dụ bằng thông tin của bạn. Không đưa mật khẩu hoặc RTSP URL thực vào GitHub.
+Tài liệu này dành cho mã nguồn **v2.5**, không bổ sung tính năng chưa có trong phiên bản này. Các lệnh giả định Debian/Ubuntu/Armbian có systemd, Bash và quyền quản trị. Ví dụ dùng HA1 với project `/home/binh/mini-nvr`; host mới có thể chọn `/opt/mini-nvr`. Thay các đường dẫn, địa chỉ và tài khoản ví dụ bằng thông tin của bạn. Không đưa mật khẩu hoặc RTSP URL thực vào GitHub.
 
 ## Mục lục
 
@@ -24,7 +24,15 @@ Tài liệu này dành cho mã nguồn **v2.4**, không bổ sung tính năng ch
 - [14. Gỡ cài đặt an toàn](#14-gỡ-cài-đặt-an-toàn)
 - [15. Kiểm thử và giới hạn](#15-kiểm-thử-và-giới-hạn)
 
-### Mới trong v2.4
+### Mới trong v2.5
+
+- Live View phân trang 1/4/8, hỗ trợ nhiều camera HD đồng thời; fallback SD cho camera không có HD. Giữ hai bản vá nền đen và căn giữa single view. Thử tăng dần số HD, không bảo đảm HA1 giải mã được mọi luồng.
+- Configuration: Copy RTSP SD/HD mẫu (Hikvision theo kênh; chỉ placeholder). Archive trước khi Delete Camera. Xóa cấu hình vĩnh viễn chỉ khi không còn file hoặc người quản trị xác nhận xóa cả video; bảo vệ file mới dưới 180 giây, file lạ, symlink và mount không hợp lệ. Archive vẫn là cách giữ video. Xóa không có undo; lỗi I/O giữa chừng có thể đã xóa một phần file, registry giữ nguyên nếu chưa commit.
+- Admin Login tạo cookie phiên HttpOnly/SameSite=Strict; 30 phút không thao tác Admin, tối đa 8 giờ. Admin Logout, đổi mật khẩu hoặc restart backend làm phiên hết hiệu lực. Basic Auth viewer vẫn riêng; không lưu password trong localStorage/sessionStorage. Các xác nhận xóa/quota vẫn giữ nguyên. HTTP chỉ dùng trên LAN tin cậy hoặc VPN/SSH tunnel; HTTPS reverse proxy phải cấu hình đúng scheme để cookie Secure được bật.
+- Test SD/HD hiển thị audio codec. HLS trực tiếp không hỗ trợ G711. Nếu DVR không có AAC, chọn layout 1 → AAC Audio (G711), chờ relay, bấm loa trong player. FFmpeg copy video, encode audio AAC 64 Kbps mono 48 kHz, một relay/host, không ghi path relay. Chuyển trang/stream hoặc Stop sẽ dừng relay; nếu đóng tab, lease hết hạn khoảng 60 giây sau heartbeat cuối (kiểm tra mỗi 5s). Nút chỉ dùng khi nguồn RTSP thực sự có audio. Nếu nguồn sẵn AAC (ví dụ một số EZVIZ), dùng live thường và unmute. HLS VOD vẫn video-only. Chưa kiểm thử relay trực tiếp với Hikvision/HA1.
+- Storage Forecast với ổ ngoài không lấy phần trống eMMC làm quota ổ ngoài (vẫn cần root free >=3 GiB và storage free >=2 GiB). Script `move-nvr-storage.sh` chuyển storage của project đã cài mà không sửa code runtime, người dùng phải tự format và mount trước.
+
+### Tính năng kế thừa từ v2.4
 
 - Configuration → Display Settings: Global Aspect Ratio (`Original / Auto`, `Force 16:9`, `Force 4:3`, `Crop / Cover`).
 - Configuration → Edit Camera: đặt SD và HD độc lập; `Theo mặc định` kế thừa global. Camera v2.3 chưa có thuộc tính mới sẽ kế thừa `Original / Auto` sau upgrade. Không tự ép mọi camera về 16:9.
@@ -32,19 +40,19 @@ Tài liệu này dành cho mã nguồn **v2.4**, không bổ sung tính năng ch
 - Live iframe của MediaMTX được hiệu chỉnh bằng CSS cùng origin; không resize/transcode bằng FFmpeg. Chế độ fullscreen native của trình duyệt có thể hiển thị khác. File gốc, bitrate, dung lượng ghi không đổi.
 - `Test SD/HD` hiển thị SAR và DAR nếu stream khai báo. Với CAM01 Hikvision 352×288 / 960×1088 thiếu SAR/DAR, thử Force 16:9 cho cả SD/HD; camera khác chọn theo hình ảnh thực tế, CAM08 có thể giữ Original.
 - Configuration → Bulk Add — Hikvision: hostname/IPv4, RTSP port, username/password, danh sách kênh cách nhau bằng dấu phẩy (ví dụ `1,2,3,4,5,6,7,9`). Tự URL-encode credential, sinh Main/Sub stream; OFF mặc định, có thể chọn SD. Kiểm tra trùng kênh theo endpoint đã có, không tự dò kênh; tối đa 32 camera kể cả archived. Không chạy lại bulk add cho camera đã đăng ký.
-- `config/cameras.json` lưu `aspectRatioSD`, `aspectRatioHD`; `config/settings.json` lưu `defaultAspectRatio`. Export/Import mã hóa v2.4 lưu cả các thuộc tính này. Import backup cũ vẫn hỗ trợ; nếu merge, giữ override hiện có khi backup không chứa thuộc tính mới. Import ngược vào v2.3 có thể bỏ các thiết lập tỷ lệ.
+- `config/cameras.json` lưu `aspectRatioSD`, `aspectRatioHD`; `config/settings.json` lưu `defaultAspectRatio`. Export/Import mã hóa v2.5 lưu cả các thuộc tính này. Import backup cũ vẫn hỗ trợ; nếu merge, giữ override hiện có khi backup không chứa thuộc tính mới. Import ngược vào v2.3 có thể bỏ các thiết lập tỷ lệ.
 
-**Upgrade từ v2.3:** Export Configuration trước, sao lưu project, giải nén v2.4 vào source directory riêng rồi chạy `bash install.sh --project-dir /home/binh/mini-nvr`. Không chạy Fresh Install, không xóa video hoặc registry. Installer restart backend và recreate Web UI, không chủ động restart MediaMTX. Sau khi upgrade, refresh trình duyệt và chọn tỷ lệ trong Edit Camera.
+**Upgrade từ v2.3/v2.4:** Export Configuration trước, sao lưu project, giải nén v2.5 vào source directory riêng rồi chạy `bash install.sh --project-dir /home/binh/mini-nvr`. Không chạy Fresh Install, không xóa video hoặc registry. Installer restart backend và recreate Web UI, không chủ động restart MediaMTX. Sau khi upgrade, refresh trình duyệt và chọn tỷ lệ trong Edit Camera.
 
 ## 1. Tính năng và kiến trúc
 
 | Nhóm | Chức năng |
 |---|---|
-| Live View | Layout 1/4/8 camera; SD, HD on demand; Stop Live |
+| Live View | Layout 1/4/8 camera, phân trang; SD/HD đa luồng; AAC relay single view; Stop Live |
 | Playback | Timeline theo ngày giờ GMT+7; zoom; HLS VOD; MP4 HTTP Range; Blob; tải segment gốc |
 | Storage | Tổng dung lượng, SD/HD từng camera, quota, dự báo bitrate/retention, xóa theo khoảng thời gian hoặc dung lượng |
 | Recording | OFF, SD, HD, BOTH; lưu cấu hình qua restart |
-| Configuration | Add/Edit/Test camera; Archive/Restore; Export/Import mã hóa; đổi admin password |
+| Configuration | Add/Edit/Test/Delete camera; Archive/Restore; copy RTSP mẫu; Export/Import mã hóa; Admin Session |
 | System | Camera status, CPU, RAM, swap, load, filesystem; cập nhật dashboard 10 giây |
 | Deployment | Fresh Install, upgrade dynamic registry, chọn project/storage path, backup và rollback |
 
@@ -124,12 +132,12 @@ Port 15554 trong ví dụ Hikvision là port **DVR từ xa**, không phải port
 
 Tạo repository trống (Private), tên `mini-nvr` tại https://github.com/new . Không khởi tạo README hoặc license trên GitHub nếu muốn push source hiện tại làm commit đầu tiên.
 
-Tải ZIP v2.4 kèm README này hoặc chép README vào bộ cài đã giải nén. Dùng thư mục nguồn riêng, trống, ví dụ:
+Tải ZIP v2.5 kèm README này hoặc chép README vào bộ cài đã giải nén. Dùng thư mục nguồn riêng, trống, ví dụ:
 
 ```bash
 mkdir -p "$HOME/src"
 # Đổi tên ZIP nếu dùng gói phân phối khác.
-unzip /tmp/mini-nvr-2.4.zip -d "$HOME/src"
+unzip /tmp/mini-nvr-2.5.zip -d "$HOME/src"
 cd "$HOME/src/mini-nvr"
 ls -la
 ```
@@ -170,7 +178,7 @@ git init -b main
 
 git add .gitignore README.md fresh-install.sh install.sh project-path.sh \
   rollback.sh backup-project.sh cleanup.py preset.py status.sh server.py \
-  nginx.conf selftest.py selftest-dynamic.py selftest-config.py selftest-aspect.py selftest-paths.sh web/
+  nginx.conf selftest.py selftest-dynamic.py selftest-config.py selftest-aspect.py selftest-v25.py selftest-paths.sh move-nvr-storage.sh web/
 git status --short
 git diff --cached --stat
 git diff --cached
@@ -179,15 +187,15 @@ git diff --cached
 Kiểm tra toàn bộ nội dung staged trên terminal riêng: chỉ có source, không có `.env`, `.htpasswd`, `config/`, recordings, token, RTSP URL chứa tài khoản thật, backup. Không chia sẻ diff nếu vô tình có secret. Khi sạch mới commit:
 
 ```bash
-git commit -m "Mini NVR 2.4 portable installer and operations guide"
+git commit -m "Mini NVR 2.5 portable installer and operations guide"
 git remote add origin git@github.com:YOUR_USERNAME/mini-nvr.git
 git push -u origin main
 
-git tag -a v2.4 -m "Mini NVR 2.4"
-git push origin v2.4
+git tag -a v2.5 -m "Mini NVR 2.5"
+git push origin v2.5
 ```
 
-Thay `YOUR_USERNAME`. Nếu `origin` đã tồn tại, dùng `git remote -v` để xác nhận repository, không thêm lại. Nếu remote đã có commit, không force-push để ghi đè; kiểm tra lịch sử và merge theo nhu cầu. Nếu tag `v2.4` đã tồn tại, không sửa tag phát hành; commit tài liệu mới và dùng tag riêng (ví dụ `v2.4-docs.1`).
+Thay `YOUR_USERNAME`. Nếu `origin` đã tồn tại, dùng `git remote -v` để xác nhận repository, không thêm lại. Nếu remote đã có commit, không force-push để ghi đè; kiểm tra lịch sử và merge theo nhu cầu. Nếu tag `v2.5` đã tồn tại, không sửa tag phát hành; commit tài liệu mới và dùng tag riêng (ví dụ `v2.5-docs.1`).
 
 ### 3.5. Cập nhật mã nguồn về sau
 
@@ -223,19 +231,19 @@ Trên host mới có Git và quyền read repository:
 ```bash
 mkdir -p "$HOME/src"
 cd "$HOME/src"
-git clone --branch v2.4 git@github.com:YOUR_USERNAME/mini-nvr.git
+git clone --branch v2.5 git@github.com:YOUR_USERNAME/mini-nvr.git
 cd mini-nvr
 pwd
 git log -1 --oneline
 ```
 
-Có thể thay `v2.4` bằng tag bạn thực sự đã push. Không clone vào thư mục runtime định dùng. SSH private repo phải được cấp quyền trước; host chỉ cài đặt có thể dùng deploy key read-only. Không dùng clone URL chứa password/token.
+Có thể thay `v2.5` bằng tag bạn thực sự đã push. Không clone vào thư mục runtime định dùng. SSH private repo phải được cấp quyền trước; host chỉ cài đặt có thể dùng deploy key read-only. Không dùng clone URL chứa password/token.
 
 Nếu cài offline bằng ZIP source đã tải, giải nén tại thư mục riêng. Docker image và packages vẫn cần có sẵn nếu host không kết nối Internet:
 
 ```bash
 mkdir -p /tmp/mini-nvr-src
-unzip /tmp/mini-nvr-2.4.zip -d /tmp/mini-nvr-src
+unzip /tmp/mini-nvr-2.5.zip -d /tmp/mini-nvr-src
 cd /tmp/mini-nvr-src/mini-nvr
 ```
 
@@ -337,11 +345,11 @@ Nếu chưa xác định project hiện tại, đọc `ExecStart`, cron và Dock
 Áp dụng khi Fresh Install đã tạo đầy đủ file, container, Basic Auth, cron và MediaMTX Control API/HLS hoạt động đúng thư mục. Lỗi nhập password hoặc lỗi backend sau đó không cần cài lại từ đầu.
 
 ```bash
-# Tại source checkout v2.4, không phải runtime.
+# Tại source checkout v2.5, không phải runtime.
 sudo bash install.sh --project-dir /home/binh/mini-nvr
 ```
 
-Nếu lần trước ở `/home/binh/camera-backup`, truyền đúng đường dẫn đó. Installer kiểm tra marker `.fresh-nvr`, các file bắt buộc, Nginx và MediaMTX bind mount, storage, cron, port/API. Backend restart và Nginx recreate; không chủ động restart MediaMTX. Password admin cũ được giữ nếu config còn hash; v2.4 cho nhập lại nếu không đạt 10–256 ký tự hoặc xác nhận sai.
+Nếu lần trước ở `/home/binh/camera-backup`, truyền đúng đường dẫn đó. Installer kiểm tra marker `.fresh-nvr`, các file bắt buộc, Nginx và MediaMTX bind mount, storage, cron, port/API. Backend restart và Nginx recreate; không chủ động restart MediaMTX. Password admin cũ được giữ nếu config còn hash; v2.5 cho nhập lại nếu không đạt 10–256 ký tự hoặc xác nhận sai.
 
 Nếu container tồn tại nhưng chỉ đang dừng, trước khi start phải kiểm tra đúng project/mount và nguyên nhân safety stop. Chỉ khi storage an toàn và config đã đủ:
 
@@ -369,7 +377,7 @@ Với cài đặt quá sớm không đủ prerequisites, giữ thư mục lỗi,
 
 ### 6.4. Health check `curl: (7)` lúc khởi động
 
-V2.4 có vòng lặp retry trước khi hoàn tất. Vài dòng `Failed to connect to 127.0.0.1 port 8091` ban đầu có thể chỉ là backend chưa bind socket. Nếu có `Mini NVR installed` và các kiểm tra hiện tại đều OK, không cần cài lại.
+V2.5 có vòng lặp retry trước khi hoàn tất. Vài dòng `Failed to connect to 127.0.0.1 port 8091` ban đầu có thể chỉ là backend chưa bind socket. Nếu có `Mini NVR installed` và các kiểm tra hiện tại đều OK, không cần cài lại.
 
 ```bash
 systemctl status mini-nvr --no-pager
@@ -408,7 +416,7 @@ python3 -c 'import json; print(json.load(open("/home/binh/mini-nvr/config/mini-n
 Cách ưu tiên: Import `.nvrbackup` qua Configuration khi registry đích trống (mục 11). Nếu không có backup, Add Camera qua Web. Với Hikvision 8 kênh, có thể tạo lại bằng preset CLI dưới đây. Chỉ dùng khi **registry đích trống**, path ID chưa được sử dụng và không có video cũ trùng ID. Nếu registry không trống, không ghi đè; dùng UI hoặc migrate rõ ràng.
 
 ```bash
-# Root, đứng tại source v2.4 có preset.py.
+# Root, đứng tại source v2.5 có preset.py.
 BASE=/home/binh/mini-nvr
 umask 077
 TEMP=$(mktemp -d)
@@ -456,7 +464,7 @@ rmdir "$TEMP"
 
 ### 7.1. Chuẩn bị
 
-Hỗ trợ upgrade v2.1/v2.2/v2.3 Fresh Install có registry động và cài lại v2.4 trên project tương thích. Không hỗ trợ legacy v2.0 chỉ có YAML/RTSP env. Với v2.1, file state cũ ở `/var/lib/mini-nvr/`, `/etc/mini-nvr*.json` được copy khi file mới chưa tồn tại, không tự xóa. Giữ file cũ phục vụ rollback. Nếu cài mới v2.4 không có marker/đủ prerequisites, làm mục 6 trước.
+Hỗ trợ upgrade v2.1/v2.2/v2.3/v2.4 Fresh Install có registry động và cài lại v2.5 trên project tương thích. Không hỗ trợ legacy v2.0 chỉ có YAML/RTSP env. Với v2.1, file state cũ ở `/var/lib/mini-nvr/`, `/etc/mini-nvr*.json` được copy khi file mới chưa tồn tại, không tự xóa. Giữ file cũ phục vụ rollback. Nếu cài mới v2.5 không có marker/đủ prerequisites, làm mục 6 trước.
 
 1. Export `.nvrbackup` ra PC/NAS; nếu có thể, thêm full project backup (mục 11).
 2. Kiểm tra disk, mount, service, camera status và xác định đúng project. Lưu release/tag cũ và vị trí backup.
@@ -470,7 +478,7 @@ cd "$HOME/src/mini-nvr"
 git status
 git fetch --tags origin
 git tag -l
-git checkout v2.4
+git checkout v2.5
 # Thay bằng tag của phiên bản mục tiêu khi có release mới.
 ```
 
@@ -508,7 +516,7 @@ Thay `TIMESTAMP-SUFFIX` bằng tên thực. `latest` là snapshot trước lần
 
 ### 8.1. Live View
 
-Chọn camera, layout 1/4/8, SD hoặc HD. SD ghi liên tục nếu bật recording; HD không ghi sẽ chỉ mở source khi có người xem. `Stop` dừng Live View, không dừng ghi hình. HLS có timeout đóng muxer/source nên RTSP HD có thể chưa ngắt ngay. Với nhiều camera hoặc thiết bị yếu, ưu tiên SD và single view.
+Chọn camera, layout 1/4/8, SD hoặc HD. SD ghi liên tục nếu bật recording; HD không ghi sẽ chỉ mở source khi có người xem. `Stop` dừng Live View, không dừng ghi hình. HLS có timeout đóng muxer/source nên RTSP HD có thể chưa ngắt ngay. Với nhiều camera hoặc thiết bị yếu, ưu tiên SD và single view. Các nút Trang trước/Trang sau hiển thị nếu có nhiều camera hơn layout. 8 camera HD hoạt động nếu nguồn, mạng và client đủ tài nguyên. Chỉ bật AAC Audio ở layout 1 nếu nguồn audio G711 cần tương thích HLS; bấm loa trong player. Một relay/host, tự dừng nếu hết lease. Không thay đổi luồng recording.
 
 ### 8.2. Playback
 
@@ -524,10 +532,12 @@ HLS VOD remux video-only, không transcode hình. Audio G711 của camera có th
 |---|---|
 | Add Camera | Nhập label, channel tùy chọn, SD RTSP bắt buộc, HD tùy chọn, OFF hoặc SD; xác nhận admin |
 | Edit | Đổi tên, kênh, URL; URL trống giữ nguyên giá trị cũ; đổi URL có thể reconnect |
-| Test SD / Test HD | Probe stream đã lưu qua MediaMTX local; xem codec, resolution, FPS danh nghĩa; timeout tối đa khoảng 25s |
+| Test SD / Test HD | Probe stream đã lưu qua MediaMTX local; xem codec video/audio, resolution, FPS danh nghĩa; timeout tối đa khoảng 25s |
 | Archive | Ngắt Live/Recording và xóa API path, giữ registry và file cũ; quota vẫn áp dụng |
+| Delete Camera | Archive trước, xác nhận DELETE CAMERA. Nếu có video phải xác nhận xóa video; chờ ít nhất 180 giây sau file ghi cuối. Giữ Archive nếu muốn xem lại video. |
+| Copy RTSP mẫu | Nhập channel, bấm Copy SD/HD; URL chỉ có USERNAME:PASSWORD@HOST:554, sửa cho đúng nguồn. |
 | Restore | Khôi phục camera Archived về OFF; bật mode sau khi kiểm tra |
-| Change Admin Password | Cần admin cũ; mật khẩu mới 10–256 ký tự; không đổi viewer/RTSP password |
+| Change Admin Password | Cần phiên Admin; mật khẩu mới 10–256 ký tự; không đổi viewer/RTSP password |
 
 Ví dụ URL Hikvision (placeholder, không dùng password thật trong tài liệu):
 
@@ -536,7 +546,7 @@ SD: rtsp://USER:PASSWORD@DVR_HOST:554/Streaming/Channels/102
 HD: rtsp://USER:PASSWORD@DVR_HOST:554/Streaming/Channels/101
 ```
 
-Nếu password có ký tự đặc biệt, URL-encode đúng phần user/password; preset CLI thực hiện tự động. Chỉ sử dụng tài khoản RTSP có quyền xem phù hợp. Với camera một stream, điền vào SD, để HD trống. Không có chức năng xóa vĩnh viễn camera ID hoặc loại bỏ riêng HD đã cấu hình trong v2.4. Archive vẫn tính vào giới hạn 32 camera. Không tái sử dụng ID cho camera vật lý khác nếu cần phân biệt video cũ/mới. Với Archived, dùng HLS/MP4 Range; Blob API không hỗ trợ. Retention MediaMTX có thể không tiếp tục khi API path bị xóa; quota/cleanup vẫn chạy.
+Nếu password có ký tự đặc biệt, URL-encode đúng phần user/password; preset CLI thực hiện tự động. Chỉ sử dụng tài khoản RTSP có quyền xem phù hợp. Với camera một stream, điền vào SD, để HD trống. Có Delete Camera sau khi Archive; chưa hỗ trợ loại bỏ riêng HD đã cấu hình. Archive vẫn tính vào giới hạn 32 camera. Không tái sử dụng ID cho camera vật lý khác nếu cần phân biệt video cũ/mới. Với Archived, dùng HLS/MP4 Range; Blob API không hỗ trợ. Retention MediaMTX có thể không tiếp tục khi API path bị xóa; quota/cleanup vẫn chạy.
 
 ### 8.4. Recording
 
@@ -575,11 +585,37 @@ Công thức tham khảo: dung lượng GiB/ngày = tổng bitrate bit/s × 8640
 
 ### 9.3. Xóa video trên Web
 
-Vào Storage → Xóa bản ghi. Chọn camera hoặc All, stream SD/HD/All, theo dung lượng hoặc khoảng giờ GMT+7. Nhấn Xem trước, đọc số file, dung lượng, khoảng thời gian; nhập `DELETE`, xác nhận và nhập admin password. Preview có hạn sử dụng. Chỉ xóa các segment đủ điều kiện, giữ file mới nhất mỗi path và file sửa trong 180s gần đây; file thay đổi sau preview bị bỏ qua. Xóa theo thời gian ở granularity segment, không cắt chính xác từng giây. Không có undo. Các cleanup độc lập cũng có thể xóa file trước khi bạn phát lại.
+Vào Storage → Xóa bản ghi. Chọn camera hoặc All, stream SD/HD/All, theo dung lượng hoặc khoảng giờ GMT+7. Nhấn Xem trước, đọc số file, dung lượng, khoảng thời gian; nhập `DELETE`, xác nhận với phiên Admin đang còn hiệu lực; nếu hết phiên, đăng nhập lại. Preview có hạn sử dụng. Chỉ xóa các segment đủ điều kiện, giữ file mới nhất mỗi path và file sửa trong 180s gần đây; file thay đổi sau preview bị bỏ qua. Xóa theo thời gian ở granularity segment, không cắt chính xác từng giây. Không có undo. Các cleanup độc lập cũng có thể xóa file trước khi bạn phát lại.
 
 ### 9.4. Thay đổi retention hoặc hard cap
 
-Web UI hiện chỉnh quota trong hard cap, không đổi storage path/hard cap/retention YAML. Retention đặt khi Fresh Install, hoặc quản trị viên chỉnh `recordDeleteAfter` trong `mediamtx.yml` theo quy trình bảo trì (backup YAML, validate, kiểm tra mount, áp dụng cấu hình và xác minh lại API paths). Giảm retention có thể xóa bản ghi cũ. Muốn đổi hard cap phải đồng bộ `.env`, backend config và storage guard config; không sửa một file đơn lẻ. V2.4 chưa có công cụ tự động đổi ổ hoặc hard cap trên hệ thống đang chạy. Phương án ít rủi ro khi chuyển storage là export, fresh install trên storage mới rồi import, giữ video cũ riêng (mục 11–12).
+Web UI hiện chỉnh quota trong hard cap, không đổi storage path/hard cap/retention YAML. Retention đặt khi Fresh Install, hoặc quản trị viên chỉnh `recordDeleteAfter` trong `mediamtx.yml` theo quy trình bảo trì (backup YAML, validate, kiểm tra mount, áp dụng cấu hình và xác minh lại API paths). Giảm retention có thể xóa bản ghi cũ. Muốn đổi hard cap phải đồng bộ `.env`, backend config và storage guard config; không sửa một file đơn lẻ. Dùng script độc lập dưới đây để chuyển ổ, không thay mã nguồn đang chạy. Script hỗ trợ project dynamic v2.3 trở lên đang hoạt động; backup trước, khóa cleanup, dừng MediaMTX/backend, copy video cũ, đồng bộ `.env`, JSON, mount marker và systemd. Tự rollback nếu lệnh thất bại; bản copy trên ổ mới và bản cũ được giữ. Không dùng để sửa filesystem, không dùng khi ổ mới chưa mount.
+
+### 9.5. Chuyển recordings sang SD/SSD đã mount
+
+**Cảnh báo:** Format xóa toàn bộ dữ liệu. Xác nhận bằng `lsblk -o NAME,SIZE,FSTYPE,MOUNTPOINTS` và `findmnt /`; chỉ format đúng ổ dành cho recording đã unmount. Ví dụ HA1 thẻ `/dev/mmcblk1`, eMMC hệ điều hành `/dev/mmcblk2` tuyệt đối không format. Kiểm tra I/O trước khi sử dụng. Sau khi chắc chắn đúng thiết bị và mọi partition đã unmount:
+
+```bash
+parted -s /dev/mmcblk1 mklabel gpt
+parted -s /dev/mmcblk1 mkpart primary ext4 1MiB 100%
+partprobe /dev/mmcblk1
+udevadm settle
+mkfs.ext4 -m 1 -L NVR_STORAGE /dev/mmcblk1p1
+mkdir -p /mnt/sdcard
+mount /dev/mmcblk1p1 /mnt/sdcard
+blkid /dev/mmcblk1p1
+```
+
+Backup `/etc/fstab`, thêm **UUID thực tế** với mount `/mnt/sdcard`, ext4, `defaults,noatime,nofail,x-systemd.device-timeout=10s`, `0 2`. Xác minh không có dòng fstab trùng. `systemctl daemon-reload`, `findmnt --verify --verbose`, unmount/mount lại trước khi tạo recordings. Khi chưa mount, thư mục bên dưới mount point không được có `recordings` để Docker không ghi nhầm eMMC. Không xóa file đang có dưới mount point; kiểm tra và lưu riêng nếu cần. Nếu mất mount sau reboot, sửa mount rồi `docker compose up -d mediamtx` tại project và `systemctl restart mini-nvr`. Không tự động tạo thư mục trên root để vượt lỗi.
+
+```bash
+mountpoint -q /mnt/sdcard && mkdir -p /mnt/sdcard/recordings
+# Từ source checkout, cài rsync nếu chưa có. Đích phải trống.
+sudo bash move-nvr-storage.sh /home/binh/mini-nvr /mnt/sdcard/recordings 20 48h
+```
+
+Tham số retention cuối tùy chọn, bỏ nếu muốn giữ nguyên tuổi bản ghi hiện tại. 20 GiB = 21.47 GB, script kiểm tra còn 2 GiB trống ngoài quota trên ổ ghi và 3 GiB trên root. Kiểm tra `docker inspect mediamtx`, `./status.sh`, `/nvr/health`, `findmnt`, file mới trước khi xóa bản sao cũ. Script được kiểm tra cú pháp nhưng chưa thử trên mount/host thật; không tháo ổ trong lúc chuyển. Fresh Install chỉ nhận đường dẫn đã mount do người dùng chuẩn bị, không tự format/mount.
+
 
 ## 10. Cấu hình và bảo mật
 
@@ -632,7 +668,7 @@ chmod 644 "$BASE/webui/.htpasswd"
 (cd "$BASE/webui" && docker compose -p camera-webui up -d --force-recreate webui)
 ```
 
-Nếu không còn admin password, v2.4 không có GUI reset. Giữ backup, không tự xóa hash hoặc file config trên hệ thống đang ghi; dùng quy trình recovery được kiểm tra hoặc triển khai fresh và import backup. Không có GUI đổi viewer password, factory reset hoặc backup scheduler.
+Admin Session không lưu mật khẩu plaintext; session token opaque chỉ trong cookie HttpOnly, hash token trong RAM backend. Phiên hết hạn khi không thao tác admin 30 phút hoặc tối đa 8 giờ; restart backend, logout và đổi password vô hiệu hóa phiên. Xác nhận thao tác nguy hiểm vẫn cần. Nếu không còn admin password, v2.5 không có GUI reset. Giữ backup, không tự xóa hash hoặc file config trên hệ thống đang ghi; dùng quy trình recovery được kiểm tra hoặc triển khai fresh và import backup. Không có GUI đổi viewer password, factory reset hoặc backup scheduler.
 
 ## 11. Backup và Restore sang host khác
 
@@ -719,7 +755,7 @@ Log MediaMTX có thể chứa thông tin source. Dùng `status.sh` có che URL c
 | Playback không có file | Chọn đúng camera, SD/HD, ngày giờ; chờ segment hoàn tất; kiểm tra quota/retention |
 | Forecast chưa có | Chờ đủ mẫu segment; xem Recording mode và bitrate thực |
 | Storage guard SAFETY STOP | Kiểm tra mount, df, hard cap, log; không tự bật lại khi chưa an toàn |
-| `RTNETLINK answers: Invalid argument` | Lỗi probe cũ v2.2; v2.4 dùng `ss -Hltn "sport = :PORT"`; xem mục 2.3 |
+| `RTNETLINK answers: Invalid argument` | Lỗi probe cũ v2.2; v2.5 dùng `ss -Hltn "sport = :PORT"`; xem mục 2.3 |
 
 Với Hikvision, kiểm tra RTSP TCP từ host tới port DVR thực tế (ví dụ 15554). Chỉ truy cập hợp pháp camera của mình. Nếu DVR bật Stream Encryption không tương thích MediaMTX, cần kiểm tra cấu hình/giải pháp của thiết bị, cân nhắc tác động bảo mật trước khi thay đổi. H.265 không đồng nghĩa mọi browser có thể phát MP4. Không thay transcoding toàn hệ thống chỉ vì một browser lỗi.
 
@@ -736,7 +772,7 @@ Restart MediaMTX sẽ gián đoạn ghi hình và Live. Chỉ làm khi xác đ�
 
 ## 14. Gỡ cài đặt an toàn
 
-> **Mặc định giữ tất cả video và config.** V2.4 chưa có `uninstall.sh`. Các bước dưới đây là quy trình thủ công dành riêng Mini NVR. Không dùng `docker system prune -a`, `docker volume prune`, xóa toàn bộ `/var/lib/docker`, gỡ Docker/cron/FFmpeg khỏi host dùng chung. Không chạy lệnh xóa trên thư mục chưa xác minh.
+> **Mặc định giữ tất cả video và config.** V2.5 chưa có `uninstall.sh`. Các bước dưới đây là quy trình thủ công dành riêng Mini NVR. Không dùng `docker system prune -a`, `docker volume prune`, xóa toàn bộ `/var/lib/docker`, gỡ Docker/cron/FFmpeg khỏi host dùng chung. Không chạy lệnh xóa trên thư mục chưa xác minh.
 
 ### 14.1. Backup và xác định đúng instance
 
@@ -859,10 +895,11 @@ bash selftest-paths.sh
 python3 selftest-dynamic.py
 python3 selftest-config.py
 python3 selftest-aspect.py
+python3 selftest-v25.py
 python3 selftest.py
 python3 selftest.py --hevc
 ```
 
 Tests dùng thư mục/video mẫu và mock MediaMTX API; kiểm tra Range 206, HLS VOD qua hai segment, decode H.264/H.265, delete protection, quota persistence, registry, backup/tamper/collision, authentication và path/port probe. Cần FFmpeg build có encoder libx264/libx265 để chạy video tests. Kết quả test không thay thế việc kiểm tra trên HA1 hoặc Safari thật.
 
-Các giới hạn v2.4: một instance/host, port cố định, không event recording, không tự cài Docker, Bulk Add qua Web chỉ hỗ trợ Hikvision (không tự dò kênh hoặc Dahua), không GUI factory reset/permanent camera purge/backup scheduler, không CLI import `.nvrbackup`, không automated uninstall/one-command restore. HLS VOD video-only. Upgrade legacy YAML không tự migrate. Gỡ cài đặt trong README là thủ công; các lệnh vận hành mới trong tài liệu chưa được chạy trên HA1 thật. Bản v2.4 bổ sung hiệu chỉnh tỷ lệ hiển thị và Bulk Add Hikvision; không thay đổi video gốc.
+Các giới hạn v2.5: một instance/host, port cố định, không event recording, không tự cài Docker, Bulk Add qua Web chỉ hỗ trợ Hikvision (không tự dò kênh hoặc Dahua), không GUI factory reset/backup scheduler, không CLI import `.nvrbackup`, không automated uninstall/one-command restore. HLS VOD video-only. Upgrade legacy YAML không tự migrate. Gỡ cài đặt trong README là thủ công; các lệnh vận hành mới trong tài liệu chưa được chạy trên HA1 thật. Bản v2.5 giữ các tính năng v2.4 và bổ sung phân trang, xóa camera, template, Admin Session và AAC relay một luồng. Không chuyển mã hình; HLS VOD chưa có audio. Test AAC lifecycle bằng mock; chưa kiểm thử browser hoặc MediaMTX thật trên HA1.
