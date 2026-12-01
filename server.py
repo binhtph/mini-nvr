@@ -839,7 +839,7 @@ class EventManager:
                     if e['until']<=now or e['identity']!=self.manual.identity(c) or self.n.settings['modes'].get(c) not in EVENT_MODES:self.manual.finish(c)
                     else:e['end']=time.time()
     def intervals(self,c,start,end):
-        with self.lock:return sorted((e for f in list(self.feeds.values())+[self.manual] for e in f.intervals(c,start,end)),key=lambda e:e['start'])
+        with self.lock:return sorted(({**e,'provider':getattr(f,'provider','isapi') if f is not self.manual else 'manual'} for f in list(self.feeds.values())+[self.manual] for e in f.intervals(c,start,end)),key=lambda e:e['start'])
     def listener(self):
         while True:
             with self.lock:
@@ -882,7 +882,7 @@ class NVR:
         self.cfg=cfg; self.root=Path(cfg['recordings']); self.mount=Path(cfg['mount']); self.hard=float(cfg['hardGiB'])
         self.state=Path(cfg['state']); self.state.mkdir(parents=True,exist_ok=True)
         self.cache=Path(cfg['cache']); self.cache.mkdir(parents=True,exist_ok=True)
-        self.settings_file=self.state/'settings.json'; self.lock=threading.RLock(); self.scan_lock=threading.Lock(); self.remux_lock=threading.Lock(); self.mode_lock=threading.Lock()
+        self.settings_file=self.state/'settings.json'; self.lock=threading.RLock(); self.scan_lock=threading.Lock(); self.smart_lock=threading.Lock(); self.remux_lock=threading.Lock(); self.mode_lock=threading.Lock()
         self.snapshot=[]; self.scan_at=0; self.probes=collections.OrderedDict(); self.sessions={}; self.plans={}; self.last_quota='Chưa chạy'; self.last_mode=''; self.cpu_prev=None; self.admin_failures=[]; self.admin_sessions={}; self.audio_lock=threading.Lock(); self.audio_relay=None
         self.registry_file=self.state/'cameras.json'; self.registry=json.loads(self.registry_file.read_text()) if self.registry_file.exists() else {}
         self.legacy=[] if cfg.get('fresh') else list(CAMS)
@@ -1331,12 +1331,70 @@ class NVR:
         if not items: raise Problem('Không có file đã hoàn thành có thể phát trong khoảng này.',404)
         # Mixed codec playlists are not portable; stop at a change.
         first=items[0]['codec']; sig=items[0]['audio']; cut=next((i for i,x in enumerate(items) if x['codec']!=first or x['audio']!=sig),len(items)); truncated=cut<len(items); items=items[:cut]
+        return self.vod_session(items,min(start,items[0]['start']+max(0,items[0]['duration']-.1)),truncated)
+    def vod_session(self,items,start,truncated=False):
         token=secrets.token_urlsafe(18)
         with self.lock:
             self.sessions={k:v for k,v in self.sessions.items() if v['expires']>time.time()}
             while len(self.sessions)>=24: self.sessions.pop(next(iter(self.sessions)))
             self.sessions[token]={'expires':time.time()+3600,'items':items}
-        return {'url':f'/nvr/vod/{token}/index.m3u8','segments':items,'seek':max(0,min(items[0]['duration']-0.1,start-items[0]['start'])),'videoOnly':sig==('none',),'codec':first,'truncated':truncated}
+        return {'url':f'/nvr/vod/{token}/index.m3u8','segments':items,'seek':max(0,start-items[0]['start']),'videoOnly':items[0]['audio']==('none',),'codec':items[0]['codec'],'truncated':truncated}
+    def smart_step(self,data):
+        # Read-only. One independently playable segment per step; never mix formats.
+        camera=data.get('camera'); start=epoch(data.get('start')); end=epoch(data.get('end')); skip=data.get('skip',True)
+        if camera not in self.cams or type(skip) is not bool or not 0<end-start<=3600.001: raise Problem('Camera, khoảng phát hoặc skip không hợp lệ.')
+        if not self.smart_lock.acquire(blocking=False): raise Problem('Đang lập phiên Auto khác; thử lại.',409)
+        try:
+            paths={camera,camera+'hd'} & set(self.paths)
+            rows=[r for r in self.scan() if r['path'] in paths and r['playable'] and start-600<r['start']<end]
+            rows.sort(key=lambda r:(r['start'],r['path']!=camera+'hd'))
+            checked={}; attempts=0; deadline=time.monotonic()+25
+            def info(r):
+                nonlocal attempts
+                if r['id'] not in checked:
+                    if attempts>=24 or time.monotonic()>deadline: raise Problem('Giới hạn kiểm tra file Auto; chọn mốc gần hơn.',503)
+                    attempts+=1
+                    try:
+                        # Revalidate inode/mtime even when duration is cached; cleanup can race.
+                        with self.open_record(r): pass
+                        checked[r['id']]=self.probe(r)
+                    except Problem as ex:
+                        if ex.code not in (404,409,422): raise
+                        checked[r['id']]=None
+                return checked[r['id']]
+            def covering(t):
+                for path in (camera+'hd',camera):
+                    nearest=True
+                    for r in reversed(rows):
+                        if r['path']!=path or not t-600<r['start']<=t: continue
+                        # Probe plausible candidates; cached exact duration wins over the overview estimate.
+                        cached=self.probes.get(r['id'])
+                        if cached and r['start']+cached[0]<=t:
+                            nearest=False; continue
+                        if not nearest and not cached and r['start']+max(r['duration'],1)+2<t: continue
+                        nearest=False
+                        v=info(r)
+                        if v and r['start']+v[0]>t: return r,v
+                return None
+            t=start; chosen=covering(t)
+            if not chosen:
+                if not skip: return {'gap':True,'done':True}
+                for r in rows:
+                    if r['start']<=t: continue
+                    v=info(r)
+                    if v:
+                        t=r['start']; chosen=covering(t) or (r,v); break
+            if not chosen: return {'done':True,'gap':True}
+            r,(dur,codec,audio)=chosen
+            stop=min(end,r['start']+dur)
+            if r['path']==camera:
+                for h in rows:
+                    if h['path']==camera+'hd' and t<h['start']<stop and info(h):
+                        stop=h['start']; break
+            item={'id':r['id'],'start':r['start'],'duration':dur,'codec':codec,'offset':0,'audio':audio_signature(audio),'sourceAudio':audio.get('codec_name') if audio else None}
+            p=self.vod_session([item],t)
+            return {**p,'done':False,'path':r['path'],'quality':'HD' if r['path']!=camera else 'SD','start':t,'end':stop,'skipped':max(0,t-start),'cut':stop-r['start'],'next':math.ceil(stop*1000)/1000,'fileId':r['id']}
+        finally: self.smart_lock.release()
     def manifest(self,token):
         with self.lock: s=self.sessions.get(token)
         if not s or s['expires']<time.time(): raise Problem('Phiên playback đã hết hạn.',404)
@@ -1618,7 +1676,7 @@ class NVR:
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version='HTTP/1.1'
-    server_version='MiniNVR/2.7.2'
+    server_version='MiniNVR/2.7.3'
     def log_message(self,fmt,*args): pass  # Never log URLs/credentials.
     @property
     def n(self): return self.server.nvr
@@ -1712,6 +1770,7 @@ class Handler(BaseHTTPRequestHandler):
             if p=='/nvr/audio/start': return self.send_data(self.n.audio_start(data))
             if p=='/nvr/audio/keepalive': return self.send_data(self.n.audio_action(data))
             if p=='/nvr/audio/stop': return self.send_data(self.n.audio_action(data,True))
+            if p=='/nvr/smart/step': return self.send_data(self.n.smart_step(data))
             if p=='/nvr/playlist': return self.send_data(self.n.playlist(data.get('path'),epoch(data.get('start')),data.get('minutes')))
             if p=='/nvr/delete/preview': return self.send_data(self.n.delete_plan(data))
             if p in ('/nvr/events/manual','/nvr/events/config','/nvr/events/details','/nvr/delete/commit','/nvr/quotas','/nvr/mode','/nvr/cameras/add','/nvr/cameras/bulk','/nvr/config/display','/nvr/cameras/edit','/nvr/cameras/archive','/nvr/cameras/delete','/nvr/cameras/test','/nvr/config/export','/nvr/config/import','/nvr/config/password'):

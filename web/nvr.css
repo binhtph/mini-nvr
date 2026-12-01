@@ -34,3 +34,5 @@ dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);bo
 
 /* v2.7.2 provider fields */
 [hidden]{display:none!important}
+/* 2.7.3: two recording lanes, separate event lane; actual playback quality. */
+#track{height:66px}.range.sd{top:5px;bottom:auto;height:22px;background:#269d79}.range.hd{top:31px;bottom:auto;height:22px;background:#3f80dd}.range.single{top:8px;bottom:10px;height:auto}.range.pending{background:#b38b3f}.dot.blue{background:#3f80dd}.cal-dots{display:flex;justify-content:center;gap:3px;position:absolute;left:0;right:0;bottom:4px}.cal-dots .dot{width:6px;height:6px;margin:0;border-radius:50%}.calendar-day.multi-dots::after,.calendar-day.multi-dots::before{display:none}.pb-skip{flex-direction:row;align-items:center;min-height:38px}#skipGaps{min-height:0}#playingQuality{color:#95bdff}#eventLayer .event-range{height:6px;bottom:2px}

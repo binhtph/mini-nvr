@@ -1,6 +1,6 @@
-# Mini NVR v2.7.2 — Unified Multi-Protocol Event Engine (release candidate)
+# Mini NVR v2.7.3 — Smart Playback Engine (release candidate)
 
-Lightweight Linux RTSP NVR — MediaMTX 1.21.4, Python, Nginx, FFmpeg. This release is an in-place upgrade from v2.7.1 (`VERSION=2.7.2`), with seven event provider choices, preserved ISAPI health checks, conservative fallback, and existing recording/audio/storage features. Local tests passed as listed in TEST-RESULTS.md; real HA1 acceptance is required. See section 12 for full Vietnamese multi-provider setup and acceptance procedures.
+Lightweight Linux RTSP NVR — MediaMTX 1.21.4, Python, Nginx, FFmpeg. This release is an in-place upgrade from v2.7.2 (`VERSION=2.7.3`), with Auto Playback, unified SD/HD timeline/calendar, gap handling and event-filtered downloads. It preserves the seven v2.7.2 Event Providers, ISAPI health checks, conservative fallback, recording/audio/storage features and installer lifecycle. See section 13 for Vietnamese Smart Playback setup and acceptance and section 12 for event provider configuration. Local test results are in TEST-RESULTS.md; real HA1/browser acceptance is required.
 
 ## 1. Features and limits
 
@@ -10,7 +10,7 @@ Lightweight Linux RTSP NVR — MediaMTX 1.21.4, Python, Nginx, FFmpeg. This rele
 - Motion event VMD/active starts or extends recording; repeated notifications merge. No VMD for the post interval stops event recording. A heartbeat does not extend it. No RTSP channel 103 required. No HD pre-record buffer. HD on-demand startup/keyframe/API delays can miss the first seconds. If a source fails, mapping is missing/invalid, or idle event configuration is not verified READY, its Event Mode cameras fall back to continuous SD, subject to available storage; other sources continue independently.
 - Live header: SD/HD = stream state (IDLE is normal for on-demand). REC SD / REC HD / REC SD+HD = recording evidence: API record enabled, online, valid storage, file updated within 180 seconds. WAIT SD/HD = recording enabled but not yet confirmed; REC ? = unknown API state; REC OFF = neither configured to record. REC is evidence, not proof of every frame. The viewed SD/HD stream and the configured recording mode remain independent. Fullscreen sits next to the name; indicators use a second compact row, wrapping on very narrow screens. A single filtered camera uses a full-width tile. AUD describes the viewed track, not guaranteed browser playback. Status updates every 10s without recreating live iframe. Filter uses a snapshot on Apply.
 - Event configuration health: read-only HTTPS/Digest GETs with each source's existing TLS policy. EVT RDY = Motion enabled, Center enabled, recognized arming schedule currently active; EVT DIS = explicit DVR Motion OFF; EVT CTR = missing Center linkage in recognized trigger; EVT SCH = outside recognized schedule; EVT ? = missing, unrecognized, stale or unreadable information; EVT ERR = disconnected/unmapped; EVT OFF = Mini NVR Event Mode disabled. MOT/POST indicate received VMD/post timer. FB indicates SD fallback requested, not proof of successful SD writes. Last VMD comes from received event history. Connection/Ready does not prove the detector will trigger. No DVR configuration is changed.
-- Playback: calendar green = ready recording, yellow = pending, orange = event history; separate SD/HD selection; timeline seeks to recorded segments. History per source keeps up to 2,000 completed events in 7 days (active event in RAM); an event marker does not guarantee video still exists. HLS fMP4 supports AAC copy and G711 to AAC, preserves video; MP4 Range/Blob original, download original or compatible MP4/AAC (single segment, size limits). Playlist stops at incompatible codec/audio layout changes. No automatic long clip concatenation.
+- Playback: Auto (default) merges SD/HD and prefers playable HD at the selected wall time, with green SD, blue HD, yellow pending and orange events; explicit SD/HD still supported. Calendar and timeline summarize file metadata; Auto HLS verifies candidate files via ffprobe and opens independent per-file HLS sessions. See section 13. History per source keeps up to 2,000 completed events in 7 days (active event in RAM); an event marker does not guarantee video still exists. HLS fMP4 supports AAC copy and G711 to AAC, preserves video; MP4 Range/Blob original, download original or compatible MP4/AAC (single segment, size limits). Playlist stops at incompatible codec/audio layout changes. No automatic long clip concatenation.
 - Storage quotas total/per camera, independent cron guard every minute, automatic cleanup, explicit preview/delete, archive/remove camera. 3 GiB free eMMC and 2 GiB free recording filesystem required; newest/recent recordings protected from cleanup. A safety stop requires manual verification before restart. Max recording age and quota are independent, whichever expires first. Event bitrate varies; forecast only reflects currently recording streams with enough completed samples.
 - Admin session separate from viewer login, encrypted portable config backup (AES-256-GCM / PBKDF2 600,000), full project snapshot via age, local rollback, resume and uninstall. One Mini NVR instance per host (fixed port/container/service names). No automated backup scheduler, no blind overwrite restore, no factory reset, no multi-user RBAC.
 
@@ -68,9 +68,9 @@ Set stable UUID mount in `/etc/fstab` yourself and verify reboot before producti
 Unzip release into a separate **source** directory:
 
 ```bash
-mkdir -p /tmp/mini-nvr-272
-unzip -o /tmp/mini-nvr-2.7.2.zip -d /tmp/mini-nvr-272
-cd /tmp/mini-nvr-272/mini-nvr
+mkdir -p /tmp/mini-nvr-273
+unzip -o /tmp/mini-nvr-2.7.3.zip -d /tmp/mini-nvr-273
+cd /tmp/mini-nvr-273/mini-nvr
 bash fresh-install.sh --project-dir /home/binh/mini-nvr
 ```
 
@@ -78,13 +78,13 @@ Fresh prompts: type `FRESH`, recording directory `/mnt/sdcard/recordings` (must 
 
 Installer creates compose/YAML, `.env`, registry/config, cron guard, Nginx Basic Auth and backend unit. MediaMTX images pulled via Docker. External mount must be correct and pre-mounted; `.storage-mount` records mountpoint. Configure sources and recording modes manually after fresh install; no automatic Motion Detection changes on DVR.
 
-## 5. Upgrade v2.6 / v2.7 / v2.7 Unified / v2.7.1 to v2.7.2
+## 5. Upgrade v2.7.2 to v2.7.3 (recommended path)
 
 1. Export encrypted config from Web UI; save important video separately. Optional full snapshot (older runtime may have older backup helper). Confirm `df -h / /mnt/sdcard`, `findmnt /mnt/sdcard`, `./status.sh` and `curl -fsS http://127.0.0.1:8091/nvr/health`.
 2. Unzip unified ZIP to **new** source directory as in section 4, then run:
 
 ```bash
-cd /tmp/mini-nvr-272/mini-nvr
+cd /tmp/mini-nvr-273/mini-nvr
 bash install.sh --project-dir /home/binh/mini-nvr
 ```
 
@@ -100,7 +100,7 @@ grep '^RECORDINGS_' .env
 grep recordDeleteAfter mediamtx.yml
 ```
 
-Expected `2.7.2`, `storageOK: true`, `RECORDINGS_DIR=/mnt/sdcard/recordings`, 20 GiB on HA1 (retention is your existing configuration). Refresh browser Ctrl+F5. Check 10 cameras and selected playback; verify status badges and existing ISAPI source. The upgrade does not deliberately restart MediaMTX; if stale bind is detected, stop and recreate MediaMTX manually only after verifying actual mounted storage, with recording interruption.
+Expected `2.7.3`, `storageOK: true`, `RECORDINGS_DIR=/mnt/sdcard/recordings`, 20 GiB on HA1 (retention is your existing configuration). Refresh browser Ctrl+F5. Check 10 cameras and selected playback; verify status badges and existing ISAPI source. The upgrade does not deliberately restart MediaMTX; if stale bind is detected, stop and recreate MediaMTX manually only after verifying actual mounted storage, with recording interruption.
 
 ### Interrupted / incomplete install or removed containers
 
@@ -232,7 +232,7 @@ Prompts age passphrase. Option `--recipient age1...` uses trusted recipient key.
 Staged recovery from full backup (source checkout, age installed):
 
 ```bash
-cd /tmp/mini-nvr-272/mini-nvr
+cd /tmp/mini-nvr-273/mini-nvr
 bash restore-project.sh /path/backup.tar.gz.age /root/nvr-restore-stage
 ```
 
@@ -261,21 +261,21 @@ Type `UNINSTALL`. Checks ownership of NVR containers/registrations, stops backen
 
 ## 10. GitHub release
 
-Keep source checkout separate. Test HA1 first. Copy source release into repository, not runtime; check `git status` and `git diff --cached` for secrets. Runtime `.env`, config, backend, webui, backups, recordings, age files excluded via `.gitignore`. Do not force-replace existing tags: if original v2.7 tag exists, create the new `v2.7.2` tag without replacing old tags.
+Keep source checkout separate. Test HA1 first. Copy source release into repository, not runtime; check `git status` and `git diff --cached` for secrets. Runtime `.env`, config, backend, webui, backups, recordings, age files excluded via `.gitignore`. Do not force-replace existing tags: if original v2.7 tag exists, create the new `v2.7.3` tag without replacing old tags.
 
 ```bash
 cd /root/src/mini-nvr
 git switch main
 git pull --ff-only origin main
-cp -a /tmp/mini-nvr-272/mini-nvr/. .
+cp -a /tmp/mini-nvr-273/mini-nvr/. .
 git add .
 git status
 git diff --cached --stat
 git diff --cached
-git commit -m "Mini NVR v2.7.2: multi-protocol event providers"
+git commit -m "Mini NVR v2.7.3: smart playback"
 git push origin main
-git tag -a v2.7.2 -m "Mini NVR v2.7.2"
-git push origin v2.7.2
+git tag -a v2.7.3 -m "Mini NVR v2.7.3"
+git push origin v2.7.3
 ```
 
 ## 11. Test and acceptance
@@ -304,7 +304,7 @@ Tối đa 8 nguồn cấu hình tổng cộng, tối đa 32 camera. Một camera
 
 ### 12.2. Cài mới / Upgrade / Resume
 
-Các bước preflight, fresh install, restore, upgrade, uninstall, storage mount và rollback ở mục 3–11 vẫn áp dụng. Với HA1 đang chạy v2.7.1, dùng **install.sh** (không dùng fresh-install.sh). Trước upgrade: export encrypted backup trên Web UI, sao lưu video quan trọng riêng, xác nhận mount đúng và `storageOK:true`; lưu backup snapshot off-host nếu cần.
+Các bước preflight, fresh install, restore, upgrade, uninstall, storage mount và rollback ở mục 3–11 vẫn áp dụng. Với HA1 đang chạy v2.7.2, dùng **install.sh** (không dùng fresh-install.sh). Trước upgrade: export encrypted backup trên Web UI, sao lưu video quan trọng riêng, xác nhận mount đúng và `storageOK:true`; lưu backup snapshot off-host nếu cần.
 
 ```bash
 cd /home/binh/mini-nvr
@@ -318,9 +318,9 @@ command -v ffmpeg ffprobe
 Sau khi chuyển ZIP mới vào HA1:
 
 ```bash
-mkdir -p /tmp/mini-nvr-272
-unzip -o /tmp/mini-nvr-2.7.2.zip -d /tmp/mini-nvr-272
-cd /tmp/mini-nvr-272/mini-nvr
+mkdir -p /tmp/mini-nvr-273
+unzip -o /tmp/mini-nvr-2.7.3.zip -d /tmp/mini-nvr-273
+cd /tmp/mini-nvr-273/mini-nvr
 bash install.sh --project-dir /home/binh/mini-nvr
 ```
 
@@ -340,7 +340,7 @@ NVR_INSTALL_DEPS=1 NVR_INSTALL_EVENT_DEPS=1 bash install.sh --project-dir /home/
 
 ONVIF dùng curl/stdlib SOAP, không cần Zeep. Gói MQTT và websocket chỉ cần khi dùng provider tương ứng; thiếu gói thì báo lỗi và SD fallback, không làm dừng ISAPI. Opt-in apt cần mạng repository và quyền root, không rollback các package OS khi rollback Mini NVR. Không tự upgrade FFmpeg nếu đã có cả ffmpeg/ffprobe. Giữ cổng backend 8091, MediaMTX 8554/8888/9996/9997 loopback. Cổng UI 8088 chỉ LAN/VPN. Không expose camera/HA/MQTT hoặc webhook ra Internet. 
 
-Sau cài: `cat /home/binh/mini-nvr/VERSION` = 2.7.2; `systemctl is-active mini-nvr cron`; `curl -fsS http://127.0.0.1:8091/nvr/health`; Ctrl+F5. Kiểm tra đủ camera, storage, mode, audio, quota và ISAPI trước khi thêm nguồn. Installer sao lưu config và unit cũ; MediaMTX không chủ động restart, Web UI/backend có gián đoạn ngắn. Admin session và các event active RAM reset. Nếu lỗi, dùng installed `backend/rollback.sh` (mục 9); xác minh lại mode thực tế. Không import backup v2.7.2 vào 2.7.1 vì phiên bản cũ không hiểu provider mới.
+Sau cài: `cat /home/binh/mini-nvr/VERSION` = 2.7.3; `systemctl is-active mini-nvr cron`; `curl -fsS http://127.0.0.1:8091/nvr/health`; Ctrl+F5. Kiểm tra đủ camera, storage, mode, audio, quota và ISAPI trước khi thêm nguồn. Installer sao lưu config và unit cũ; MediaMTX không chủ động restart, Web UI/backend có gián đoạn ngắn. Admin session và các event active RAM reset. Nếu lỗi, dùng installed `backend/rollback.sh` (mục 9); xác minh lại mode thực tế. Không import backup v2.7.2 vào 2.7.1 vì phiên bản cũ không hiểu provider mới.
 
 ### 12.3. Web UI và state machine
 
@@ -546,3 +546,94 @@ Không xóa recordings để test. Trước khi thử nguồn mới chọn SD ch
 - FFmpeg: https://ffmpeg.org/ffmpeg-filters.html
 
 Xem `TEST-RESULTS.md` trong ZIP để phân biệt test đã chạy, mock, timeout và acceptance chưa chạy. Đây là candidate; không cam kết ONVIF compatibility trên mọi firmware hoặc production HA1 ổn định 24/7 trước khi nghiệm thu. Giữ ISAPI đang hoạt động, triển khai CAM10 Software Motion trước, bật các provider mới từng nguồn. Automatic multi-provider OR/AND/failover và ONVIF capability/topic GUI, dedicated cgroup worker, live manual button, cloud API và AI là hạng mục sau khi nghiệm thu candidate.
+
+## 13. Mini NVR v2.7.3 — Smart Playback Engine (tiếng Việt)
+
+### 13.1. Nâng cấp và bảo toàn dữ liệu
+
+Khuyến nghị từ v2.7.2 đã hoạt động ổn định. Không chạy Fresh Install trên HA1. Không có dependency mới, schema config mới, thay đổi codec, MediaMTX, worker limit hoặc retention. Installer cũ vẫn kiểm tra mount/bind, snapshot và tự rollback nếu lỗi. Backend/Web UI gián đoạn ngắn, phiên Admin và event đang active trong RAM có thể reset. Tránh nâng cấp lúc đang cần ghi Event HD quan trọng. Export encrypted config và sao lưu clip quan trọng trước. Không chạy trực tiếp tại thư mục runtime/source lẫn nhau.
+
+```bash
+cd /home/binh/mini-nvr
+cat VERSION
+./status.sh
+findmnt /mnt/sdcard
+curl -fsS http://127.0.0.1:8091/nvr/health
+# Sau khi upload ZIP lên /tmp:
+mkdir -p /tmp/mini-nvr-273
+unzip -o /tmp/mini-nvr-2.7.3.zip -d /tmp/mini-nvr-273
+cd /tmp/mini-nvr-273/mini-nvr
+bash install.sh --project-dir /home/binh/mini-nvr
+cd /home/binh/mini-nvr
+cat VERSION
+systemctl is-active mini-nvr cron
+./status.sh
+curl -fsS http://127.0.0.1:8091/nvr/health
+```
+
+Kỳ vọng VERSION `2.7.3`, health `ok=true, storageOK=true`, các mode/registry/source hiện có còn nguyên. Ctrl+F5. Dependency opt-in của v2.7.2 vẫn áp dụng nếu cần provider HA/MQTT; không bật thêm nếu đã cài đủ. Không cần restart MediaMTX chỉ để dùng Auto. Nếu không thể nghiệm thu, dùng `bash /home/binh/mini-nvr/backend/rollback.sh` (snapshot trước upgrade), xác minh VERSION, config, recording thực tế và nguồn event. Không xóa video khi rollback; không khôi phục được video đã cleanup. Mục 9 của tài liệu mô tả thêm quy trình.
+
+### 13.2. Sử dụng Playback
+
+1. Chọn Playback → camera → Stream `Auto (HD ưu tiên)` (mặc định nếu chưa lưu preference). SD/HD thủ công vẫn có. Chọn lịch/ngày, giờ hoặc click timeline. Các khung 15/30 phút, 1/3/6/24 giờ hỗ trợ tìm event.
+2. Auto hiển thị cả hai lane: xanh lá SD, xanh dương HD, vàng pending, cam event. Lịch có chấm SD/HD riêng và event; click ngày nhảy tới file playable đầu tiên theo metadata. Ngày có event không nhất thiết có video. Calendar/timeline cập nhật định kỳ; duration trong overview là ước tính, không probe mọi file.
+3. Chọn `Khoảng xem` 5–60 phút, `Skip gaps (Auto)` rồi Play HLS. Auto ưu tiên HD tại thời điểm đã chọn, kể cả khi mode hiện tại OFF/SD nhưng còn video HD cũ. Nếu không có HD, dùng SD; nếu không có cả hai, skip sẽ nhảy đến bản ghi tiếp theo trong khoảng xem, nếu tắt skip thì dừng. Khoảng xem là thời gian đồng hồ, không phải tổng số phút video. Không tự phát vượt mốc kết thúc. Hết khoảng hiện tại thì chọn mốc khác. Nhãn AUTO → HD/SD thể hiện luồng được chọn cho phiên, không phải chất lượng Live hoặc mode recording.
+4. Với CAM09 EVENT_HD: Auto tìm bản ghi HD; nếu SD cũ hoặc fallback SD có tại mốc đó thì Auto dùng SD. Chỉ chọn HD nếu muốn xem đúng các file HD. CAM10 và CAM01 SD_EVENT_HD: Auto xem SD liên tục và chuyển HD tại vùng có file HD playable. Không sửa recording mode để sử dụng Auto.
+5. Khi đổi camera, Stream, ngày, giờ, zoom hoặc click mốc khác, phiên đang phát dừng. Stop hủy request đang chờ và player; nhấn Play HLS để bắt đầu tại mốc mới. Seek bằng thanh video chỉ trong file đang phát; seek toàn timeline bằng click rồi Play HLS. Trình phát có thể yêu cầu bấm Play sau khi đổi stream tùy autoplay/browser. Stream preference và skip lưu tại localStorage của trình duyệt, không đưa vào backup config.
+6. Mở Events theo provider, chọn bộ lọc; Previous/Next chỉ trong khung giờ đang tải và theo filter. Chọn event để tìm video, không mặc định xác nhận video tồn tại. Event marker không phải bằng chứng đã ghi đủ frame. Provider metadata từ feed lịch sử đã được identity check, dữ liệu lịch sử cũ không lưu tên sensor/chi tiết topic tại thời điểm event nên không suy diễn.
+
+### 13.3. Download và tương thích
+
+Tại mốc được chọn, UI lấy HD playable theo timeline metadata, nếu không có HD lấy SD. Khi ở gap và Skip bật, link chọn file tiếp theo; khi Skip tắt không đưa link của file khác mốc. Nhãn download chỉ rõ SD/HD. MP4 Range/Blob phát một file/clip bằng luồng được chọn, **không** tự chuyển SD/HD; chỉ Play HLS Auto tự chuyển. MP4 Range và link gốc bảo toàn dữ liệu. Compatible MP4 đổi audio G711 sang AAC nếu cần, không đổi HEVC thành H264; trình duyệt vẫn cần hỗ trợ codec video. Blob có giới hạn 32 MiB cũ, không dùng cho archived camera. 
+
+Mục Events cung cấp link tải từng file playable giao với event trong khung giờ và filter hiện tại, tối đa 180 link; file nguyên gốc có thể bắt đầu sớm/kết thúc muộn hơn event. Không triển khai xuất ZIP lớn/all-events tự động, cắt chính xác event hoặc ghép nhiều độ phân giải thành một MP4. Không transcoding video, không phát sinh bản ghi thường trực. Nếu cần xuất chứng cứ, chọn file gốc, lưu riêng ngoài thẻ nhớ trước cleanup. Các giới hạn remux/cache của v2.7.2 giữ nguyên (file đầu vào 48 MiB, cache 96 MiB, audio remux khi cần).
+
+### 13.4. Backend, bảo mật và giới hạn
+
+- API hiện có `/nvr/timeline`, `/nvr/calendar`, `/nvr/events/history`, `/nvr/playlist`, `/nvr/file/...` không bị loại bỏ. UI gọi timeline/calendar SD và HD song song ở Auto. `GET /nvr/events/history` bổ sung trường `provider` cho mỗi interval (isapi/onvif/software/homeassistant/mqtt/webhook/manual); vẫn giữ `start,end`.
+- `POST /nvr/smart/step` chỉ đọc, cần `X-NVR-Action: 1`, JSON; backend loopback, viewer Basic Auth qua Nginx. Không thêm port hay quyền public. Body `{"camera":"cam09","start":"2026-12-01T18:30:00+07:00","end":"2026-12-01T18:45:00+07:00","skip":true}`. `camera` phải là camera đã đăng ký (không truyền URL hoặc đường dẫn file); tối đa 60 phút và timezone bắt buộc. `done=true` khi không có file hoặc strict gap. Trả `quality,path,start,end,seek,cut,next,skipped,fileId,segments,url`. `start/end` là phạm vi wall clock được chọn cho bước, `seek/cut` là offset trong file; `next` làm tròn lên mili giây để tránh lặp ranh giới dưới 1ms. `url` là HLS VOD session nội bộ. Không ghi log credential. Ví dụ:
+
+```bash
+curl -fsS -H 'X-NVR-Action: 1' -H 'Content-Type: application/json' \
+  -d '{"camera":"cam09","start":"2026-12-01T18:30:00+07:00","end":"2026-12-01T18:45:00+07:00","skip":true}' \
+  http://127.0.0.1:8091/nvr/smart/step
+```
+
+- Mỗi bước chọn một file, probe duration/codec/audio thật; ưu tiên HD nếu cover thời điểm đó, SD được cắt phiên phát tại thời điểm HD tiếp theo có thể đọc. File pending/corrupt/đã xóa bị bỏ qua khi phát hiện; file có thể bị cleanup sau bước chọn, khi lỗi phát thì chọn mốc/Refresh lại. Không sửa/xóa file bằng API này. Overview dùng mtime để chọn ứng viên gần nhất (lookback tối đa 600s, 24 probe/step, deadline khởi động probe ~25s, mỗi ffprobe timeout 10s), không bảo đảm tìm mọi file nếu metadata sai lệch lớn. Probe cache, storage guard và kiểm tra inode/mtime giữ nguyên. Một khóa lập Auto dùng chung giúp giới hạn tải; concurrent step có thể nhận 409 và người dùng thử lại. Các API cũ và storage guard vẫn chạy.
+- Không ghép HLS nhiều codec/độ phân giải vào một playlist. Auto mở phiên HLS độc lập mỗi file; có thể ngắt/buffer ngắn ngay cả khi cùng chất lượng. Không hứa seamless, không đảm bảo browser hỗ trợ HEVC, không tự hạ SD chỉ vì trình duyệt không decode HD. HLS timeupdate/ended điều khiển chuyển phiên; ranh giới hình ảnh có thể lệch nhẹ do browser/keyframe. MP4 Range/Blob/SD thủ công vẫn là fallback. Một phiên HLS mới không phải FFmpeg Motion worker. Backend giữ 24 session/1h; nhiều viewer đồng thời cần kiểm tra tải và retry nếu session hết hạn.
+- Timeline/calendar dùng scan cache cũ (4s), file newest/recent có thể chưa playable; event HD ngắn phải đợi đủ tuổi/hoàn thành theo quy tắc storage v2.7.2. Chưa triển khai pre-record HD. Không thay giới hạn SWM 1 worker. Không tự failover nhiều automatic provider. Không có thêm database hoặc background transcoding.
+
+### 13.5. Acceptance P01–P16 trên HA1
+
+Thực hiện từng camera, ưu tiên CAM09 và CAM10. Không giả lập lỗi bằng unmount thiết bị đang ghi, không xóa file production để test. Dùng máy spare/temp nếu cần test lỗi storage/cleanup. Đánh dấu PASS chỉ sau khi xem video thật.
+
+| ID | Test | Expected Result |
+|---|---|---|
+| P01 | Camera chỉ có SD, chọn mốc có SD | Auto → SD, audio nếu có |
+| P02 | Camera chỉ có HD, chọn mốc có HD | Auto → HD |
+| P03 | CAM09 EVENT_HD, tìm thời gian motion | Timeline HD/event; Auto phát file HD; SD chỉ khi file cũ/fallback tồn tại |
+| P04 | SD_EVENT_HD với event nằm giữa SD | Timeline cả 2 lane; Auto chọn HD tại mốc giao nhau |
+| P05 | Play trước event, qua event, hết event | SD → HD → SD, chấp nhận buffer ngắn; không trộn codec |
+| P06 | Gap giữa 2 event; bật/tắt Skip | Bật nhảy đến file kế tiếp trong cửa sổ; tắt dừng |
+| P07 | Bản ghi từ mode cũ và mode mới | Auto dựa trên file, không phụ thuộc mode hiện tại |
+| P08 | Có SD do fallback | Auto tìm SD nếu không có HD |
+| P09 | Calendar có SD/HD/event; filter provider | Đúng các dấu chấm; history lọc theo provider, không cam kết video |
+| P10 | Click timeline/previous-next, Stop, đổi camera | Phiên cũ bị hủy; Play bắt đầu tại mốc mới; không phát stale |
+| P11 | G711/AAC/no audio | HLS audio phù hợp; không sửa video nguồn; nếu lỗi kiểm tra manual |
+| P12 | iPhone Safari, PC Chromium | Test H264/HEVC native, chuyển file, autoplay và audio; thử MP4 Range nếu cần |
+| P13 | Download mốc có cả SD/HD, event-file links | HD ưu tiên; đúng file ID, tên stream; không zip/cắt chính xác event |
+| P14 | File hết retention lúc playback (spare test) | Báo lỗi hoặc chọn file còn lại; không tự sửa/xóa recording |
+| P15 | Upgrade/rollback | Version/registry, modes, quota, provider, storage guard đúng; clip còn nguyên |
+| P16 | CPU/RAM/iowait/nhiệt độ khi Auto + SWM + Live | So với baseline; không OOM, không mất camera; xác minh bằng status/journal |
+
+Giám sát sau nâng cấp:
+
+```bash
+journalctl -u mini-nvr -n 100 --no-pager
+ps -C ffmpeg -o pid,%cpu,%mem,rss,etime
+free -m
+vmstat 2 10
+docker stats --no-stream
+```
+
+Kiểm thử tự động v2.7.3: `python3 selftest-v273.py` tạo video H264/G711 và H265/AAC trong thư mục tạm và gọi HTTP loopback; `python3 selftest-ui-v273.py` dùng Chromium/Playwright và player/API mock. Chạy trên development host, không cần trên HA1. Xem TEST-RESULTS.md về các regression test đã chạy và các giới hạn còn lại.
