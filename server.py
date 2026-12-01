@@ -74,6 +74,294 @@ def atomic_json(path,value):
     with os.fdopen(fd,'w') as f: json.dump(value,f,indent=2); f.flush(); os.fsync(f.fileno())
     os.replace(tmp,path)
 
+EVENT_MODES={'EVENT_SD','EVENT_HD','SD_EVENT_HD'}
+ALL_MODES=set(MODES)|EVENT_MODES
+HD_MODES={'HD','BOTH','EVENT_HD','SD_EVENT_HD'}
+
+class EventFeed:
+    """One explicit Hikvision mapping; no motion analysis, no DVR config writes."""
+    def __init__(self,n,source_id='legacy'):
+        self.n=n; self.id=source_id; self.retired=False; self.lock=threading.RLock()
+        suffix='' if source_id=='legacy' else '-'+source_id
+        self.path=n.state/('event-source'+suffix+'.json'); self.history_path=n.state/('event-history'+suffix+'.json')
+        self.cfg=None; self.generation=0; self.last=0.; self.last_wall=None; self.error='Not configured'; self.active={}; self.history=[]
+        if self.path.exists():
+            try: self.cfg=json.loads(self.path.read_text())
+            except Exception: self.error='Invalid event-source.json'
+        if self.history_path.exists():
+            try: self.history=json.loads(self.history_path.read_text())[-2000:]
+            except Exception: self.history=[]
+    def identity(self,c):
+        e=self.n.registry.get(c)
+        if e: return hashlib.sha256(json.dumps([e.get('sd'),e.get('hd'),e.get('channel')]).encode()).hexdigest()
+        return 'legacy:'+c if c in self.n.legacy else None
+    def mapped(self,c):
+        with self.lock:
+            cfg=self.cfg or {}; mapping=cfg.get('mapping',{}); entry=mapping.get(c)
+            return bool(entry and entry.get('identity')==self.identity(c) and not self.n.registry.get(c,{}).get('archived'))
+    def save(self,data):
+        if data.get('confirm')!='SAVE EVENT': raise Problem('Cần xác nhận SAVE EVENT.')
+        if type(data.get('enabled')) is not bool: raise Problem('Cần enabled=true hoặc false.')
+        if data['enabled'] is False:
+            with self.lock:
+                self.finish_all(); self.path.unlink(missing_ok=True); self.cfg=None; self.generation+=1; self.last=0.; self.last_wall=None; self.error='Disabled'
+            return {'ok':True}
+        cfg=self.build(data)
+        with self.lock:
+            self.finish_all(); atomic_json(self.path,cfg); self.cfg=cfg; self.generation+=1; self.last=0.; self.last_wall=None; self.error='Connecting'
+        return {'ok':True}
+    def build(self,data,registry=None,enabled=True):
+        registry=self.n.registry if registry is None else registry
+        url=data.get('url',''); user=data.get('username',''); pw=data.get('password',''); pin=data.get('pin',''); tls=data.get('tls','verify')
+        try:
+            u=urlsplit(url)
+            if u.scheme!='https' or not u.hostname or u.username or u.password or u.path not in ('','/') or u.query or u.fragment or not 1<=(u.port or 443)<=65535 or len(url)>300 or any(ord(c)<33 for c in url): raise ValueError()
+        except (ValueError,TypeError,AttributeError): raise Problem('Nhập HTTPS origin của DVR (không có path hoặc tài khoản).')
+        if not isinstance(user,str) or not user or ':' in user or not isinstance(pw,str) or not pw or len(user)>128 or len(pw)>256 or any(ord(x)<32 or ord(x)==127 for x in user+pw): raise Problem('Tài khoản ISAPI không hợp lệ.')
+        if tls not in ('verify','pin','insecure') or (tls=='pin' and (not isinstance(pin,str) or not re.fullmatch(r'sha256//[A-Za-z0-9+/]{43}=',pin))): raise Problem('TLS hoặc SHA256 public-key pin không hợp lệ.')
+        post=number(data.get('post',30),15,120,'Post recording'); mapping=data.get('mapping')
+        if not isinstance(mapping,dict) or not 0<=len(mapping)<=32: raise Problem('Cần mapping camera -> channel ISAPI.')
+        out={}; seen=set()
+        for c,ch in mapping.items():
+            if c not in registry and c not in self.n.legacy or registry.get(c,{}).get('archived') or type(ch)!=int or not 1<=ch<=256 or ch in seen: raise Problem('Mapping camera/channel không hợp lệ hoặc trùng channel.')
+            seen.add(ch); out[c]={'channel':ch,'identity':self.identity_for(c,registry)}
+        cfg={'url':url.rstrip('/'),'username':user,'password':pw,'tls':tls,'pin':pin if tls=='pin' else '', 'post':post,'mapping':out}
+        name=data.get('name','Hikvision DVR')
+        if not isinstance(name,str) or not 1<=len(name.strip())<=64 or any(ord(x)<32 for x in name): raise Problem('Tên nguồn không hợp lệ.')
+        cfg.update(name=name.strip(),enabled=enabled,heartbeat=number(data.get('heartbeat',35),20,180,'Heartbeat timeout'),retry=number(data.get('retry',3),2,60,'Reconnect delay'))
+        return cfg
+    def identity_for(self,c,registry):
+        e=registry.get(c)
+        if e: return hashlib.sha256(json.dumps([e.get('sd'),e.get('hd'),e.get('channel')]).encode()).hexdigest()
+        return 'legacy:'+c if c in self.n.legacy else None
+    def remove_camera(self,c):
+        with self.lock:
+            self.active.pop(c,None); self.history=[e for e in self.history if e['camera']!=c]; self.persist()
+            if self.cfg and c in self.cfg['mapping']:
+                cfg={**self.cfg,'mapping':{k:v for k,v in self.cfg['mapping'].items() if k!=c}}
+                atomic_json(self.path,cfg); self.cfg=cfg; self.generation+=1; self.last=0.
+    def connected(self,now=None):
+        now=time.monotonic() if now is None else now
+        return bool(self.cfg and self.cfg.get('enabled',True) and self.last and now-self.last<=self.cfg.get('heartbeat',35))
+    def desired(self,c,mode,now=None):
+        if mode not in EVENT_MODES: return mode
+        now=time.monotonic() if now is None else now
+        with self.lock:
+            # Fail safe on missing mapping, no heartbeat, bad auth or network outage.
+            if not self.mapped(c) or not self.connected(now): return 'SD'
+            active=c in self.active and now<self.active[c]['until']
+            return ('SD' if active else 'OFF') if mode=='EVENT_SD' else ('HD' if active else 'OFF') if mode=='EVENT_HD' else ('BOTH' if active else 'SD')
+    def status(self):
+        with self.lock:
+            cfg=self.cfg or {}; now=time.monotonic()
+            return {'configured':bool(self.cfg),'connected':self.connected(now),'lastMessage':self.last_wall,'message':self.error,'post':cfg.get('post',30),'mapping':{c:e['channel'] for c,e in cfg.get('mapping',{}).items() if self.mapped(c)},'active':{c:round(max(0,e['until']-now),1) for c,e in self.active.items() if e['until']>now and self.mapped(c)},'recentVMD':[c for c,e in self.active.items() if e['until']>now and now-(e['until']-cfg.get('post',30))<=3 and self.mapped(c)]}
+    def persist(self):
+        # Bounded metadata, at most 7 days, one row per event (not per VMD message).
+        cutoff=time.time()-7*86400; self.history=[e for e in self.history if e['end']>=cutoff][-2000:]
+        try: atomic_json(self.history_path,self.history)
+        except OSError: print('Event history write failed; check storage',flush=True)
+    def finish(self,c):
+        e=self.active.pop(c,None)
+        if e:
+            self.history.append({k:e[k] for k in ('camera','identity','start','end')}); self.persist()
+    def finish_all(self):
+        for c in list(self.active): self.finish(c)
+    def expire(self,now=None):
+        now=time.monotonic() if now is None else now
+        with self.lock:
+            for c,e in list(self.active.items()):
+                if now>=e['until'] or not self.mapped(c): self.finish(c)
+    def intervals(self,c,start,end):
+        with self.lock:
+            rows=self.history+list(self.active.values()); ident=self.identity(c)
+            return [{'start':e['start'],'end':e['end']} for e in rows if e['camera']==c and e['identity']==ident and e['end']>=max(start,time.time()-7*86400) and e['start']<end]
+    def message(self,xml,generation,now=None,wall=None):
+        import xml.etree.ElementTree as ET
+        if len(xml)>65536 or b'<!' in xml: return
+        try:
+            root=ET.fromstring(xml)
+            if root.tag.rsplit('}',1)[-1]!='EventNotificationAlert': return
+            fields={x.tag.rsplit('}',1)[-1]:x.text for x in root}
+        except (ET.ParseError,ValueError): return
+        if not fields.get('eventType') or fields.get('eventState') not in ('active','inactive'): return
+        now=time.monotonic() if now is None else now; wall=time.time() if wall is None else wall
+        with self.lock:
+            if generation!=self.generation or not self.cfg or not self.cfg.get('enabled',True): return
+            self.last=now; self.last_wall=wall; self.error='Connected'
+            self.expire(now)
+            if fields['eventType'].lower()!='vmd' or fields['eventState']!='active': return
+            try: ch=int(fields.get('channelID') or '')
+            except ValueError: return
+            c=next((c for c,e in self.cfg['mapping'].items() if e['channel']==ch and self.mapped(c)),None)
+            if not c: return
+            # Use receipt time, not DVR clock, for control. History is motion interval only.
+            e=self.active.setdefault(c,{'camera':c,'identity':self.identity(c),'start':wall,'end':wall,'until':now})
+            e.update(end=wall,until=now+self.cfg['post'])
+    @staticmethod
+    def curl_config(cfg):
+        def q(s): return '"'+s.replace('\\','\\\\').replace('"','\\"')+'"'
+        text='url = '+q(cfg['url']+'/ISAPI/Event/notification/alertStream')+'\nuser = '+q(cfg['username']+':'+cfg['password'])+'\n'
+        if cfg['tls'] in ('pin','insecure'): text+='insecure\n'
+        if cfg['tls']=='pin': text+='pinnedpubkey = '+q(cfg['pin'])+'\n'
+        return text.encode()
+    def listener(self):
+        import selectors
+        opening=b'<EventNotificationAlert'; closing=b'</EventNotificationAlert>'
+        while not self.retired:
+            with self.lock: cfg=self.cfg; generation=self.generation
+            if not cfg or not cfg.get('enabled',True): time.sleep(1); continue
+            p=None; reason='Disconnected; retrying'; buf=b''
+            try:
+                p=subprocess.Popen(['curl','-q','--config','-','--digest','--fail','--silent','--no-buffer','--connect-timeout','10','--noproxy','*','--globoff','--proto','=https'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+                p.stdin.write(self.curl_config(cfg)); p.stdin.close(); started=time.monotonic(); last_xml=started
+                with selectors.DefaultSelector() as sel:
+                    sel.register(p.stdout,selectors.EVENT_READ)
+                    while not self.retired and generation==self.generation:
+                        if time.monotonic()-last_xml>cfg.get('heartbeat',35): reason='Event heartbeat timeout'; break
+                        if not sel.select(1):
+                            if p.poll() is not None: break
+                            continue
+                        chunk=os.read(p.stdout.fileno(),8192)
+                        if not chunk: break
+                        buf+=chunk
+                        while True:
+                            i=buf.find(opening)
+                            if i<0: buf=buf[-len(opening):]; break
+                            buf=buf[i:]; j=buf.find(closing)
+                            if j<0:
+                                if len(buf)>65536: buf=b''
+                                break
+                            j+=len(closing); xml,buf=buf[:j],buf[j:]
+                            self.message(xml,generation); last_xml=self.last or last_xml
+                rc=p.poll()
+                if rc is not None: reason='ISAPI curl exit '+str(rc)+' (22: HTTP; 60: certificate; 90: pin)'
+            except Exception as e: reason='ISAPI listener error: '+type(e).__name__
+            finally:
+                if p:
+                    if p.poll() is None: p.terminate()
+                    try: p.wait(timeout=2)
+                    except subprocess.TimeoutExpired: p.kill(); p.wait()
+                    if p.stdout: p.stdout.close()
+                with self.lock:
+                    if generation==self.generation:
+                        self.last=0.; self.error=reason; self.finish_all()
+            # React quickly to edits/deletion even during a reconnect delay.
+            deadline=time.monotonic()+cfg.get('retry',3)
+            while not self.retired and generation==self.generation and time.monotonic()<deadline: time.sleep(.5)
+
+class EventManager:
+    """Up to eight independent ISAPI feeds. Each source owns its channel namespace."""
+    def __init__(self,n):
+        self.n=n; self.lock=threading.RLock(); self.feeds={}; self.threads={}
+        ids=set()
+        if (n.state/'event-source.json').exists() or (n.state/'event-history.json').exists(): ids.add('legacy')
+        for p in n.state.glob('event-source-*.json'):
+            i=p.stem.removeprefix('event-source-')
+            if re.fullmatch(r'[a-f0-9]{12}',i): ids.add(i)
+        for i in sorted(ids): self.feeds[i]=EventFeed(n,i)
+    def owner(self,c):
+        matches=[f for f in self.feeds.values() if f.mapped(c)]
+        return matches[0] if len(matches)==1 else None
+    def mapped(self,c):
+        with self.lock: return self.owner(c) is not None
+    def desired(self,c,mode,now=None):
+        if mode not in EVENT_MODES:return mode
+        with self.lock:
+            f=self.owner(c); return f.desired(c,mode,now) if f else 'SD'
+    def save(self,data):
+        if data.get('confirm')!='SAVE EVENT': raise Problem('Cần xác nhận SAVE EVENT.')
+        action=data.get('action','save'); i=data.get('id')
+        with self.lock:
+            f=self.feeds.get(i) if isinstance(i,str) else None
+            if i and not f: raise Problem('Nguồn không tồn tại.',404)
+            if action=='test':
+                if not f or not f.cfg or not f.cfg.get('enabled',True):raise Problem('Bật nguồn trước khi test.')
+                with f.lock:f.finish_all();f.generation+=1;f.last=0.;f.last_wall=None;f.error='Reconnecting'
+                return {'ok':True}
+            if action=='delete':
+                if not f:raise Problem('Chọn nguồn.')
+                with f.lock:
+                    f.path.unlink(missing_ok=True); f.retired=True; f.generation+=1; f.cfg=None; f.history_path.unlink(missing_ok=True); f.active.clear(); f.history.clear()
+                self.feeds.pop(i); return {'ok':True}
+            if action=='disable' or data.get('enabled') is False:
+                if not f or not f.cfg:raise Problem('Chọn nguồn.')
+                with f.lock:
+                    cfg={**f.cfg,'enabled':False}; atomic_json(f.path,cfg); f.finish_all(); f.cfg=cfg; f.generation+=1; f.last=0.; f.error='Disabled'
+                return {'ok':True}
+            if action!='save':raise Problem('Action không hợp lệ.')
+            if not f:
+                if sum(bool(x.cfg) for x in self.feeds.values())>=8:raise Problem('Tối đa 8 nguồn ISAPI.')
+                i=secrets.token_hex(6); f=EventFeed(self.n,i)
+            data=dict(data)
+            if not data.get('password') and f.cfg:
+                if data.get('url','').rstrip('/')!=f.cfg.get('url') or data.get('username')!=f.cfg.get('username'):raise Problem('Đổi URL/tài khoản cần nhập lại mật khẩu ISAPI.')
+                data['password']=f.cfg.get('password','')
+            cfg=f.build(data)
+            for other in self.feeds.values():
+                if other is not f and set(cfg['mapping']) & set((other.cfg or {}).get('mapping',{})):raise Problem('Camera đã map nguồn khác. Gỡ mapping cũ trước.',409)
+            with f.lock:
+                atomic_json(f.path,cfg); f.finish_all(); f.cfg=cfg; f.generation+=1; f.last=0.; f.last_wall=None; f.error='Connecting'
+            self.feeds[i]=f; return {'ok':True,'id':i}
+    def details(self,data):
+        with self.lock:
+            f=self.feeds.get(data.get('id'))
+            if not f or not f.cfg:raise Problem('Nguồn không tồn tại.',404)
+            with f.lock:
+                cfg=f.cfg; return {**{k:cfg.get(k) for k in ('name','url','username','tls','pin','post')},'name':cfg.get('name','Hikvision DVR'),'heartbeat':cfg.get('heartbeat',35),'retry':cfg.get('retry',3),'id':f.id,'enabled':cfg.get('enabled',True),'passwordSet':bool(cfg.get('password')),'mapping':{c:e['channel'] for c,e in cfg['mapping'].items()}}
+    def status(self):
+        with self.lock:
+            sources=[]; mapping={}; active={}; cameras={}
+            for i,f in self.feeds.items():
+                if not f.cfg:continue
+                s=f.status(); cfg=f.cfg; name=cfg.get('name','Hikvision DVR'); enabled=cfg.get('enabled',True)
+                sources.append({'id':i,'name':name,'enabled':enabled,**s})
+                for c,e in cfg['mapping'].items():
+                    valid=self.owner(c) is f
+                    if valid: mapping[c]=e['channel']
+                    if valid and c in s['active'] and s['connected']:active[c]=s['active'][c]
+                    cameras[c]={'sourceId':i,'sourceName':name,'channel':e['channel'],'mapped':valid,'connected':valid and s['connected'],'active':active.get(c,0),'phase':('VMD' if c in s.get('recentVMD',[]) else 'POST') if active.get(c,0)>0 else 'IDLE'}
+            return {'configured':bool(sources),'connected':any(s['connected'] for s in sources),'sources':sources,'mapping':mapping,'active':active,'cameras':cameras}
+    def remove_camera(self,c):
+        with self.lock:
+            for f in self.feeds.values():f.remove_camera(c)
+    def expire(self):
+        with self.lock:
+            for f in self.feeds.values():f.expire()
+    def intervals(self,c,start,end):
+        with self.lock:return sorted((e for f in self.feeds.values() for e in f.intervals(c,start,end)),key=lambda e:e['start'])
+    def listener(self):
+        while True:
+            with self.lock:
+                for i,f in self.feeds.items():
+                    if f.cfg and (i not in self.threads or not self.threads[i].is_alive()):
+                        t=threading.Thread(target=f.listener,daemon=True);self.threads[i]=t;t.start()
+                for i,t in list(self.threads.items()):
+                    if i not in self.feeds and not t.is_alive():self.threads.pop(i)
+            time.sleep(.5)
+    def export(self):
+        with self.lock:
+            return [{'id':i,**json.loads(json.dumps(f.cfg))} for i,f in self.feeds.items() if f.cfg]
+    def prepare_import(self,items,registry):
+        if not isinstance(items,list) or len(items)>8:raise Problem('Backup event sources không hợp lệ.')
+        prepared=[]; seen=set(); ids=set()
+        for item in items:
+            if not isinstance(item,dict):raise Problem('Backup event source không hợp lệ.')
+            i=item.get('id'); m=item.get('mapping')
+            if not isinstance(i,str) or not re.fullmatch(r'(?:legacy|[a-f0-9]{12})',i) or i in ids or not isinstance(m,dict):raise Problem('Backup event mapping không hợp lệ.')
+            if any(not isinstance(e,dict) for e in m.values()) or seen & set(m):raise Problem('Backup event mapping trùng.')
+            # Retain only identity-valid mappings; old/stale mapping never attaches to replacement camera.
+            f=EventFeed(self.n,i); clean={c:e.get('channel') for c,e in m.items() if e.get('identity')==f.identity_for(c,registry) and c in registry and not registry[c].get('archived')}
+            cfg=f.build({**item,'mapping':clean},registry,enabled=False); prepared.append((i,cfg));seen.update(m);ids.add(i)
+        return prepared
+    def restore(self,prepared):
+        with self.lock:
+            if any(f.cfg for f in self.feeds.values()):return {'eventSourcesRestored':0,'eventSourcesSkipped':len(prepared)}
+            for i,cfg in prepared:
+                f=self.feeds.get(i) or EventFeed(self.n,i)
+                with f.lock:atomic_json(f.path,cfg);f.cfg=cfg;f.last=0.;f.error='Disabled (restored)';f.generation+=1
+                self.feeds[i]=f
+            return {'eventSourcesRestored':len(prepared),'eventSourcesSkipped':0}
+
 class NVR:
     def __init__(self, cfg):
         self.cfg=cfg; self.root=Path(cfg['recordings']); self.mount=Path(cfg['mount']); self.hard=float(cfg['hardGiB'])
@@ -88,11 +376,12 @@ class NVR:
             saved=json.loads(self.settings_file.read_text()); self.settings.update(saved)
         self.settings['totalGiB']=min(self.hard,max(0.05,float(self.settings['totalGiB'])))
         self.settings['cameraGiB']={c:min(self.hard,max(0,float(self.settings['cameraGiB'].get(c,0)))) for c in self.cams}
-        self.settings['modes']={c:m for c,m in self.settings['modes'].items() if c in self.cams and m in MODES}
+        self.settings['modes']={c:m for c,m in self.settings['modes'].items() if c in self.cams and m in ALL_MODES}
         for c,e in self.registry.items(): self.settings['modes'].setdefault(c,'OFF' if e.get('archived') else e.get('mode','SD'))
         if not self.registry_file.exists(): atomic_json(self.registry_file,self.registry)
         if not self.settings_file.exists(): atomic_json(self.settings_file,self.settings)
         for f in self.cache.glob('*.tmp'): f.unlink(missing_ok=True)
+        self.events=EventManager(self)
     @property
     def cams(self): return sorted(set(self.legacy)|set(self.registry))
     def has_hd(self,c): return c in self.legacy or bool(self.registry.get(c,{}).get('hd'))
@@ -114,7 +403,7 @@ class NVR:
                 for path in (c,c+'hd'):
                     if path in actual: mtx('/config/paths/delete/'+path)
                 continue
-            mode=self.settings['modes'].get(c,entry.get('mode','SD')); pair=MODES[mode]
+            mode=self.settings['modes'].get(c,entry.get('mode','SD')); pair=MODES[self.events.desired(c,mode)]
             for p,src,rec in ((c,entry['sd'],pair[0]),(c+'hd',entry.get('hd'),pair[1])):
                 if not src: continue
                 # Keep on-demand if filesystem protection has tripped; don't re-enable recording.
@@ -244,6 +533,7 @@ class NVR:
             registry=dict(self.registry); registry.pop(c)
             self.persist_registry(registry,settings)
             self.plans.clear(); self.sessions.clear()
+            self.events.remove_camera(c)
             return {'ok':True,'deletedFiles':len(files)}
     def test_camera(self,data):
         c=data.get('camera'); old=self.managed_camera(c); quality=data.get('quality')
@@ -265,8 +555,8 @@ class NVR:
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
         if self.legacy: raise Problem('Chỉ export registry động; camera YAML cũ cần migrate trước.',409)
         salt=secrets.token_bytes(16); nonce=secrets.token_bytes(12)
-        with self.lock:
-            raw=json.dumps({'version':1,'cameras':self.registry,'settings':self.settings},ensure_ascii=False).encode()
+        with self.mode_lock, self.lock:
+            raw=json.dumps({'version':1,'cameras':self.registry,'settings':self.settings,'eventSources':self.events.export()},ensure_ascii=False).encode()
         encrypted=AESGCM(self.backup_key(data.get('backupPassword'),salt)).encrypt(nonce,raw,b'MiniNVR-config-v1')
         return {'format':'mini-nvr-encrypted-v1','data':base64.b64encode(salt+nonce+encrypted).decode()}
     def import_config(self,data):
@@ -290,7 +580,7 @@ class NVR:
             if not isinstance(label,str) or not 1<=len(label)<=64 or not isinstance(channel,str) or len(channel)>32 or type(archived)!=bool: raise Problem('Metadata camera không hợp lệ.')
             sd=self.source(e.get('sd')); hd=self.source(e['hd']) if e.get('hd') else None
             mode=cfg['modes'].get(c,e.get('mode','OFF'))
-            if mode not in MODES or (mode in ('HD','BOTH') and not hd) or (archived and mode!='OFF'): raise Problem('Mode backup không hợp lệ.')
+            if mode not in ALL_MODES or (mode in HD_MODES and not hd) or (archived and mode!='OFF'): raise Problem('Mode backup không hợp lệ.')
             clean[c]={'label':label,'channel':channel,'sd':sd,'hd':hd,'archived':archived,'mode':mode,**display_fields(e)}; modes[c]=mode
             quotas[c]=number(cfg['cameraGiB'].get(c,0),0,total,c)
         with self.mode_lock, self.lock:
@@ -309,8 +599,10 @@ class NVR:
             for c,e in clean.items():
                 if c in self.registry:
                     e.update(display_fields(imported[c],self.registry[c]))
+            prepared=self.events.prepare_import(obj.get('eventSources',[]),{**self.registry,**clean})
             self.persist_registry({**self.registry,**clean},settings)
-        with self.mode_lock: return {**self.sync_result(),'count':len(clean)}
+            event_result=self.events.restore(prepared)
+        with self.mode_lock: return {**self.sync_result(),'count':len(clean),**event_result}
     def change_password(self,data):
         new=data.get('newPassword'); path=self.cfg.get('_configFile')
         if data.get('confirm')!='CHANGE' or not isinstance(new,str) or not 10<=len(new)<=256 or not path: raise Problem('Mật khẩu mới 10–256 ký tự; cần xác nhận CHANGE.')
@@ -479,7 +771,7 @@ class NVR:
             mode=next((m for m,pair in MODES.items() if tuple(x['record'] for x in streams)==pair and all(x['record'] is not None for x in streams)),None)
             cameras.append({'name':c,'channel':self.registry.get(c,{}).get('channel',9 if i==7 else i+1),'label':self.registry.get(c,{}).get('label',c.upper()),'dynamic':c in self.registry,'archived':bool(self.registry.get(c,{}).get('archived')),'hasHD':self.has_hd(c),**display_fields(self.registry.get(c,{})),'streams':streams,'mode':mode,'managed':settings['modes'].get(c),'bytes':sum(x['bytes'] for x in streams),'quotaGiB':settings['cameraGiB'].get(c,0)})
         forecast=self.forecast(rows,conf,cameras,settings,valid) if api and valid else {}
-        return {'forecast':forecast,'time':time.time(),'host':socket.gethostname(),'cpu':cpu,'cores':os.cpu_count(),'ram':{'total':mem['MemTotal'],'available':mem['MemAvailable'],'used':mem['MemTotal']-mem['MemAvailable']},'swap':{'total':mem['SwapTotal'],'used':mem['SwapTotal']-mem['SwapFree']},'load':os.getloadavg(),'uptime':float(Path('/proc/uptime').read_text().split()[0]),'rootDisk':disk('/'),'storageDisk':disk(self.root) if valid else None,'storageOK':valid,'storagePath':str(self.root),'hardGiB':self.hard,'settings':settings,'totalBytes':sum(r['allocated'] for r in rows),'fileCount':len(rows),'protectedCount':sum(r['protected'] for r in rows),'api':api,'cameras':cameras,'lastQuota':self.last_quota,'lastMode':self.last_mode}
+        return {'forecast':forecast,'time':time.time(),'host':socket.gethostname(),'cpu':cpu,'cores':os.cpu_count(),'ram':{'total':mem['MemTotal'],'available':mem['MemAvailable'],'used':mem['MemTotal']-mem['MemAvailable']},'swap':{'total':mem['SwapTotal'],'used':mem['SwapTotal']-mem['SwapFree']},'load':os.getloadavg(),'uptime':float(Path('/proc/uptime').read_text().split()[0]),'rootDisk':disk('/'),'storageDisk':disk(self.root) if valid else None,'storageOK':valid,'storagePath':str(self.root),'hardGiB':self.hard,'settings':settings,'totalBytes':sum(r['allocated'] for r in rows),'fileCount':len(rows),'protectedCount':sum(r['protected'] for r in rows),'api':api,'cameras':cameras,'lastQuota':self.last_quota,'lastMode':self.last_mode,'events':self.events.status()}
     def timeline(self,path,start,end):
         if path not in self.paths or not 0<end-start<=86401: raise Problem('Khoảng thời gian hoặc camera không hợp lệ.')
         rows=[r for r in self.scan() if r['path']==path and r['start']<end and r['start']+max(r['duration'],1)>start]
@@ -505,7 +797,12 @@ class NVR:
                     entry['playable']+=1; t=max(midnight,a)
                     entry['first']=t if entry['first'] is None else min(t,entry['first'])
                 day+=dt.timedelta(days=1)
-        return {'path':path,'month':month,'days':result}
+        event_days=set()
+        for e in self.events.intervals(path.removesuffix('hd'),start,end):
+            a=max(start,e['start']); b=min(end,max(e['end'],e['start']+1)); day=dt.datetime.fromtimestamp(a,TZ).date()
+            while dt.datetime.combine(day,dt.time.min,tzinfo=TZ).timestamp()<b:
+                event_days.add(day.isoformat()); day+=dt.timedelta(days=1)
+        return {'path':path,'month':month,'days':result,'eventDays':sorted(event_days)}
     def playlist(self,path,start,minutes):
         if path not in self.paths: raise Problem('Camera không hợp lệ.')
         end=start+number(minutes,1,60,'Thời lượng')*60
@@ -671,13 +968,15 @@ class NVR:
             raise Problem('Apply thất bại; đã thử rollback. Kiểm tra trạng thái thực tế.',503)
     def mode(self,data):
         c=data.get('camera'); mode=data.get('mode')
-        if c not in self.cams or mode not in list(MODES)+['YAML'] or data.get('confirm')!='APPLY': raise Problem('Mode hoặc xác nhận không hợp lệ.')
+        if c not in self.cams or mode not in ALL_MODES|{'YAML'} or data.get('confirm')!='APPLY': raise Problem('Mode hoặc xác nhận không hợp lệ.')
         if self.registry.get(c,{}).get('archived'): raise Problem('Camera đã lưu trữ; khôi phục trước khi đổi mode.',409)
         if c in self.registry and mode=='YAML': raise Problem('Camera thêm qua Web phải chọn mode cụ thể.')
-        if mode in ('HD','BOTH') and data.get('acceptHD') is not True: raise Problem('Cần xác nhận băng thông và dung lượng HD.')
+        if mode in HD_MODES and data.get('acceptHD') is not True: raise Problem('Cần xác nhận băng thông và dung lượng HD.')
         with self.mode_lock:
             if self.registry.get(c,{}).get('archived'): raise Problem('Camera đã lưu trữ.',409)
-            if mode!='YAML': self.apply_mode(c,mode)
+            if mode in EVENT_MODES and not self.events.mapped(c): raise Problem('Cấu hình mapping ISAPI cho camera trước.',409)
+            if mode in HD_MODES and not self.has_hd(c): raise Problem('Camera chưa có Main-stream.',409)
+            if mode!='YAML': self.apply_mode(c,self.events.desired(c,mode))
             with self.lock:
                 if mode=='YAML': self.settings['modes'].pop(c,None)
                 else: self.settings['modes'][c]=mode
@@ -769,6 +1068,25 @@ class NVR:
             with self.audio_lock:
                 r=self.audio_relay
                 if r and (r['until']<=time.monotonic() or r['process'].poll() is not None): self._audio_close()
+    def event_worker(self):
+        previous={}; checked=0.
+        while True:
+            try:
+                self.events.expire()
+                with self.mode_lock:
+                    modes={c:self.events.desired(c,m) for c,m in self.settings['modes'].items() if m in EVENT_MODES and not self.registry.get(c,{}).get('archived')}
+                    now=time.monotonic()
+                    if modes!=previous or (modes and now-checked>=10):
+                        errors=[]
+                        for c,m in modes.items():
+                            try:
+                                if m!='OFF' and (not self.storage_ok() or disk('/')['free']<3*GIB or disk(self.root)['free']<2*GIB): m='OFF'
+                                self.apply_mode(c,m)
+                            except Exception as e: errors.append(c+': '+(str(e) if isinstance(e,Problem) else type(e).__name__))
+                        previous=modes; checked=now
+                        if errors: self.last_mode='Event reconcile: '+', '.join(errors); checked=now-8
+            except Exception as e: self.last_mode='Event reconcile: '+(str(e) if isinstance(e,Problem) else type(e).__name__)
+            time.sleep(1)
     def worker(self):
         while True:
             try: self.quota_cycle()
@@ -778,14 +1096,14 @@ class NVR:
                     self.reconcile_cameras()
                     with self.lock: modes=dict(self.settings['modes'])
                     for c,m in modes.items():
-                        if c not in self.registry: self.apply_mode(c,m)
+                        if c not in self.registry: self.apply_mode(c,self.events.desired(c,m))
                 if modes: self.last_mode='OK — managed modes synchronized'
             except Exception as e: self.last_mode=str(e) if isinstance(e,Problem) else 'Mode reconcile error'
             time.sleep(30)
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version='HTTP/1.1'
-    server_version='MiniNVR/2.6'
+    server_version='MiniNVR/2.7'
     def log_message(self,fmt,*args): pass  # Never log URLs/credentials.
     @property
     def n(self): return self.server.nvr
@@ -841,6 +1159,10 @@ class Handler(BaseHTTPRequestHandler):
         u=urlsplit(self.path); p=u.path; q=parse_qs(u.query); val=lambda k,d=None:q.get(k,[d])[0]
         if self.command in ('GET','HEAD'):
             if p=='/nvr/status': return self.send_data(self.n.status())
+            if p=='/nvr/events/history':
+                path=val('path'); a=epoch(val('start')); b=epoch(val('end'))
+                if path not in self.n.paths or not 0<b-a<=86401: raise Problem('Camera hoặc khoảng thời gian không hợp lệ.')
+                return self.send_data(self.n.events.intervals(path.removesuffix('hd'),a,b))
             if p=='/nvr/calendar': return self.send_data(self.n.recording_calendar(val('path'),val('month')))
             if p=='/nvr/timeline': return self.send_data(self.n.timeline(val('path'),epoch(val('start')),epoch(val('end'))))
             if p=='/nvr/health': return self.send_data({'ok':True,'storageOK':self.n.storage_ok()})
@@ -867,10 +1189,13 @@ class Handler(BaseHTTPRequestHandler):
             if p=='/nvr/audio/stop': return self.send_data(self.n.audio_action(data,True))
             if p=='/nvr/playlist': return self.send_data(self.n.playlist(data.get('path'),epoch(data.get('start')),data.get('minutes')))
             if p=='/nvr/delete/preview': return self.send_data(self.n.delete_plan(data))
-            if p in ('/nvr/delete/commit','/nvr/quotas','/nvr/mode','/nvr/cameras/add','/nvr/cameras/bulk','/nvr/config/display','/nvr/cameras/edit','/nvr/cameras/archive','/nvr/cameras/delete','/nvr/cameras/test','/nvr/config/export','/nvr/config/import','/nvr/config/password'):
+            if p in ('/nvr/events/config','/nvr/events/details','/nvr/delete/commit','/nvr/quotas','/nvr/mode','/nvr/cameras/add','/nvr/cameras/bulk','/nvr/config/display','/nvr/cameras/edit','/nvr/cameras/archive','/nvr/cameras/delete','/nvr/cameras/test','/nvr/config/export','/nvr/config/import','/nvr/config/password'):
                 if not self.n.admin_session(self.admin_cookie(),True): self.n.check_admin(data)
             if p=='/nvr/delete/commit': return self.send_data(self.n.delete_commit(data))
             if p=='/nvr/quotas': return self.send_data(self.n.quotas(data))
+            if p=='/nvr/events/details': return self.send_data(self.n.events.details(data))
+            if p=='/nvr/events/config':
+                with self.n.mode_lock: return self.send_data(self.n.events.save(data))
             if p=='/nvr/mode': return self.send_data(self.n.mode(data))
             if p=='/nvr/cameras/add': return self.send_data(self.n.add_camera(data))
             if p=='/nvr/cameras/bulk': return self.send_data(self.n.bulk_camera(data))
@@ -914,4 +1239,6 @@ if __name__=='__main__':
     if not args.no_worker:
         threading.Thread(target=app.worker,daemon=True).start()
         threading.Thread(target=app.audio_worker,daemon=True).start()
+        threading.Thread(target=app.events.listener,daemon=True).start()
+        threading.Thread(target=app.event_worker,daemon=True).start()
     print('Mini NVR listening on loopback',flush=True); server.serve_forever()

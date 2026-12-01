@@ -12,6 +12,14 @@ def stop(reason):
     raise SystemExit(1)
 def valid(): return root.is_dir() and root.resolve()==root and (mount==Path('/') or mount.is_mount()) and (root==mount or mount in root.parents) and root.stat().st_dev==mount.stat().st_dev
 if not valid(): stop('Storage mount missing')
+# Docker restart may precede the external mount. Compare the actual bind namespace,
+# not only Docker's configured source string. Fail closed on stale live bind.
+try:
+    pid=int(subprocess.check_output(['docker','inspect','-f','{{.State.Pid}}','mediamtx'],stderr=subprocess.DEVNULL,timeout=10))
+    if pid>0:
+        a=root.stat(); b=Path(f'/proc/{pid}/root/recordings').stat()
+        if (a.st_dev,a.st_ino)!=(b.st_dev,b.st_ino): stop('MediaMTX recording bind stale; recreate after mount')
+except (OSError,ValueError,subprocess.SubprocessError): stop('Cannot verify MediaMTX recording bind')
 if mount!=Path('/') and shutil.disk_usage('/').free<3*G: stop('Root disk low; deleting external video would not help')
 now=time.time(); used=0; candidates=[]
 for folder in root.iterdir():

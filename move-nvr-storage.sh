@@ -47,6 +47,8 @@ cd "$BASE"
 echo "Move $OLD -> $REC ; cap/quota $HARD GiB ; retention ${RET:-unchanged}"
 echo 'Recording will pause. Existing videos will be copied, not deleted. Backups contain secrets.'
 read -rp 'Type MOVE STORAGE to confirm: ' yes; [[ $yes == 'MOVE STORAGE' ]] || exit 1
+exec 8>/run/mini-nvr-maintenance.lock
+flock -n 8 || { echo "Another NVR maintenance operation is running"; exit 1; }
 exec 9>/run/camera-backup.lock
 flock -w 30 9 || { echo 'Cleanup busy'; exit 1; }
 BACKUP=$(mktemp -d "$BASE/backups/storage-move-XXXXXX"); chmod 700 "$BACKUP"

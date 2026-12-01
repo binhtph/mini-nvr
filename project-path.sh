@@ -3,7 +3,9 @@
 select_project() {
   local mode=$1 default=/opt/mini-nvr selected
   shift
-  if [[ $mode == upgrade && ! -f "$default/.fresh-nvr" && -f /home/binh/camera-backup/.fresh-nvr ]]; then
+  if [[ $mode == upgrade && ! -f "$default/.fresh-nvr" && -f /home/binh/mini-nvr/.fresh-nvr ]]; then
+    default=/home/binh/mini-nvr
+  elif [[ $mode == upgrade && ! -f "$default/.fresh-nvr" && -f /home/binh/camera-backup/.fresh-nvr ]]; then
     default=/home/binh/camera-backup
   fi
   case $# in

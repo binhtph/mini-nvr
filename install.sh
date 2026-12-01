@@ -8,6 +8,7 @@ for cmd in python3 ffmpeg ffprobe curl docker systemctl systemd-tmpfiles findmnt
 done
 source "$SRC/project-path.sh"
 select_project upgrade "$@"
+exec 9>/run/mini-nvr-maintenance.lock; flock -n 9 || { echo "Another NVR maintenance operation is running"; exit 1; }
 WEB="$BASE/webui"
 DEST=$BASE/backend
 CONFIG=$BASE/config
@@ -44,6 +45,10 @@ REC=${STORAGE[0]}; HARD=${STORAGE[1]}
 # systemd path directives below support standard Linux paths without whitespace/escaping.
 [[ "$REC" =~ ^/[a-zA-Z0-9_./-]+$ ]] || { echo 'Unsupported characters in storage path'; exit 1; }
 MOUNT=$(findmnt -n -o TARGET -T "$REC")
+[[ ! -f "$BASE/.storage-mount" || "$(cat "$BASE/.storage-mount")" == "$MOUNT" ]] || { echo "Storage mount differs from recorded mount"; exit 1; }
+grep -Fxq "$REC => /recordings" <<< "$mtx_mounts" || { echo "Recording bind does not match .env"; exit 1; }
+PID=$(docker inspect -f '{{.State.Pid}}' mediamtx)
+[[ "$PID" =~ ^[1-9][0-9]*$ && "$(stat -Lc '%d:%i' "$REC")" == "$(stat -Lc '%d:%i' "/proc/$PID/root/recordings")" ]] || { echo "MediaMTX recording bind is stale/missing; stop and recreate with storage mounted"; exit 1; }
 [[ "$MOUNT" =~ ^/[a-zA-Z0-9_./-]*$ ]] || { echo 'Unsupported mount path'; exit 1; }
 if [[ "$REC" != "$BASE/recordings" && "$MOUNT" == / ]]; then echo 'External storage is not mounted; refusing install'; exit 1; fi
 if [[ "$REC" == /mnt/camera/* ]]; then mountpoint -q /mnt/camera || { echo '/mnt/camera is not mounted'; exit 1; }; fi
@@ -51,6 +56,8 @@ curl -fsS --max-time 5 http://127.0.0.1:9997/v3/config/paths/list >/dev/null || 
 listeners=$(tcp_listeners 8888) || exit 1
 [[ -n "$listeners" ]] || { echo 'MediaMTX HLS server unavailable'; exit 1; }
 systemctl is-active --quiet cron || { echo 'Existing storage-guard cron is inactive'; exit 1; }
+grep -Fq "$BASE/" /etc/cron.d/camera-backup || { echo "Storage guard belongs to another project"; exit 1; }
+if [[ -f /etc/systemd/system/mini-nvr.service ]]; then grep -Fq "$BASE/" /etc/systemd/system/mini-nvr.service || { echo "Backend unit belongs to another project"; exit 1; }; fi
 if ! systemctl is-active --quiet mini-nvr.service; then
   listeners=$(tcp_listeners 8091) || exit 1
   [[ -z "$listeners" ]] || { echo 'Port 8091 is already in use'; exit 1; }
@@ -62,18 +69,20 @@ install -d -o root -g root -m 700 "$BACKUPS" "$CONFIG" "$DEST" "$BASE/system"
 
 BACKUP=$(mktemp -d "$BACKUPS/$(date +%Y%m%d-%H%M%S)-XXXXXX")
 # Keep all backups outside the web root. A manifest distinguishes absent files.
-paths=("$WEB/nginx.conf" "$WEB/html/index.html" "$WEB/html/nvr.css" "$WEB/html/nvr.js" "$DEST/server.py" "$DEST/cleanup.py" "$CONFIG" "$BASE/status.sh" "$BASE/cleanup.py" /etc/cron.d/camera-backup /etc/systemd/system/mini-nvr.service /etc/tmpfiles.d/mini-nvr.conf)
+paths=("$BASE/README.md" "$BASE/TEST-RESULTS.md" "$BASE/backup-project.sh" "$BASE/resume-install.sh" "$BASE/uninstall.sh" "$BASE/VERSION" "$BASE/system" "$WEB/nginx.conf" "$WEB/html/index.html" "$WEB/html/nvr.css" "$WEB/html/nvr.js" "$DEST/server.py" "$DEST/cleanup.py" "$CONFIG" "$BASE/status.sh" "$BASE/cleanup.py" /etc/cron.d/camera-backup /etc/systemd/system/mini-nvr.service /etc/tmpfiles.d/mini-nvr.conf)
+systemctl is-enabled --quiet mini-nvr.service && touch "$BACKUP/was-enabled" || true
+systemctl is-active --quiet mini-nvr.service && touch "$BACKUP/was-active" || true
+trap 'rc=$?; if [[ -f "$BACKUP/was-active" ]]; then systemctl start mini-nvr.service || true; fi; exit "$rc"' ERR
+if [[ -f "$BACKUP/was-active" ]]; then systemctl stop mini-nvr.service; fi
 for i in "${!paths[@]}"; do
   printf '%s\n' "${paths[$i]}" >> "$BACKUP/paths"
   [[ ! -e "${paths[$i]}" ]] || cp -a -- "${paths[$i]}" "$BACKUP/$i"
 done
-systemctl is-enabled --quiet mini-nvr.service && touch "$BACKUP/was-enabled" || true
-systemctl is-active --quiet mini-nvr.service && touch "$BACKUP/was-active" || true
 install -d -m 700 "$DEST"
 install -m 700 "$SRC/rollback.sh" "$DEST/rollback.sh"
 rollback_error() {
   rc=$?; trap - ERR; echo "Install failed; restoring backup: $BACKUP" >&2
-  bash "$DEST/rollback.sh" "$BACKUP" || echo 'Automatic rollback incomplete; run rollback manually.' >&2
+  NVR_INTERNAL_ROLLBACK=1 bash "$DEST/rollback.sh" "$BACKUP" || echo 'Automatic rollback incomplete; run rollback manually.' >&2
   exit "$rc"
 }
 trap rollback_error ERR
@@ -189,7 +198,11 @@ for i in {1..10}; do
 done
 [[ "$code" == 401 ]] || { echo "Expected WebUI Basic Auth 401, got $code"; false; }
 install -m 644 "$SRC/README.md" "$BASE/README.md"
+install -m 644 "$SRC/TEST-RESULTS.md" "$BASE/TEST-RESULTS.md"
 install -m 700 "$SRC/backup-project.sh" "$BASE/backup-project.sh"
+install -m 700 "$SRC/resume-install.sh" "$BASE/resume-install.sh"
+install -m 700 "$SRC/uninstall.sh" "$BASE/uninstall.sh"
+install -m 644 "$SRC/VERSION" "$BASE/VERSION"
 ln -sfn "$BACKUP" "$BACKUPS/latest"
 trap - ERR
 printf '\nMini NVR installed. Web: http://HOST-IP:8088\nProject: %s\nBackup: %s\nBackend log: journalctl -u mini-nvr -n 50\nRollback: bash %s/backend/rollback.sh\nMediaMTX was not restarted; storage guard cron now uses project config.\n' "$BASE" "$BACKUP" "$BASE"

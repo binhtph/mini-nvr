@@ -6,6 +6,7 @@ SRC=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 for cmd in docker python3 curl ffmpeg ffprobe flock findmnt mountpoint systemctl openssl htpasswd ss realpath; do command -v "$cmd" >/dev/null || { echo "Missing $cmd; see README"; exit 1; }; done
 source "$SRC/project-path.sh"
 select_project fresh "$@"
+exec 9>/run/mini-nvr-maintenance.lock; flock -n 9 || { echo "Another NVR maintenance operation is running"; exit 1; }
 WEB=$BASE/webui
 CONFIG=$BASE/config
 DEST=$BASE/backend
@@ -19,7 +20,7 @@ docker info >/dev/null; docker compose version >/dev/null
 python3 -c 'from cryptography.hazmat.primitives.ciphers.aead import AESGCM' || { echo "Install python3-cryptography first"; exit 1; }
 [[ ! -e "$BASE/.env" && ! -e "$BASE/mediamtx.yml" && ! -e "$BASE/docker-compose.yml" && ! -e "$WEB/docker-compose.yml" && ! -e "$CONFIG/mini-nvr.json" && ! -e "$CONFIG/cameras.json" && ! -e "$CONFIG/settings.json" ]] || { echo 'Existing config detected. Use install.sh for upgrade, or archive old config manually before fresh install.'; exit 1; }
 echo 'Fresh install: creates MediaMTX, Nginx, safety cron, and Mini NVR backend.'
-echo 'Does NOT remove any recordings. Existing same-name containers/state may be archived/replaced ONLY after confirmation.'
+echo 'Does NOT remove any recordings or replace an existing instance. Use upgrade/resume instead.'
 read -rp 'Type FRESH to continue: ' confirm; [[ $confirm == FRESH ]] || exit 1
 # Check ports not owned by the two replaceable containers before deployment later.
 read -rp "Recording directory [$BASE/recordings]: " REC; REC=${REC:-$BASE/recordings}
@@ -32,8 +33,16 @@ fi
 mkdir -p "$REC"
 MOUNT=$(findmnt -n -o TARGET -T "$REC")
 [[ -z "$(find "$REC" -mindepth 1 -maxdepth 1 -print -quit)" ]] || { echo 'Recording directory is not empty. Choose an empty directory to avoid orphaned video or deletion by quota.'; exit 1; }
-read -rp 'Safety hard cap GiB [1]: ' HARD; HARD=${HARD:-1}
-read -rp 'Maximum recording age (e.g. 30m, 24h, 48h) [30m]: ' RET; RET=${RET:-30m}
+DEFAULT_HARD=1; DEFAULT_RET=30m
+if [[ "$MOUNT" != / ]]; then
+  DEFAULT_HARD=$(python3 - "$REC" <<'PYH'
+import shutil,sys
+print(max(.05,min(20,int(shutil.disk_usage(sys.argv[1]).free/1024**3-2))))
+PYH
+); DEFAULT_RET=48h
+fi
+read -rp "Safety hard cap GiB [$DEFAULT_HARD]: " HARD; HARD=${HARD:-$DEFAULT_HARD}
+read -rp "Maximum recording age (e.g. 30m, 24h, 48h) [$DEFAULT_RET]: " RET; RET=${RET:-$DEFAULT_RET}
 python3 - "$REC" "$HARD" "$RET" <<'PY'
 import sys,shutil,math,re,os
 r,q,t=sys.argv[1:4]; q=float(q); G=1024**3
@@ -43,17 +52,8 @@ a=shutil.disk_usage('/').free; b=shutil.disk_usage(r).free
 assert a>=3*G and b>=2*G and q*G<=min(b-2*G,a-3*G if os.stat(r).st_dev==os.stat('/').st_dev else b),'Not enough free space for requested hard cap'
 PY
 if docker container inspect mediamtx >/dev/null 2>&1 || docker container inspect camera-webui >/dev/null 2>&1 || [[ -e /var/lib/mini-nvr || -e /etc/mini-nvr.json || -e /etc/cron.d/camera-backup || -e /etc/systemd/system/mini-nvr.service ]]; then
-  echo 'Found old Mini NVR containers or state. Will stop/remove only mediamtx/camera-webui and archive old backend state; UniFi and other services untouched.'
-  read -rp 'Type REPLACE to proceed: ' replace; [[ $replace == REPLACE ]] || exit 1
-  systemctl stop mini-nvr.service 2>/dev/null || true
-  install -d -m 700 "$BASE/backups"
-  archive=$(mktemp -d "$BASE/backups/fresh-legacy-XXXXXX"); chmod 700 "$archive"
-  for f in /var/lib/mini-nvr /etc/mini-nvr.json /etc/mini-nvr-storage.json; do [[ ! -e "$f" ]] || mv "$f" "$archive/"; done
-  # Disable only the old NVR guard before replacing its container; keep a copy.
-  if [[ -f /etc/cron.d/camera-backup ]]; then mv /etc/cron.d/camera-backup "$archive/camera-backup.cron"; fi
-  flock /run/camera-backup.lock -c true
-  for c in mediamtx camera-webui; do if docker container inspect "$c" >/dev/null 2>&1; then docker rm -f "$c"; fi; done
-  echo "Old backend state archived: $archive"
+  echo 'Existing Mini NVR or same-name containers detected. Fresh install will not replace them. Use install.sh/resume-install.sh or uninstall the verified old instance first.' >&2
+  exit 1
 fi
 for port in 8554 8888 9996 9997 8088 8091; do
   listeners=$(tcp_listeners "$port") || exit 1
@@ -166,8 +166,10 @@ cat > /etc/cron.d/camera-backup <<EOF
 EOF
 chmod 644 /etc/cron.d/camera-backup
 systemctl enable --now cron
+unset RECORDINGS_DIR RECORDINGS_LIMIT_GIB
 cd "$BASE"; docker compose config --quiet; docker compose pull; docker run --rm --network none -v "$BASE/mediamtx.yml:/mediamtx.yml:ro" bluenviron/mediamtx:1.21.4 --validate-conf=/mediamtx.yml
 docker compose up -d
 cd "$WEB"; docker compose -p camera-webui config --quiet; docker compose -p camera-webui pull; docker compose -p camera-webui run --rm --no-deps webui nginx -t; docker compose -p camera-webui up -d
 for i in {1..15}; do curl -fsS --max-time 2 http://127.0.0.1:9997/v3/config/paths/list >/dev/null && break; sleep 1; done
+flock -u 9; exec 9>&-
 bash "$SRC/install.sh" --project-dir "$BASE"
