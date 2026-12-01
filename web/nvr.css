@@ -12,3 +12,6 @@ dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);bo
 /* v2.5: center single-camera player; avoid white bars */
 .livegrid[data-layout="1"] iframe{width:min(100%,115.5556vh);margin-inline:auto;}
 #livePager{justify-content:center;}
+
+/* v2.6 recording calendar */
+.record-calendar{max-width:420px;padding:14px;border:1px solid #304154;border-radius:12px;background:#101923;margin:12px 0}.calendar-head{justify-content:space-between;align-items:center}.calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin:10px 0}.calendar-weekday{text-align:center;font-size:12px;color:#a3b4c8;padding:6px 0}.calendar-day{position:relative;min-height:42px;padding:5px 2px 12px;font-variant-numeric:tabular-nums}.calendar-day.selected-day{outline:2px solid #76b2ff;background:#2457a2;color:white}.calendar-day.has-recording::after,.calendar-day.pending-day::after{content:'';position:absolute;bottom:4px;left:50%;transform:translateX(-50%);width:7px;height:7px;border-radius:50%;background:#36d399}.calendar-day.pending-day::after{background:#e7ab42}.record-calendar .legend{font-size:12px}

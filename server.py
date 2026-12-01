@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Mini NVR: loopback-only, no Docker socket, no RTSP credentials exposed."""
-import base64, argparse, collections, contextlib, datetime as dt, fcntl, hashlib, hmac, json, math, os, re, secrets, shutil, socket, stat, struct, subprocess, threading, time
+import calendar, base64, argparse, collections, contextlib, datetime as dt, fcntl, hashlib, hmac, json, math, os, re, secrets, shutil, socket, stat, struct, subprocess, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from http.cookies import SimpleCookie, CookieError
 from pathlib import Path
@@ -14,6 +14,17 @@ PATHS=[p for c in CAMS for p in (c,c+'hd')]
 MODES={'OFF':(False,False),'SD':(True,False),'HD':(False,True),'BOTH':(True,True)}
 MTX='http://127.0.0.1:9997/v3'
 ASPECTS=('auto','16:9','4:3','crop')
+def audio_args(audio):
+    if audio is None: return ['-an']
+    if audio.get('codec_name')=='aac' and audio.get('profile') in ('LC',None,'unknown'):
+        return ['-map','0:a:0','-c:a','copy']
+    return ['-map','0:a:0','-c:a','aac','-profile:a','aac_low','-b:a','32k','-ar','16000','-ac','1']
+def audio_signature(audio):
+    if audio is None: return ('none',)
+    if audio_args(audio)[-1]=='copy': return ('aac',str(audio.get('sample_rate')),audio.get('channels'),audio.get('profile'))
+    return ('aac','16000',1,'LC')
+def path_online(status): return bool(status.get('online',status.get('ready',False)))
+
 def aspect(value, inherit=False):
     if value not in ASPECTS and not (inherit and value=='inherit'): raise Problem('Aspect Ratio không hợp lệ.')
     return value
@@ -439,10 +450,10 @@ class NVR:
             if r['id'] in self.probes: self.probes.move_to_end(r['id']); return self.probes[r['id']]
         with self.open_record(r) as f:
             try:
-                p=subprocess.run(['ffprobe','-v','error','-select_streams','v:0','-show_entries','stream=codec_name,duration:format=duration','-of','json',f'/proc/self/fd/{f.fileno()}'],pass_fds=(f.fileno(),),capture_output=True,timeout=10,check=True)
-                data=json.loads(p.stdout); v=data['streams'][0]; dur=float(v.get('duration') or data['format']['duration']); codec=v['codec_name']
+                p=subprocess.run(['ffprobe','-v','error','-show_entries','stream=codec_type,codec_name,profile,sample_rate,channels,duration:format=duration','-of','json',f'/proc/self/fd/{f.fileno()}'],pass_fds=(f.fileno(),),capture_output=True,timeout=10,check=True)
+                data=json.loads(p.stdout); v=next(x for x in data['streams'] if x.get('codec_type')=='video'); dur=float(v.get('duration') or data['format']['duration']); codec=v['codec_name']
                 if not math.isfinite(dur) or not 0<dur<=600 or codec not in ('hevc','h264'): raise ValueError()
-                result=(dur,codec)
+                result=(dur,codec,next((x for x in data['streams'] if x.get('codec_type')=='audio'),None))
             except Exception: raise Problem('Không đọc được H.264/H.265 hoặc duration của bản ghi.',422)
         with self.lock:
             self.probes[r['id']]=result
@@ -473,25 +484,47 @@ class NVR:
         if path not in self.paths or not 0<end-start<=86401: raise Problem('Khoảng thời gian hoặc camera không hợp lệ.')
         rows=[r for r in self.scan() if r['path']==path and r['start']<end and r['start']+max(r['duration'],1)>start]
         return [{'id':r['id'],'start':r['start'],'duration':r['duration'],'bytes':r['size'],'playable':r['playable'],'protected':r['protected']} for r in rows]
+    def recording_calendar(self,path,month):
+        if path not in self.paths or not isinstance(month,str) or not re.fullmatch(r'\d{4}-\d{2}',month): raise Problem('Camera hoặc tháng không hợp lệ.')
+        try:
+            year,mon=map(int,month.split('-')); days=calendar.monthrange(year,mon)[1]
+            start=dt.datetime(year,mon,1,tzinfo=TZ).timestamp(); end=start+days*86400
+        except (ValueError,OverflowError): raise Problem('Tháng không hợp lệ.')
+        result={}
+        for r in self.scan():
+            if r['path']!=path or r['size']<=0: continue
+            a=max(start,r['start']); b=min(end,r['start']+max(r['duration'],1))
+            if a>=b: continue
+            day=dt.datetime.fromtimestamp(a,TZ).date()
+            while True:
+                midnight=dt.datetime.combine(day,dt.time.min,tzinfo=TZ).timestamp()
+                if midnight>=b: break
+                entry=result.setdefault(day.isoformat(),{'count':0,'playable':0,'first':None})
+                entry['count']+=1
+                if r['playable']:
+                    entry['playable']+=1; t=max(midnight,a)
+                    entry['first']=t if entry['first'] is None else min(t,entry['first'])
+                day+=dt.timedelta(days=1)
+        return {'path':path,'month':month,'days':result}
     def playlist(self,path,start,minutes):
         if path not in self.paths: raise Problem('Camera không hợp lệ.')
         end=start+number(minutes,1,60,'Thời lượng')*60
         rows=[r for r in self.scan(True) if r['path']==path and r['playable'] and r['start']<end and r['start']+max(r['duration'],1)>start-1]
         rows=rows[:100]; items=[]; offset=0
         for r in rows:
-            try: dur,codec=self.probe(r)
+            try: dur,codec,audio=self.probe(r)
             except Problem: continue
             if r['start']+dur<=start: continue
-            items.append({'id':r['id'],'start':r['start'],'duration':dur,'codec':codec,'offset':offset}); offset+=dur
+            items.append({'id':r['id'],'start':r['start'],'duration':dur,'codec':codec,'offset':offset,'audio':audio_signature(audio),'sourceAudio':audio.get('codec_name') if audio else None}); offset+=dur
         if not items: raise Problem('Không có file đã hoàn thành có thể phát trong khoảng này.',404)
         # Mixed codec playlists are not portable; stop at a change.
-        first=items[0]['codec']; cut=next((i for i,x in enumerate(items) if x['codec']!=first),len(items)); items=items[:cut]
+        first=items[0]['codec']; sig=items[0]['audio']; cut=next((i for i,x in enumerate(items) if x['codec']!=first or x['audio']!=sig),len(items)); truncated=cut<len(items); items=items[:cut]
         token=secrets.token_urlsafe(18)
         with self.lock:
             self.sessions={k:v for k,v in self.sessions.items() if v['expires']>time.time()}
             while len(self.sessions)>=24: self.sessions.pop(next(iter(self.sessions)))
             self.sessions[token]={'expires':time.time()+3600,'items':items}
-        return {'url':f'/nvr/vod/{token}/index.m3u8','segments':items,'seek':max(0,min(items[0]['duration']-0.1,start-items[0]['start'])),'videoOnly':True,'codec':first,'truncated':cut<len(rows)}
+        return {'url':f'/nvr/vod/{token}/index.m3u8','segments':items,'seek':max(0,min(items[0]['duration']-0.1,start-items[0]['start'])),'videoOnly':sig==('none',),'codec':first,'truncated':truncated}
     def manifest(self,token):
         with self.lock: s=self.sessions.get(token)
         if not s or s['expires']<time.time(): raise Problem('Phiên playback đã hết hạn.',404)
@@ -515,28 +548,39 @@ class NVR:
     def vod_file(self,token,key,part):
         with self.lock: s=self.sessions.get(token)
         if not s or s['expires']<time.time() or not any(i['id']==key for i in s['items']): raise Problem('Phiên playback không hợp lệ.',404)
-        r=self.find(key); dur,codec=self.probe(r); dest=self.cache/(key+'.mp4')
+        r=self.find(key)
+        f=self.remux_record(r,'hls')
+        try: init,end=self.split_mp4(f)
+        except Exception: f.close(); raise
+        return f, (0,init) if part=='init.mp4' else (init,end-init)
+    def remux_record(self,r,kind):
+        # Cache namespace prevents v2.5 video-only entries from being reused.
+        if kind not in ('hls','compatible'): raise Problem('Định dạng không hợp lệ.')
+        dur,codec,audio=self.probe(r); dest=self.cache/(r['id']+'-v26-'+kind+'.mp4')
         with self.remux_lock:
             if not dest.exists():
-                if r['size']>48*MIB: raise Problem('Segment lớn hơn 48 MiB; dùng tải file hoặc giảm segment duration.',413)
+                if r['size']>48*MIB: raise Problem('Segment lớn hơn 48 MiB; tải file gốc.',413)
                 files=sorted(self.cache.glob('*.mp4'),key=lambda p:p.stat().st_mtime)
                 total=sum(p.stat().st_size for p in files)
                 for p in files:
                     if total+48*MIB<=96*MIB: break
                     total-=p.stat().st_size; p.unlink(missing_ok=True)
-                tmp=self.cache/(key+'.tmp')
+                tmp=dest.with_suffix('.tmp')
                 try:
                     with self.open_record(r) as f:
-                        cmd=['ffmpeg','-nostdin','-v','error','-y','-i',f'/proc/self/fd/{f.fileno()}','-map','0:v:0','-c:v','copy','-an','-sn','-dn','-tag:v','hvc1' if codec=='hevc' else 'avc1','-movflags','+frag_keyframe+empty_moov+default_base_moof+skip_trailer','-frag_duration','1000000','-fs',str(48*MIB),'-f','mp4',str(tmp)]
-                        subprocess.run(cmd,pass_fds=(f.fileno(),),stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,timeout=25)
+                        flags=['-movflags','+frag_keyframe+empty_moov+default_base_moof+skip_trailer','-frag_duration','1000000'] if kind=='hls' else ['-movflags','+faststart']
+                        cmd=['ffmpeg','-nostdin','-v','error','-y','-i',f'/proc/self/fd/{f.fileno()}','-map','0:v:0','-c:v','copy',*audio_args(audio),'-sn','-dn','-tag:v','hvc1' if codec=='hevc' else 'avc1','-threads','1',*flags,'-fs',str(48*MIB),'-f','mp4',str(tmp)]
+                        subprocess.run(cmd,pass_fds=(f.fileno(),),stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,check=True,timeout=35)
                     if tmp.stat().st_size>=47*MIB: raise Problem('Segment remux quá lớn.',413)
-                    with tmp.open('rb') as f: self.split_mp4(f)
+                    if kind=='hls':
+                        with tmp.open('rb') as f: self.split_mp4(f)
                     os.replace(tmp,dest)
                 except Problem: raise
-                except Exception: raise Problem('Không remux được HLS; thử tải file gốc.',422)
+                except Exception as e:
+                    print('Playback remux failed:',type(e).__name__,flush=True)
+                    raise Problem('Không remux được video/audio; thử file gốc.',422)
                 finally: tmp.unlink(missing_ok=True)
-            os.utime(dest,None); f=dest.open('rb'); init,end=self.split_mp4(f)
-            return f, (0,init) if part=='init.mp4' else (init,end-init)
+            os.utime(dest,None); return dest.open('rb')
     def delete_plan(self,data):
         scope=data.get('camera','all'); quality=data.get('quality','all'); method=data.get('method')
         if scope not in ['all']+self.cams or quality not in ('all','sd','hd'): raise Problem('Camera/stream không hợp lệ.')
@@ -657,32 +701,52 @@ class NVR:
                 a=actual[self.AUDIO_PATH]
                 if a.get('source')=='publisher' and a.get('record') is False: mtx('/config/paths/delete/'+self.AUDIO_PATH)
         except Problem: pass
+    def live_audio_codec(self,path):
+        try:
+            probe=subprocess.run(['ffprobe','-v','error','-rtsp_transport','tcp','-show_entries','stream=codec_type,codec_name','-of','json','rtsp://127.0.0.1:8554/'+path],capture_output=True,timeout=25,check=True)
+            tracks=json.loads(probe.stdout).get('streams',[])
+            return next((t.get('codec_name') for t in tracks if t.get('codec_type')=='audio'),None)
+        except Exception: raise Problem('Không đọc được RTSP '+path+' trong 25 giây.',422)
     def audio_start(self,data):
         c=data.get('camera'); quality=data.get('quality')
         if not isinstance(c,str) or c not in self.cams or quality not in ('sd','hd') or self.registry.get(c,{}).get('archived') or (quality=='hd' and not self.has_hd(c)): raise Problem('Stream không khả dụng.',409)
         path=c+('hd' if quality=='hd' else '')
         with self.audio_lock:
+            audio=self.live_audio_codec(path)
+            if not audio: raise Problem(path+' không có audio track. Bật Video & Audio tại nguồn.',422)
+            if audio=='aac': return {'ok':True,'native':True,'codec':audio,'path':path}
             if self.audio_relay and self.audio_relay['until']>time.monotonic() and self.audio_relay['process'].poll() is None: raise Problem('Một phiên AAC đang hoạt động. Dừng phiên đó hoặc chờ hết hạn.',409)
             self._audio_close()
             actual={p['name'] for p in (mtx('/config/paths/list?itemsPerPage=100').get('items') or [])}
             if self.AUDIO_PATH in actual: raise Problem('Path AAC đã tồn tại; kiểm tra cấu hình MediaMTX.',409)
             mtx('/config/paths/add/'+self.AUDIO_PATH,{'source':'publisher','sourceOnDemand':False,'record':False,'overridePublisher':False})
             token=secrets.token_urlsafe(24)
-            cmd=['ffmpeg','-nostdin','-hide_banner','-loglevel','error','-rtsp_transport','tcp','-rw_timeout','15000000','-i','rtsp://127.0.0.1:8554/'+path,'-map','0:v:0','-map','0:a:0','-c:v','copy','-c:a','aac','-b:a','64k','-ar','48000','-ac','1','-threads','1','-f','rtsp','-rtsp_transport','tcp','rtsp://127.0.0.1:8554/'+self.AUDIO_PATH]
+            cmd=['ffmpeg','-nostdin','-hide_banner','-loglevel','error','-rtsp_transport','tcp','-timeout','15000000','-i','rtsp://127.0.0.1:8554/'+path,'-map','0:v:0','-map','0:a:0','-c:v','copy','-c:a','aac','-b:a','64k','-ar','48000','-ac','1','-threads','1','-f','rtsp','-rtsp_transport','tcp','rtsp://127.0.0.1:8554/'+self.AUDIO_PATH]
             try:
-                p=subprocess.Popen(cmd,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                p=subprocess.Popen(cmd,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+                # Drain stderr continuously; only retain bounded local RTSP diagnostics.
+                errors=collections.deque(maxlen=12)
+                def drain():
+                    if p.stderr is not None:
+                        for line in iter(p.stderr.readline,b''):
+                            msg=re.sub(r'(?i)rtsps?://[^\s]+', '[RTSP URL]',line.decode('utf-8','replace')).strip()[:500]
+                            errors.append(msg)
+                            print('AAC relay:',msg,flush=True)
+                log_thread=threading.Thread(target=drain,daemon=True); log_thread.start()
                 self.audio_relay={'process':p,'token':token,'until':time.monotonic()+60,'path':path}
                 # Wait for actual publish, not just ffmpeg spawn.
                 deadline=time.monotonic()+30
                 while time.monotonic()<deadline:
                     if p.poll() is not None: break
                     try:
-                        if mtx('/paths/get/'+self.AUDIO_PATH).get('ready'):
+                        if path_online(mtx('/paths/get/'+self.AUDIO_PATH)):
                             self.audio_relay['until']=time.monotonic()+60
-                            return {'ok':True,'token':token,'path':self.AUDIO_PATH,'leaseSeconds':60}
+                            return {'ok':True,'token':token,'path':self.AUDIO_PATH,'leaseSeconds':60,'codec':audio,'native':False}
                     except Problem: pass
                     time.sleep(.5)
-                raise Problem('Không tạo được AAC relay. Stream có thể không có audio hoặc không kết nối được.',422)
+                if p.poll() is not None: log_thread.join(timeout=.5)
+                reason=' | '.join(list(errors))[-500:] or 'Publisher chưa online trong 30 giây.'
+                raise Problem('AAC relay '+path+': '+reason,422)
             except Exception:
                 self._audio_close(); raise
     def audio_action(self,data,stop=False):
@@ -721,7 +785,7 @@ class NVR:
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version='HTTP/1.1'
-    server_version='MiniNVR/2.5'
+    server_version='MiniNVR/2.6'
     def log_message(self,fmt,*args): pass  # Never log URLs/credentials.
     @property
     def n(self): return self.server.nvr
@@ -777,12 +841,15 @@ class Handler(BaseHTTPRequestHandler):
         u=urlsplit(self.path); p=u.path; q=parse_qs(u.query); val=lambda k,d=None:q.get(k,[d])[0]
         if self.command in ('GET','HEAD'):
             if p=='/nvr/status': return self.send_data(self.n.status())
+            if p=='/nvr/calendar': return self.send_data(self.n.recording_calendar(val('path'),val('month')))
             if p=='/nvr/timeline': return self.send_data(self.n.timeline(val('path'),epoch(val('start')),epoch(val('end'))))
             if p=='/nvr/health': return self.send_data({'ok':True,'storageOK':self.n.storage_ok()})
             m=re.fullmatch(r'/nvr/file/([0-9a-f]{32})',p)
             if m:
                 r=self.n.find(m[1]);
                 if not r['playable']: raise Problem('File chưa hoàn thành.',409)
+                if val('compatible')=='1':
+                    f=self.n.remux_record(r,'compatible'); return self.serve_file(f,0,os.fstat(f.fileno()).st_size,'video/mp4',r['path']+'_'+r['file'].rsplit('.',1)[0]+'_compatible.mp4')
                 return self.serve_file(self.n.open_record(r),0,r['size'],'video/mp4' if r['file'].endswith('.mp4') else 'video/mp2t',r['path']+'_'+r['file'] if val('download')=='1' else None)
             m=re.fullmatch(r'/nvr/vod/([A-Za-z0-9_-]{24})/index\.m3u8',p)
             if m: return self.send_data(self.n.manifest(m[1]),'application/vnd.apple.mpegurl')

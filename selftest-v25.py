@@ -52,9 +52,9 @@ with tempfile.TemporaryDirectory() as tmp:
         assert not server.NVR(cfg).registry
         print('PASS camera delete requires archive; explicit video consent; recent and unknown file safety; persisted removal')
         c=post('cameras/add',add,cookie)[0]['name']
-        old=server.subprocess.Popen
+        old=server.subprocess.Popen; app.live_audio_codec=lambda path:'pcm_mulaw'
         class Process:
-            def __init__(self,cmd,**kw): self.cmd=cmd;self.dead=False;assert cmd[cmd.index('-c:v')+1]=='copy' and cmd[cmd.index('-c:a')+1]=='aac' and 'fake' not in ' '.join(cmd)
+            def __init__(self,cmd,**kw): self.cmd=cmd;self.dead=False;self.stderr=None;assert cmd[cmd.index('-c:v')+1]=='copy' and cmd[cmd.index('-c:a')+1]=='aac' and 'fake' not in ' '.join(cmd)
             def poll(self):return 0 if self.dead else None
             def terminate(self):self.dead=True
             def wait(self,timeout=None):return 0
