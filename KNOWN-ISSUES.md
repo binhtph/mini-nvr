@@ -1,3 +1,7 @@
+# Candidate 2.9.0-beta.1
+
+Cần bằng chứng lab cho image AMD64/ARM64, khởi động lại dịch vụ, HAOS Ingress thực, Generic Camera, backup/restore, upgrade và rollback. Chưa kích hoạt catalog manifest. `/nvr/status` vẫn có thể scan recording; watchdog dùng `/nvr/live-health`. Kernel journal không khả dụng trong container. MediaMTX dùng RTSP unicast trên bridge; ONVIF multicast discovery nằm trong mốc D. Khi mount không an toàn, kiểm tra lại volume trước khi restart MediaMTX.
+
 # Theo dõi Mini NVR v2.8.3.1
 
 Diagnostics 1.2 xử lý lựa chọn runtime từ checkout. Khi dịch vụ dừng và CLI chạy ngoài runtime, dùng --project-dir. Quyền của systemd sandbox có thể giới hạn kiểm tra bind của MediaMTX từ Web. Đối chiếu bằng CLI trên host. CAM09 HD, CAM10 timestamp, status timeout, nhiệt độ và soak vẫn cần bằng chứng thực tế.

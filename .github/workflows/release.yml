@@ -1,0 +1,59 @@
+name: Publish reviewed candidate
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: test "$GITHUB_REF_NAME" = "v$(cat VERSION)"
+  regression:
+    needs: version
+    uses: ./.github/workflows/regression.yml
+  images:
+    needs: version
+    uses: ./.github/workflows/build-images.yml
+  publish:
+    needs: [regression, images]
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Publish approved version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(cat VERSION)
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for target in docker homeassistant; do
+            image="ghcr.io/$GITHUB_REPOSITORY"
+            if [[ "$target" == homeassistant ]]; then image="$image-ha"; fi
+            ref="$image:$version"
+            if docker buildx imagetools inspect "$ref" >/dev/null 2>&1; then
+              docker buildx imagetools inspect --raw "$ref" |
+                jq -e --arg sha "$GITHUB_SHA" '.annotations["org.opencontainers.image.revision"] == $sha'
+            else
+              docker buildx build --platform linux/amd64,linux/arm64 --target "$target" --build-arg VERSION="$version" --provenance=true --sbom=true --annotation "index:org.opencontainers.image.revision=$GITHUB_SHA" --push -t "$ref" .
+            fi
+            docker buildx imagetools inspect "$ref" >> IMAGE-MANIFESTS.txt
+          done
+          docker logout ghcr.io
+          for image in "ghcr.io/$GITHUB_REPOSITORY" "ghcr.io/$GITHUB_REPOSITORY-ha"; do
+            ref="$image:$version"
+            docker buildx imagetools inspect --raw "$ref" | jq -e '([.manifests[].platform | select(.os=="linux") | .architecture] | sort | unique)==["amd64","arm64"]'
+            for arch in amd64 arm64; do
+              docker pull --platform "linux/$arch" "$ref"
+            done
+          done
+          git archive --prefix=mini-nvr/ --format=zip -o "mini-nvr-$version.zip" HEAD
+          sha256sum "mini-nvr-$version.zip" > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "Mini NVR $version" --notes-file CHANGELOG.md "mini-nvr-$version.zip" SHA256SUMS IMAGE-MANIFESTS.txt TEST-RESULTS.md

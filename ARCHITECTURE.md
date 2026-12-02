@@ -1,3 +1,9 @@
+# Kiến trúc 2.9.0-beta.3
+
+Ba profile `standalone`, `docker`, `homeassistant` dùng chung server.py, cleanup.py và Web UI. Standalone dùng systemd, cron và MediaMTX container cũ. Hai target OCI cùng dùng MediaMTX 1.21.4, Nginx, FFmpeg, tini và supervisord. App target chọn profile qua biến môi trường trong image. Docker và App tách image tag để Supervisor chọn đúng cấu hình mà không cần override entrypoint.
+
+Trong container, bootstrap xác minh mount `/data`, đọc cấu hình, tạo hash Admin lần đầu, lưu registry/config riêng khỏi recordings, và khởi chạy dịch vụ. Storage Guard dựa trên mount ID, loại filesystem, cờ read/write, device và inode. Scheduler dùng cùng lock với engine. Nginx giới hạn Ingress theo peer Supervisor, thu hẹp cookie path và chèn prefix vào asset/API. Playlist VOD dùng URL tương đối trong profile App. Health tách liveness, readiness, storage và snapshot trạng thái path. System Logs đọc log nội bộ đã lọc, giới hạn và rotate. [Security](SECURITY.md).
+
 # Mini NVR v2.8.3.1
 
 System → Diagnostics gọi POST /nvr/system/diagnostics qua Admin cookie, Origin và CSRF. Backend chạy duy nhất một Quick tại một thời điểm bằng status.sh đã cài, lấy runtime từ đường dẫn config của dịch vụ. Web nhận output đã lọc với giới hạn thời gian/dung lượng. CLI hỗ trợ cả Quick và Deep. Các thành phần recording/event/storage/playback theo baseline dưới đây.

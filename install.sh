@@ -198,7 +198,7 @@ curl -fsS --max-time 5 http://127.0.0.1:8091/nvr/health | grep -q '"storageOK": 
 # Copy the new UI, retain existing compose and .htpasswd. File bind mounts need recreate.
 install -m 644 "$SRC/web/index.html" "$WEB/html/index.html"
 release="$(cat "$SRC/VERSION")"
-[[ "$release" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]] || { echo 'Invalid VERSION'; false; }
+[[ "$release" =~ ^[0-9]+(\.[0-9]+){1,3}(-(beta|rc)\.[0-9]+)?$ ]] || { echo 'Invalid VERSION'; false; }
 sed -i -E "s/(id=\"(releaseVersion|footerVersion)\">)[^<]*/\\1${release}/" "$WEB/html/index.html"
 grep -Fq "id=\"releaseVersion\">${release}</span>" "$WEB/html/index.html"
 grep -Fq "id=\"footerVersion\">${release}</span>" "$WEB/html/index.html"

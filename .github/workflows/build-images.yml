@@ -1,0 +1,31 @@
+name: Test platform images
+on:
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build both targets for the runner architecture
+        run: |
+          for target in docker homeassistant; do
+            docker buildx build --load --target "$target" --build-arg VERSION="$(cat VERSION)" -t "mini-nvr:$target" .
+          done
+      - name: Exercise the Docker runtime
+        run: bash deploy/docker/smoke.sh
+      - name: Verify read-only media handling
+        run: bash deploy/docker/test-readonly-media.sh
+      - name: Exercise the Home Assistant ingress listener
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg
+          bash deploy/docker/test-ingress.sh

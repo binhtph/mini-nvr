@@ -1,0 +1,24 @@
+# Home Assistant lab acceptance
+
+The catalog candidate is in the existing binhtph/ha-addons repository under mini-nvr. A dedicated image target selects the homeassistant profile. The same engine serves HTTP requests behind a Supervisor-only ingress port. `/data` holds restorable App configuration, including the camera registry, SD/HD and event mappings, credentials, quota, settings and event state. Fresh App installs store video under `/media/mini-nvr`. Existing App state that selects the nested `recordings` directory continues using it. An App-only Supervisor backup excludes the media mount. A system backup that selects Media may include recordings.
+
+After the catalog and image are approved, add https://github.com/binhtph/ha-addons in the App Store, refresh, install Mini NVR, configure an Admin password, quota and timezone, start and select Show in sidebar. Configure RTSP sources through Cameras. Test Basic Auth separately if enabling the optional direct port and viewer password. HA login permits viewing, while Mini NVR Admin is required for writes.
+
+## Local HAOS acceptance before publishing
+
+The local package builds from source. Extract its `mini_nvr_lab` directory under the lab's local Apps folder, then reload the store and install **Mini NVR Lab**. Use the `addons` share on HAOS. On the tested Supervised host, Supervisor 2026.11.0 reads `apps/local` under its data root. The lab slug keeps its App data separate from the catalog App. The recording path is shared with the catalog App, so use a lab with an isolated `/media/mini-nvr/recordings` directory. [Local App setup](https://contributors.home-assistant.io/apps/first-app/).
+
+1. Install the `2.9.0-beta.1` package and run the Ingress checks below with a lab camera. Record HAOS and Supervisor versions, CPU architecture, displayed App version and image ID.
+2. Configure a fixture camera with continuous SD and event-triggered HD. Generate clips for both streams and create a partial backup selecting only the lab App. Check the archive for restorable configuration and absence of video. Test Media separately with a system backup whose selection includes Media.
+3. Restore the App-only backup on a clean VM with no cached image or old media. Record the restored tag and image digest. Check the camera registry, SD/HD mapping, provider readiness, event start and stop, continuous SD recording and playback of a new event HD clip. Check that missing old files are absent in playback. Reattach the fixture media and verify playback of an old clip.
+4. For the prior beta.1 local update and rollback fixture, replace the source folder with the versioned fixture and reload the store. The fixture reports `2.9.0-beta.2` and carries the beta.1 implementation. Check the version, readiness, settings, registry, Admin login and playback after updating. Restore the pre-update App backup with the original source in place and verify that beta.1 and playback recover.
+
+Use an isolated camera for this sequence:
+
+1. Confirm an unauthenticated direct Ingress-port request is denied. Log in through HA, load the CSS and JS, and confirm all requests stay inside the Ingress path.
+2. Test a Live SD and HD iframe, playlist and actual media segment. Check first rendered frame and audio. Probe the same camera on LAN and in the HA mobile app.
+3. Test Manual and Auto Playback, HLS init/media segments, MP4 Range 206 and file download. Confirm that a cookie scoped to this ingress session authorizes admin actions only after Mini NVR login.
+4. Disconnect the camera and confirm the watchdog stays live. Simulate a missing/read-only recording mount on a disposable fixture. Check that recording and cleanup stop safely.
+5. Record a test event, note settings, recreate, restore backup to a second lab instance, and verify event ownership, admin login, quota and playable recordings. Record actual hardware, digest, outcomes and timestamps.
+
+With the optional authenticated direct listener, configure Generic Camera's Still Image URL as `http://<app-host>:<direct-port>/nvr/snapshot/cam01.jpg` and its stream source as the protected HLS playlist at `/live/cam01/index.m3u8` if supported by the client, or the camera's own RTSP stream. Supply credentials in HA privately. A snapshot can wake an OnDemand source. The endpoint allows one short-lived FFmpeg capture at a time. MediaMTX upstream ports are loopback-only. WebRTC, MQTT Discovery and the event gallery have later milestones.

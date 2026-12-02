@@ -1,3 +1,55 @@
+# Candidate 2.9.0-beta.3 — 02/12/2026
+
+| Hạng mục | Kết quả | Bằng chứng |
+| --- | --- | --- |
+| VI/EN desktop, mobile, bàn phím và theme | PASS | Chromium fixture trên Linux. Cả hai ngôn ngữ ở 360/390 px, toast động, tên camera fixture nguyên văn, giữ nguyên iframe live và giữ theme/ngôn ngữ qua reload. |
+| Regression Linux | PASS | Các suite trong workflow đã chạy bằng BuildKit Linux với Chromium và FFmpeg. Bài HEVC, path fixture và checksum UI đạt. |
+| Standalone cài mới | PASS | Installer chạy trên Ubuntu 24.04 WSL lab với systemd và Docker riêng. Backend, JS, VERSION và storage health đạt. |
+| Standalone nâng cấp và rollback | PASS | Từ `52a7301cbcd8784e14087ee20c6f8a65c91cf43c` lên beta.3 và rollback. Registry fixture, admin hash, viewer hash và tệp kiểm tra được đối chiếu. |
+| Container App với media chỉ đọc | PASS | Docker Desktop AMD64. Backend liveness đạt, Storage Guard báo UNSAFE, Diagnostics ghi rõ mount bị chặn và không có video dưới `/data`. |
+| HAOS cài mới, Ingress, live/playback | NOT RUN | Bỏ qua theo phạm vi đợt này. |
+| Backup riêng App và backup hệ thống chọn Media qua Supervisor HAOS | NOT RUN | Chưa kiểm tra nội dung hai loại archive trên HAOS. |
+| Restore HAOS sạch và gắn lại kho video | NOT RUN | Chưa xác minh tag/digest trên HAOS sạch, provider READY, REC SD liên tục, event HD mới hoặc nhận diện clip cũ sau khi gắn lại. |
+| Media không ghi được trên HAOS | NOT RUN | Bài Docker media chỉ đọc được ghi ở hàng riêng. |
+
+Các bằng chứng ở trên dùng media và thông tin cấu hình fixture. Báo cáo không chứa mật khẩu, RTSP URL có xác thực, log hệ thống đầy đủ hoặc bản sao backup. Kết quả Supervised beta.1 dưới đây thuộc candidate trước.
+
+# Candidate 2.9.0-beta.1 — trạng thái lab
+
+## Home Assistant Supervised trên ARM64 — 02/12/2026
+
+- **PASS cài mới.** Supervisor 2026.11.0 trên Armbian OS 26.11.0 đã build và cài `local_mini_nvr_lab` từ nguồn local. Supervisor báo bản `2.9.0-beta.1` đang chạy và backend trả `ready: true`, `storageOK: true`. Host báo `hassos: null` và `supported: false`.
+- **PASS Ingress trên Chrome.** Mở Mini NVR Lab từ đường dẫn sidebar của Home Assistant với phiên đã đăng nhập. Trang hiển thị Header/Footer beta.1 và camera fixture. Bài HTTP từ container Supervisor xác minh assets, quyền viewer/Admin, cookie, Live HLS, VOD, MP4 Range và snapshot JPEG bằng media tổng hợp. Listener nội bộ từ chối request loopback không đến từ địa chỉ Supervisor.
+- **PASS backup và restore cùng phiên bản.** Supervisor tạo partial backup `9050a0eb` với App lab và image local. Sau khi đổi tên camera fixture, restore App với `--homeassistant=false` đưa registry về trạng thái trước đó. Fingerprint registry, settings và Admin hash khớp. Hai tệp MP4 trên media có cùng checksum sau restore. Backend đạt readiness và storage health.
+- **PASS nâng cấp qua Supervisor.** Gói fixture `2.9.0-beta.2` dùng implementation beta.1 và chỉ đổi version. Supervisor nhận bản cập nhật, nâng cấp thành công, Header khớp version mới và backend sẵn sàng. Fingerprint cấu hình và checksum hai MP4 đều khớp baseline.
+- **PASS rollback qua Supervisor.** Đưa nguồn local beta.1 trở lại và restore partial backup `9050a0eb`. Supervisor import image beta.1 từ backup, báo App đang chạy ở beta.1 và không có update chờ. Header/Footer, readiness, storage health, fingerprint cấu hình và checksum hai MP4 đều khớp. Chạy lại Ingress fixture sau rollback và xác nhận Live HLS, VOD, MP4 Range và snapshot JPEG đều PASS.
+- Nghiệm thu trên HAOS vẫn cần lab HAOS. Chưa kiểm tra camera thật hoặc ứng dụng HA trên điện thoại trong đợt này.
+
+## Regression Standalone trên Linux — 02/12/2026
+
+Candidate trong working tree của nhánh `feature/multi-platform-ha-app`, base `52a7301`. BuildKit Linux/AMD64 chạy source candidate với `MINI_NVR_RUNTIME=standalone`, Chromium, Playwright và FFmpeg. **PASS theo exit code** cho 27 suite `selftest*.py` thuộc workflow regression, thêm `python3 selftest.py --hevc` và `bash selftest-paths.sh`. Workflow loại bộ installer UI lịch sử `selftest-ui-deploy.py`. Kết quả gồm fixture, UI với API mô phỏng và media tổng hợp.
+
+### Sau reboot Windows
+
+Docker Desktop Engine 29.10.1 chạy thành công probe `/bin/true`. **PASS recreate** với `deploy/docker/smoke.sh` trên Git Bash (chuyển đường dẫn bind sang dạng Windows) và với named volume Linux. Cả hai lần khởi động đạt readiness, Web UI yêu cầu xác thực và fingerprint của admin hash, registry, settings khớp sau khi thay container. Bài named volume kiểm tra thêm tệp marker trong recordings. Nguyên nhân gốc của trạng thái Created trước reboot chưa được xác định.
+
+**PASS cài mới, nâng cấp và rollback Standalone** trên Ubuntu 24.04 WSL 2 AMD64, PID 1 là systemd, Docker Engine riêng 29.1.3 và Compose 2.40.3. Chạy `python3 deploy/standalone/test-install.py candidate`, gỡ đăng ký instance lab, rồi chạy cùng driver với `baseline`. Cài mới candidate đạt health và khớp VERSION, backend, Web UI. Cài baseline v2.8.3.1, nâng cấp lên candidate rồi rollback từ snapshot đều đạt storage health. Registry fixture rỗng, admin hash, tệp xác thực viewer và tệp mẫu trong recordings khớp qua hai lần chuyển phiên bản. Header/Footer trong HTML đã cài khớp VERSION của candidate và baseline sau rollback. Đã gỡ đăng ký dịch vụ Mini NVR lab và giữ runtime, backup trong distro.
+
+## Docker Desktop và Home Assistant App — 02/12/2026
+
+- **PASS build Linux/AMD64 và Linux/ARM64** cho target `docker` và `homeassistant` trên Docker Desktop 29.10.1 với Buildx 0.39.0. ARM64 chạy giả lập. BuildKit xác nhận binary MediaMTX v1.21.4 và Nginx có module `http_sub` trên AMD64.
+- **PASS Ingress fixture trong BuildKit Linux/AMD64 và ARM64 giả lập.** Bootstrap thực nạp cấu hình với hai mount lab, các dịch vụ khởi động, `/nvr/ready` trả `ready: true` và `storageOK: true`, và Nginx trả 403 cho loopback với ACL mặc định. Sau khi cho phép riêng loopback trong bản cấu hình của phép thử, client mô phỏng Supervisor kiểm tra assets, từ chối viewer chạy Diagnostics, cookie Admin có cờ Secure với HTTPS và dùng prefix Ingress, logout thu hồi phiên, Live HLS tải được media segment với cookie và với tham số dự phòng, VOD init/media, MP4 Range 206 và snapshot JPEG. Nguồn RTSP và recording là media tổng hợp. Fixture dùng listener thật với quyền truy cập loopback tạm thời và mô phỏng header của Supervisor.
+- Recreate đã PASS sau reboot. Bài Ingress mô phỏng IP Supervisor trên Docker bridge vẫn chờ.
+- **HAOS chờ nghiệm thu.** Cần kiểm tra cài App qua Supervisor, phát hình trên trình duyệt và HA mobile, camera thật, backup/restore và nâng cấp/rollback. Manifest catalog vẫn ở dạng `config.yaml.in`.
+
+Đã thêm hai job matrix Standalone trên Ubuntu VM dùng một lần. Một job cài mới candidate. Job còn lại cài mới từ commit v2.8.3.1, nâng cấp rồi rollback bằng snapshot của installer. Các bước đối chiếu VERSION, backend, Web UI và storage health ở từng phiên bản, cùng checksum registry, tệp xác thực viewer, admin hash và tệp mẫu qua hai lần chuyển phiên bản. Registry của fixture này rỗng. Đã kiểm tra cú pháp driver trên Windows. Hai kịch bản đã PASS trong WSL lab. Kết quả CI hosted của candidate vẫn chờ.
+
+Kiểm tra bổ sung trên workstation đã PASS cú pháp Python/Bash/JavaScript, parse YAML cho workflows/Compose/MediaMTX/manifest App, kiểm tra quyền khai báo, hai hình PNG, phiên bản Header/Footer và SHA-256 UI. Node VM kiểm tra timezone mặc định, America/New_York và Asia/Kathmandu. Các phép kiểm này chạy trên source hoặc fixture.
+
+Baseline Mini NVR `52a7301` và ha-addons `8ab3644` khớp remote main khi bắt đầu. Baseline Diagnostics fixture đã chạy lại ở Windows. Full regression Linux của đúng baseline đã PASS tại [run 46819752674](https://github.com/binhtph/mini-nvr/actions/runs/46819752674).
+
+Candidate đã chạy `selftest-platform.py` và `selftest-diagnostics.py` trên Windows với mountinfo, filesystem và log fixture. Regression Linux của candidate đã chạy như ghi ở trên. Vòng đời Standalone đã PASS trên WSL lab AMD64. `deploy/docker/smoke.sh` kiểm tra recreate và config. `deploy/docker/test-ingress.sh` dùng listener thật với client mô phỏng Supervisor, synthetic FFmpeg và HLS/MP4. [Checklist HAOS](docs/HOME-ASSISTANT.md).
+
 # Mini NVR v2.8.3.1 — Diagnostics 1.2
 
 Linux regression chạy trên GitHub Actions ở nhánh candidate. Xem kết quả theo commit trong workflow Mini NVR regression. Các ca Diagnostics dùng runtime tạm, mẫu log, mock subprocess và HTTP loopback. UI dùng Chromium với API mô phỏng. Các suite video chạy FFmpeg trên media tổng hợp. Chưa nghiệm thu runtime HA1 và soak 24 giờ của bản này.

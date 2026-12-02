@@ -1,20 +1,57 @@
 name: Mini NVR regression
 on:
   push:
-    branches: ['release/**']
+    branches: ['release/**','feature/**']
+  pull_request:
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: regression-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
+  standalone:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        initial: [baseline, candidate]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        if: matrix.initial == 'baseline'
+        with:
+          ref: 52a7301cbcd8784e14087ee20c6f8a65c91cf43c
+          path: baseline
+      - name: Install disposable VM test dependencies
+        timeout-minutes: 4
+        run: |
+          apt_opts=(-o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20)
+          if [[ -f /etc/apt/sources.list.d/ubuntu.sources ]]; then
+            sed -E 's|^URIs: mirror\+file:.*|URIs: https://archive.ubuntu.com/ubuntu/|' /etc/apt/sources.list.d/ubuntu.sources > "$RUNNER_TEMP/nvr-ubuntu.sources"
+            apt_opts+=(-o "Dir::Etc::sourcelist=$RUNNER_TEMP/nvr-ubuntu.sources" -o Dir::Etc::sourceparts=-)
+          fi
+          sudo apt-get "${apt_opts[@]}" update -qq
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get "${apt_opts[@]}" install -y apache2-utils cron ffmpeg python3-pexpect python3-cryptography
+      - name: Exercise standalone installers on the hosted VM
+        run: sudo /usr/bin/python3 deploy/standalone/test-install.py "${{ matrix.initial }}"
   linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: Prepare test tools
+        timeout-minutes: 4
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y ffmpeg
+          apt_opts=(-o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20)
+          if [[ -f /etc/apt/sources.list.d/ubuntu.sources ]]; then
+            sed -E 's|^URIs: mirror\+file:.*|URIs: https://archive.ubuntu.com/ubuntu/|' /etc/apt/sources.list.d/ubuntu.sources > "$RUNNER_TEMP/nvr-ubuntu.sources"
+            apt_opts+=(-o "Dir::Etc::sourcelist=$RUNNER_TEMP/nvr-ubuntu.sources" -o Dir::Etc::sourceparts=-)
+          fi
+          sudo apt-get "${apt_opts[@]}" update -qq
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get "${apt_opts[@]}" install -y ffmpeg
           python3 -m venv "$RUNNER_TEMP/nvr-tests"
           "$RUNNER_TEMP/nvr-tests/bin/pip" install cryptography playwright
           echo "$RUNNER_TEMP/nvr-tests/bin" >> "$GITHUB_PATH"
@@ -22,6 +59,7 @@ jobs:
       - name: Check package
         run: |
           python -m py_compile *.py
+          python -m compileall -q deploy/docker
           for script in *.sh; do bash -n "$script"; done
           node --check web/nvr.js
           sha256sum -c UI-SHA256SUMS

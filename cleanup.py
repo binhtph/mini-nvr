@@ -8,14 +8,20 @@ cfg=json.loads(Path(args.config).read_text()); root=Path(cfg['recordings']); mou
 
 def stop(reason):
     print('SAFETY STOP:',reason,flush=True)
-    subprocess.run(['docker','stop','mediamtx'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=30,check=False)
+    command=['supervisorctl','-c','/opt/mini-nvr/supervisord.conf','stop','mediamtx'] if container else ['docker','stop','mediamtx']
+    subprocess.run(command,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=30,check=False)
     raise SystemExit(1)
-def valid(): return root.is_dir() and root.resolve()==root and (mount==Path('/') or mount.is_mount()) and (root==mount or mount in root.parents) and root.stat().st_dev==mount.stat().st_dev
+container=os.environ.get('MINI_NVR_RUNTIME') in ('docker','homeassistant')
+if container:
+    from platform_runtime import storage_safe, unlink_record
+def valid():
+    if container: return storage_safe(cfg)
+    return root.is_dir() and root.resolve()==root and (mount==Path('/') or mount.is_mount()) and (root==mount or mount in root.parents) and root.stat().st_dev==mount.stat().st_dev
 if not valid(): stop('Storage mount missing')
 # Docker restart may precede the external mount. Compare the actual bind namespace,
 # not only Docker's configured source string. Fail closed on stale live bind.
 try:
-    pid=int(subprocess.check_output(['docker','inspect','-f','{{.State.Pid}}','mediamtx'],stderr=subprocess.DEVNULL,timeout=10))
+    pid=0 if container else int(subprocess.check_output(['docker','inspect','-f','{{.State.Pid}}','mediamtx'],stderr=subprocess.DEVNULL,timeout=10))
     if pid>0:
         a=root.stat(); b=Path(f'/proc/{pid}/root/recordings').stat()
         if (a.st_dev,a.st_ino)!=(b.st_dev,b.st_ino): stop('MediaMTX recording bind stale; recreate after mount')
@@ -39,7 +45,10 @@ for _,f,old,size in sorted(candidates,key=lambda r:r[0]):
     try:
         s=f.lstat()
         if (s.st_ino,s.st_dev,s.st_mtime_ns,s.st_size)!=(old.st_ino,old.st_dev,old.st_mtime_ns,old.st_size): continue
-        f.unlink(); used-=size; print('Removed',f.name,flush=True)
+        if container:
+            if not unlink_record(cfg,f,old): continue
+        else: f.unlink()
+        used-=size; print('Removed',f.name,flush=True)
     except FileNotFoundError: pass
 if not valid() or used>hard or shutil.disk_usage('/').free<3*G or shutil.disk_usage(root).free<2*G: stop('Hard limit/free-space guard; protected files retained')
 print('Safety guard OK',flush=True)

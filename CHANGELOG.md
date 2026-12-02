@@ -1,3 +1,13 @@
+# 2.9.0-beta.3 — candidate đa nền tảng
+
+- Thêm nút VI / EN cạnh nút theme. Đổi ngôn ngữ tại chỗ, lưu lựa chọn riêng và giữ phiên live hiện tại.
+- Trên Home Assistant, bản cài mới lưu video tại `/media/mini-nvr`. Backup chỉ chọn App dùng dữ liệu khôi phục trong `/data`. Runtime beta.1 đã dùng thư mục recordings con vẫn đọc cùng kho video.
+- Diagnostics container báo lỗi mount chưa sẵn sàng, sai định danh hoặc chỉ đọc. Storage Guard chặn ghi hình và cleanup khi mount không đạt.
+
+# 2.9.0-beta.1 — candidate chưa phát hành
+
+Thêm Docker và Home Assistant build target, adapter storage và giám sát tiến trình, frontend timezone IANA, endpoint liveness/readiness/storage/camera, JPEG snapshot theo yêu cầu và quy trình kiểm tra image native. Tích hợp catalog trong repo ha-addons trên nhánh feature.
+
 # v2.8.3.1 — Diagnostics 1.2
 
 Thêm **System → Diagnostics** để Admin chạy và đọc báo cáo Quick. CLI nhận diện runtime, hiển thị OnDemand riêng và tổng hợp HLS timestamp, recorder late sample cùng lỗi timestamp khác theo từng path.
