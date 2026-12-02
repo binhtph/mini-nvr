@@ -1,3 +1,29 @@
+# Mini NVR v2.8 — UI/UX Release Candidate test report
+
+Baseline: `mini-nvr-2.7.3.1.zip`. Actual checks executed in development container:
+
+| Test | Result / scope |
+|---|---|
+| Node syntax / Bash syntax | PASS (nvr.js, upgrade-ui.sh) |
+| HTML original IDs | PASS, all 217 original IDs retained; 225 unique total |
+| Literal api()/fetch() call multisets | PASS, unchanged; not a proof of complete semantic equivalence |
+| Original `selftest-ui.py` | PASS, test opens newly collapsed filter disclosure before use; mock API/iframe |
+| `selftest-ui-v273.py` | PASS, mock Auto Playback SD-HD-SD, calendar, timeline, download, strict gaps |
+| `selftest-ui-v28.py` | PASS, Chromium mock API/DOM/localStorage; dark/light, sidebar, no theme-triggered API or iframe replacement, async spinner, duplicate click guard, error message, draft preservation, 390px mobile without horizontal document overflow |
+| `selftest-ui-deploy.py` | PASS, simulated Docker/stat/curl and actual temporary file copies, explicit rollback, custom status.sh retained, backend mismatch rejected |
+| `selftest-v2731.py` | PASS, original hotfix regression with mock MediaMTX API |
+| `selftest-v271.py` | PASS, original health checks/fallback |
+| `selftest-multisource.py` | PASS, source isolation/config backup |
+| `selftest-v272.py` | PASS, event provider regression; local SOAP/HA/webhook, real synthetic FFmpeg, MQTT mock |
+| `selftest-v273.py` | PASS, real generated media/ffprobe, Smart Playback backend |
+| SHA-256 unchanged files | PASS, baseline manifest includes server.py, nginx.conf, installers, cleanup, original status.sh and other original scripts |
+
+Scope limits: no production HA1 access, no live DVR or EZVIZ access, no real Safari/iPhone, no real Docker mount upgrade in this environment. Browser uses mock API and blank iframe (no actual streaming). Storage persistence test uses a localStorage stub because direct browser navigation in development environment is restricted. Dynamic rows may still rebuild on genuine data/registry changes. Elapsed task feedback is based on the existing handler promise, not exact remote job progress. No claim all possible operations were browser-end-to-end tested. User-side acceptance required. No change to engine version or new event/recording features.
+
+---
+
+# Historical engine test results (v2.7.3/2.7.3.1)
+
 # Mini NVR v2.7.3 RC — Test Results
 
 Source: extracted `mini-nvr-2.7.2.zip`, modified playback backend/UI only, preserved installer/service/event provider/recording logic. Version 2.7.3. Development environment, temporary generated video and local mock services; no production camera/HA1 credentials or files used. No claim of production certification.

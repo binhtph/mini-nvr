@@ -1,3 +1,46 @@
+# Mini NVR v2.8 — Modern UI/UX Edition (Release Candidate)
+
+**UI release 2.8 / Engine 2.7.3.1.** Only the Web UI changes. Original backend, installer, MediaMTX, Nginx routing, recording, event providers, cleanup, authentication and API are byte-identical to the baseline. No extra dependency, CDN or runtime. Original `status.sh` in the full source archive is unchanged; the UI-only upgrade preserves the already installed Diagnostics 1.1 (or any local status script).
+
+## Upgrade UI only (recommended for existing 2.7.3.1 HA1)
+
+Extract this ZIP into a directory separate from the installed project. Run as root:
+
+```bash
+bash upgrade-ui.sh --project-dir /home/binh/mini-nvr
+```
+
+Preflight checks: canonical project, version 2.7.3.1/2.8, SHA-256 of runtime backend matches the baseline, running Nginx directory bind and device/inode, backend health and HTTP 401 without viewer credentials. If the preflight fails, stop and investigate rather than bypass the checks. The script backs up the original three UI files and VERSION to `backups/ui/<timestamp>-<id>`, replaces static assets individually, verifies the running Nginx view and health, then reports the backup path and exact rollback command. It does not restart services, alter config or overwrite status.sh. Close existing UI tabs while applying; reload with Ctrl+F5 when done. Static files are atomically replaced individually, not as a single multi-file transaction; a reload during the short deployment window can see mixed assets. Existing recording is unaffected by a browser reload; the viewer may reconnect. Backend reports 2.7.3.1 by design.
+
+Rollback using the exact path printed by the upgrade:
+
+```bash
+bash upgrade-ui.sh --project-dir /home/binh/mini-nvr --rollback /home/binh/mini-nvr/backups/ui/EXACT_BACKUP_DIRECTORY
+```
+
+Do not use `backend/rollback.sh` for UI-only rollback: that is the separate full-install rollback. The original full install/fresh install scripts are retained for new installations; they restart services and can replace a custom status.sh. They are not recommended for upgrading the running HA1 from 2.7.3.1 just for this UI release.
+
+## UI changes
+
+- Light, Dark, System theme stored per browser; follows system theme in System mode. Sidebar collapses; phone menu collapses after navigation. Inline original outline SVG icons, no extra Nginx routes or font dependency.
+- Compact header and summary strip; camera filters collapse; desktop multi-camera viewport sizing; mobile stacked view. Existing 1/4/8 modes and stream requests remain unchanged. Playback video placed first, timeline, original player controls and all download modes remain available. Aspect controls are a disclosure. Configuration, quota/delete and event source forms use inline expandable sections (not modal drawers), with original validation and confirmation flows. Click Add source/Edit to expand event editor.
+- Async action buttons display spinner and elapsed time in a nonblocking task indicator; same action key is guarded while its existing promise is pending. No artificial success, no automatic retries. Stop and navigation remain available. Existing backend notices become dismissible toasts (retained until dismissed or replaced, including diagnostic results). Video wait feedback uses browser events; live viewer opening does not certify decoded frames. Actual backend or network duration is unchanged.
+- Status refresh remains 10s, playback refresh 30s. Existing live iframe is not rebuilt for theme/layout chrome changes. Configuration row DOM is retained when its displayed fields do not change; manual camera options are not replaced if identical. This does not guarantee unsaved inputs survive a genuine camera registry/mapping change; existing rebuild semantics remain.
+
+## Acceptance on HA1
+
+1. Verify `cat VERSION` -> 2.8; `curl -fsS http://127.0.0.1:8091/nvr/health`; `./status.sh --deep --since 60` if Diagnostics 1.1 is installed. Verify MediaMTX and backend remain running, FFmpeg PID unchanged if stream stable.
+2. Desktop: theme switch / system preference / browser reload, sidebar, 1/4/8 layout, filter, SD/HD, smart audio, fullscreen, camera status and Live View stop.
+3. Playback: CAM09 EVENT_SD or EVENT_HD, CAM10 and mixed recordings; Auto, manual, skip gaps, calendar, timeline, MP4 Range, Blob, downloads, audio and aspect. Test real iPhone/Safari separately.
+4. Admin: save/test with mock or spare camera only, delayed feedback, error, cancel, no duplicate POST, refresh while editing, event provider controls, quota and destructive actions only on disposable data, export/import on separate test instance.
+5. Rollback UI using the printed backup only if required. Confirm VERSION and three assets, recording still healthy. Do not force test with real recordings or erase any production data.
+
+Automated tests and baseline manifest: `TEST-RESULTS.md`, `BASELINE-SHA256SUMS`, `UI-SHA256SUMS`, `selftest-ui-v28.py`, `selftest-ui-deploy.py`. Tests require optional development Chromium/Playwright; nothing new is required on HA1. Real deployment and Safari playback remain unverified.
+
+---
+
+# Historical v2.7.3 / v2.7.3.1 engine documentation (retained)
+
 # Mini NVR v2.7.3 — Smart Playback Engine (release candidate)
 
 Lightweight Linux RTSP NVR — MediaMTX 1.21.4, Python, Nginx, FFmpeg. This release is an in-place upgrade from v2.7.2 (`VERSION=2.7.3`), with Auto Playback, unified SD/HD timeline/calendar, gap handling and event-filtered downloads. It preserves the seven v2.7.2 Event Providers, ISAPI health checks, conservative fallback, recording/audio/storage features and installer lifecycle. See section 13 for Vietnamese Smart Playback setup and acceptance and section 12 for event provider configuration. Local test results are in TEST-RESULTS.md; real HA1/browser acceptance is required.
