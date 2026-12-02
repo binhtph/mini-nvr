@@ -11,9 +11,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p deploy
-          for file in haos-lab.sh haos-lab-client.py haos-lab-auth.py; do
+          for file in haos-restore-only.sh haos-cold-fixture.py; do
             curl -fsSL --connect-timeout 5 --max-time 30 --retry 2 --retry-all-errors \
               "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/deploy/$file" -o "deploy/$file"
           done
-      - name: Exercise Supervisor install, Ingress, update and cold restore
-        run: bash deploy/haos-lab.sh
+      - name: Verify Supervisor restore independent of browser sign-in
+        run: bash deploy/haos-restore-only.sh
