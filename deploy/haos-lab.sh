@@ -72,7 +72,28 @@ wait_vm() {
 supervisor_post() {
   local port=$1 endpoint=$2
   guest "$port" 'token=$(docker exec hassio_cli printenv SUPERVISOR_TOKEN); test -n "$token"; ' \
-    "curl -fsS -H \"Authorization: Bearer \$token\" -H 'Content-Type: application/json' -d @- http://172.30.32.2$endpoint"
+    "curl -fsS --max-time 180 -H \"Authorization: Bearer \$token\" -H 'Content-Type: application/json' -d @- http://172.30.32.2$endpoint"
+}
+start_app() {
+  local port=$1 state
+  state=$(guest "$port" "ha apps info $slug --raw-json" | jq -r '.data.state')
+  if [[ "$state" != started ]]; then
+    if ! supervisor_post "$port" "/addons/$slug/start" <<< '{}' > app-start.json; then
+      echo "Start API did not return success; checking container state"
+    fi
+  fi
+  for attempt in {1..45}; do
+    state=$(guest "$port" "ha apps info $slug --raw-json" 2>/dev/null | jq -r '.data.state' || true)
+    if [[ "$state" == started ]]; then
+      echo "PASS Supervisor App state started"
+      return 0
+    fi
+    sleep 3
+  done
+  echo "Supervisor state after start: $state"
+  guest "$port" "docker ps -a --format '{{.Names}} {{.Status}}' | grep -F '$slug' || true"
+  guest "$port" "docker logs --tail 12 app_$slug 2>&1" | grep -iE 'mount|storage|invalid|fatal|not found|error' || true
+  return 1
 }
 set_manifest() {
   local port=$1 version=$2
@@ -109,7 +130,7 @@ restore() {
   guest "$port" "cat > $backup_path/$backup_slug.tar" < "$name.tar"
   guest "$port" "ha backups reload >/dev/null; ha backups restore $backup_slug --app $slug >/dev/null"
   if [[ "$(guest "$port" "ha apps info $slug --raw-json" | jq -r '.data.state')" != started ]]; then
-    guest "$port" "ha apps start $slug >/dev/null"
+    start_app "$port"
   fi
 }
 
@@ -135,7 +156,7 @@ set_manifest "$source_ssh" 2.9.0-beta.3
 guest "$source_ssh" "ha store apps install $slug >/dev/null"
 jq -n --rawfile secret admin '{options:{admin_password:($secret|gsub("[[:space:]]";"")),quota_gib:2,direct_web:false,timezone:"Etc/UTC",log_level:"info"}}' |
   supervisor_post "$source_ssh" "/addons/$slug/options" | jq -e '.result == "ok"' >/dev/null
-guest "$source_ssh" "ha apps start $slug >/dev/null"
+start_app "$source_ssh"
 client "$source_ssh" "$source_web" 2.9.0-beta.3 setup
 backup "$source_ssh" before-update
 
