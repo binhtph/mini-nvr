@@ -1,0 +1,40 @@
+name: Mini NVR regression
+on:
+  push:
+    branches: ['release/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare test tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg
+          python3 -m venv "$RUNNER_TEMP/nvr-tests"
+          "$RUNNER_TEMP/nvr-tests/bin/pip" install cryptography playwright
+          echo "$RUNNER_TEMP/nvr-tests/bin" >> "$GITHUB_PATH"
+          sudo ln -sf "$(command -v google-chrome)" /usr/bin/chromium
+      - name: Check package
+        run: |
+          python -m py_compile *.py
+          for script in *.sh; do bash -n "$script"; done
+          node --check web/nvr.js
+          sha256sum -c UI-SHA256SUMS
+          bash selftest-paths.sh
+      - name: Run regression suites
+        run: |
+          failures=0
+          for suite in selftest*.py; do
+            case "$suite" in
+              selftest-ui-deploy.py) continue ;; # Historical v2.8 UI-only installer
+              selftest-lifecycle.py) sudo "$(command -v python)" "$suite" || failures=1 ;;
+              *) python "$suite" || failures=1 ;;
+            esac
+          done
+          python selftest.py --hevc || failures=1
+          exit "$failures"

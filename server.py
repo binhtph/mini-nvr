@@ -1928,6 +1928,7 @@ class NVR:
 LOG_SOURCES=('backend','mediamtx','webui','cron','kernel','maintenance')
 LOG_LIMIT=96*1024
 LOG_LOCK=threading.Lock()
+DIAGNOSTICS_LOCK=threading.Lock()
 def log_command(source,minutes,lines):
     journal=['/usr/bin/journalctl','--no-pager','-o','short-iso','--since',f'{minutes} minutes ago','-n',str(lines)]
     if source in ('mediamtx','webui'):
@@ -1949,7 +1950,7 @@ def redact_log(raw):
         result.append(line[:2000])
     return '\n'.join(result)
 
-def read_log_command(args,timeout=6):
+def read_log_command(args,timeout=6,accepted_codes=(0,)):
     import selectors
     out=bytearray(); truncated=False
     try:
@@ -1970,7 +1971,7 @@ def read_log_command(args,timeout=6):
             except (TimeoutError,subprocess.TimeoutExpired):
                 proc.kill();proc.wait();return {'ok':False,'text':'Log command timed out','truncated':False}
         raw=bytes(out[:LOG_LIMIT]); raw=raw.rpartition(b'\n')[0] if truncated else raw
-        return {'ok':code==0 or truncated,'text':redact_log(raw.decode('utf-8','replace')),'truncated':truncated}
+        return {'ok':code in accepted_codes or truncated,'text':redact_log(raw.decode('utf-8','replace')),'truncated':truncated}
     except OSError:return {'ok':False,'text':'Log command unavailable','truncated':False}
 
 def system_logs(data):
@@ -1982,6 +1983,21 @@ def system_logs(data):
         sources=LOG_SOURCES if source=='all' else (source,)
         return {'time':time.time(),'minutes':minutes,'lines':lines,'sections':[{'source':key,**read_log_command(log_command(key,minutes,lines))} for key in sources]}
     finally:LOG_LOCK.release()
+
+def quick_diagnostics(cfg, data):
+    if data:
+        raise Problem('Quick Diagnostics không nhận tham số.')
+    if not DIAGNOSTICS_LOCK.acquire(blocking=False):
+        raise Problem('Diagnostics đang chạy.',409)
+    try:
+        base=Path(cfg['_configFile']).resolve().parent.parent
+        args=['/bin/bash',str(base/'status.sh'),'--project-dir',str(base),'--stdout-only']
+        report=read_log_command(args,timeout=120,accepted_codes=(0,1,2))
+        if not report['ok'] or (not report['truncated'] and '===== SUMMARY =====' not in report['text']):
+            raise Problem('Quick Diagnostics không hoàn tất. Kiểm tra status.sh từ runtime.',503)
+        return report
+    finally:
+        DIAGNOSTICS_LOCK.release()
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version='HTTP/1.1'
@@ -2073,6 +2089,9 @@ class Handler(BaseHTTPRequestHandler):
                 except (ValueError,AssertionError,TypeError):raise Problem('Invalid webhook body')
                 return self.send_data(self.n.events.webhook(match[1],token,data))
             data=self.request_body()
+            if p=='/nvr/system/diagnostics':
+                if not self.n.admin_session(self.admin_cookie(),True): raise Problem('Cần đăng nhập Admin để chạy Diagnostics.',403)
+                return self.send_data(quick_diagnostics(self.n.cfg,data))
             if p=='/nvr/system/logs':
                 if not self.n.admin_session(self.admin_cookie(),True): raise Problem('Cần đăng nhập Admin để xem log.',403)
                 return self.send_data(system_logs(data))

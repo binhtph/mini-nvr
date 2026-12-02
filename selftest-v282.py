@@ -41,4 +41,15 @@ with tempfile.TemporaryDirectory() as tmp:
    try:assert req('system/logs',data,cookie)[0]==409
    finally:server.LOG_LOCK.release()
   print('PASS loopback Admin-only API, CSRF, fixed argv, limits, bundle, single-flight')
+  route='system/diagnostics'
+  assert req(route,{})[0]==403
+  assert req(route,{},cookie,csrf=False)[0]==403
+  assert req(route,{},cookie,origin='http://evil.invalid')[0]==403
+  assert req(route,{'deep':True},cookie)[0]==400
+  with patch.object(server,'read_log_command',return_value={'ok':True,'text':'===== SUMMARY =====\nOVERALL: WARN','truncated':False}) as run:
+   status,report,_=req(route,{},cookie)
+   assert status==200 and 'OVERALL: WARN' in report['text']
+   run.assert_called_once_with(['/bin/bash',str(d/'status.sh'),'--project-dir',str(d),'--stdout-only'],timeout=120,accepted_codes=(0,1,2))
+   with server.DIAGNOSTICS_LOCK: assert req(route,{},cookie)[0]==409
+  print('PASS Diagnostics authorization, fixed Quick invocation and concurrency')
  finally:srv.shutdown();srv.server_close()

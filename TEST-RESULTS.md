@@ -1,3 +1,63 @@
+# Mini NVR v2.8.3.1 — Diagnostics 1.2
+
+Linux regression chạy trên GitHub Actions ở nhánh candidate. Xem kết quả theo commit trong workflow Mini NVR regression. Các ca Diagnostics dùng runtime tạm, mẫu log, mock subprocess và HTTP loopback. UI dùng Chromium với API mô phỏng. Các suite video chạy FFmpeg trên media tổng hợp. Chưa nghiệm thu runtime HA1 và soak 24 giờ của bản này.
+
+# Kết quả audit tiếp quản — Mini NVR v2.8.3
+
+Ngày 02/12/2026 (UTC+07). Baseline `b3b50eb10cb4038a021b691fd9a0ade216135c2a`. Phần đầu ghi kết quả đợt tiếp quản. Báo cáo release gốc và lịch sử được giữ ở dưới.
+
+## Đối chiếu GitHub, ZIP và HA1
+
+| Đối tượng | Bằng chứng | Kết luận |
+| --- | --- | --- |
+| GitHub | `git ls-remote` trả cùng SHA cho `HEAD`, `refs/heads/main` và `refs/tags/v2.8.3`. | Khớp commit checkout chính thức. |
+| Checkout chính thức | 56 tệp tracked khớp byte với blob Git của `HEAD` tại thời điểm audit. | Đối chiếu hoàn tất tại nguồn. |
+| ZIP và bản giải nén | 54 tệp ZIP trùng bản giải nén và blob repo tương ứng. `BASELINE-SHA256SUMS` và `selftest-ui-deploy.py` chỉ có trong repo. ZIP SHA-256 là `3bf7ad875d5805efff87f1de2217d1fd929d3707bdb1a60e06d8815113b9da75`. | ZIP kiểm kê được và phần giao khớp từng byte. |
+| Manifest và version | `UI-SHA256SUMS` 3 mục và `UNCHANGED-FROM-V282-SHA256SUMS` 41 mục đều khớp. `VERSION`, Header và Footer ở source là `2.8.3`. `status.sh` giữ nội dung từ `e89137f`. | Xác nhận ở source. Manifest cũ dùng để tham chiếu lịch sử. |
+| HA1, Quick 12:16:57 | Báo cáo chạy từ source checkout `/root/src/mini-nvr`, in `VERSION 2.8.3`. Log cho thấy MediaMTX `1.21.4`, 20 runtime path, backend/cron/Docker active, Web UI trả 401 khi chưa xác thực, health và storage health OK. | Quan sát thực tế tại một thời điểm. `VERSION` trong báo cáo lấy theo source checkout. |
+| HA1, đối chiếu trực tiếp | SSH đã tới được HA1. Xác thực không tương tác của tài khoản khả dụng bị từ chối. | Chưa lấy được commit trên HA1, `VERSION` của runtime, checksum các tệp đã cài hoặc HTML Header/Footer sau install. Quy trình đối chiếu chỉ đọc nằm trong [DEPLOYMENT.md](DEPLOYMENT.md). |
+
+Nguồn lịch sử gồm Git, README, báo cáo test gốc và các chat ChatGPT [Giải pháp lưu Hikvision từ xa](https://chatgpt.com/c/6b0be09d-683c-83ec-b676-68464194076c) và [Sửa mapping Software Motion](https://chatgpt.com/c/6b0eb4fd-d370-83ec-85d6-5e4dc776a697). Công cụ không trả nội dung tệp đính kèm trong các lượt chat đó. Log HA1 12:16 được đọc từ tệp có sẵn trong workspace.
+
+## Kiểm tra chạy trong đợt tiếp quản
+
+| Nhóm | Môi trường và kết quả |
+| --- | --- |
+| Python | PASS, biên dịch cú pháp trong bộ nhớ 29 tệp `.py` của ZIP và Python nhúng trong `status.sh` trên Windows. |
+| Shell | PASS `bash -n` cho các script của ZIP qua Git Bash. `selftest-paths.sh` dừng với `Unexpected valid symlink` trên Git Bash/Windows. Cần chạy lại ở Linux để kiểm chứng ngữ nghĩa symlink. |
+| JavaScript | PASS, Node VM parse `web/nvr.js`. |
+| Engine theo source | PASS, AST c?a 11 h?m tr?ng y?u gi? nguy?n t? tag `v2.7.3.1`, g?m SD keepalive, apply/reconcile, Software Motion worker, quy?t ??nh event, Smart Playback step, quota v? guard. `cleanup.py` tr?ng t?ng byte. ??y l? ??i chi?u t?nh. |
+| Python functional | Chặn bởi Windows thiếu `fcntl` khi thử `temperature`, `v2731`, `v283`, `v282`, `v271`, `aspect`, `multisource`, `dynamic`, `config`, `v27`. `backup-archive` dừng do thiếu `os.O_NOFOLLOW`. Cần Linux để đánh giá chức năng. |
+| Browser và media tổng hợp | Chưa chạy trong đợt này. Cần Playwright Chromium và FFmpeg/ffprobe trên môi trường test. |
+| HA1, mẫu có sẵn | Quick `PASS=22`, `WARN=2`, `FAIL=3`, `SKIP=2`, `INFO=2`. Ba FAIL là status timeout, storage config và cleanup cron. Camera diagnostics bị skip do status API timeout. Có 4 lần `cam09hd` đóng path trong mẫu 10 phút, `thermal_zone0` 75.0°C. |
+
+## Ma trận hồi quy Linux trước release
+
+Chạy từ checkout hoặc bundle test cô lập. Fixture dùng tệp tạm và dịch vụ test. Repo có thêm `selftest-ui-deploy.py` của quy trình v2.8 UI-only, xem như kiểm tra lịch sử riêng khi bundle và đường triển khai tương thích.
+
+| Nhóm | Bộ test và tiêu chí |
+| --- | --- |
+| Syntax và release | `python3 -m py_compile *.py`, `bash -n` từng `.sh`, `node --check web/nvr.js`, diff review, manifest, `VERSION`/Header/Footer. |
+| Recording, storage, bảo mật | `selftest.py` thường và `--hevc`, `selftest-dynamic.py`, `selftest-v25.py`, `selftest-config.py`, `selftest-aspect.py`. Kiểm tra quota/guard, dữ liệu cũ, HTTP Range/HLS, quyền và tệp đang ghi. |
+| Event và stability hotfix | `selftest-v27.py`, `selftest-v271.py`, `selftest-v272.py`, `selftest-v2731.py`, `selftest-multisource.py`, `selftest-event-https.py`. Kiểm tra provider, namespace, post/fallback và SD keepalive qua đổi `record`. |
+| Playback và audio | `selftest-v26.py`, `selftest-v273.py`. Dùng media tổng hợp thật để kiểm tra SD/HD, lịch, gap, remux và audio. |
+| Backup và vòng đời | `selftest-paths.sh`, `selftest-backup-archive.py`, `selftest-lifecycle.py`. Diễn tập cài/rollback cùng mount thật ở staging để kiểm chứng tích hợp. |
+| Quản trị và diagnostics | `selftest-v281.py`, `selftest-v282.py`, `selftest-v283.py`, `selftest-temperature.py`. Dùng loopback và mock theo báo cáo từng test. Diagnostics 1.2 cần fixture riêng theo [ROADMAP.md](ROADMAP.md). |
+| UI fixture | Chạy `selftest-ui.py`, `selftest-ui-v273.py`, `selftest-ui-v28.py`, `selftest-ui-v281.py`, `selftest-ui-v282.py`, `selftest-ui-v283.py` bằng Playwright Chromium. API/player thử bằng fixture. |
+
+## Nghiệm thu HA1 24 giờ — đang chờ
+
+Sau khi quản trị viên xác nhận đúng runtime, ghi mốc bắt đầu/kết thúc và phiên bản. Chụp Quick đầu kỳ, khi có sự cố và cuối kỳ. Theo dõi health/status latency, CPU/RAM/swap/nhiệt độ, restart/OOM, storage mount và cron guard. Kiểm tra dung lượng thực, quota và file recording mới trong kỳ.
+
+- Xác minh 10 camera và 20 path theo cấu hình. Mở Live View SD/HD có chủ đích, phân biệt OnDemand idle, RTSP online và HLS phát được.
+- CAM10 Software Motion qua idle, motion và post-recording, kiểm tra `sourceOnDemand=false` của SD, độ ổn định worker, clip mới và Playback. Nếu quản trị viên thực hiện Reconnect, ghi path đích, kết quả phục hồi và tình trạng camera còn lại.
+- CAM09 HD qua chuyển Event Recording. Ghi timestamp, mode, event phase, path closing và clip ở biên trước/sau chuyển đổi. Kiểm tra Playback thủ công và Smart Playback có gap và chuyển SD/HD.
+- Xác nhận playback trên trình duyệt dùng thực tế, gồm Safari/iPhone nếu nằm trong môi trường vận hành. Báo rõ các thiết bị chưa thử.
+- Ghi sự cố, thời gian, ảnh hưởng tới live/recording và hành động vận hành. Chốt trạng thái 24 giờ khi có đủ bằng chứng chức năng, dịch vụ và storage cho toàn kỳ. Ghi riêng mọi ca chưa thử hoặc hồi quy chưa xử lý.
+
+---
+
+
 # Mini NVR v2.8.3 — Test report
 
 Baseline: exact mini-nvr-2.8.2.zip. Reconnect API, CPU/SoC sysfs metric, per-stream actions, timestamp summary, version synchronization, installer lock lifecycle. No change to existing recording, event, playback, quota or cleanup algorithms. Diagnostic status.sh identical to standalone 1.1.

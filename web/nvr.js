@@ -37,7 +37,7 @@ function percent(n,d){return d?Math.max(0,Math.min(100,n/d*100)):0;}
 function notice(s,bad=false){$('notice').hidden=!s;$('notice').textContent=s;$('notice').className=bad?'bad':'';}
 async function api(path,body,signal){const options={cache:'no-store',signal};if(body!==undefined){options.method='POST';options.headers={'Content-Type':'application/json','X-NVR-Action':'1'};options.body=JSON.stringify(body);}const r=await fetch('/nvr/'+path,options);let j;try{j=await r.json();}catch{throw Error('HTTP '+r.status);}if(!r.ok){if(r.status===403&&body?.adminPassword===true)adminIndicator(false);throw Error(j.error||'HTTP '+r.status);}return j;}
 let adminPending=null;
-function adminIndicator(active){$('adminSession').textContent=active?'Admin Logout':'Admin Login';$('adminSession').dataset.active=active?'1':'0';}
+function adminIndicator(active){$('adminSession').textContent=active?'Admin Logout':'Admin Login';$('adminSession').dataset.active=active?'1':'0';if(!active) $('diagnosticsOutput').textContent='Chưa chạy.';}
 async function sessionStatus(){try{const r=await api('auth/status',{});adminIndicator(r.active);return r.active;}catch(e){adminIndicator(false);notice(e.message,true);return false;}}
 function askAdmin(){return new Promise(resolve=>{const dialog=$('adminDialog'),input=$('adminInput');input.value='';dialog.returnValue='cancel';dialog.addEventListener('close',()=>{const value=dialog.returnValue==='ok'?input.value:null;input.value='';resolve(value);},{once:true});dialog.showModal();input.focus();});}
 // Existing call sites use a truthy marker only. Password goes to auth/login once; cookie is HttpOnly.
@@ -276,7 +276,7 @@ function cameraLogButton(path,compact=false){const b=button(compact?'≡':'Logs'
 async function reconnectStream(path){if(reconnectBusy)return;reconnectBusy=true;try{if(!confirm('Reconnect '+path+'? Live View / ghi hình của stream này có thể gián đoạn ngắn. Không đổi Recording Mode. Tiếp tục?'))return;if(!await adminPassword())return;const j=await api('cameras/reconnect',{path,confirm:'RECONNECT '+path});if(j.path!==path||!['online','ondemand','unverified'].includes(j.state))throw Error('Không xác nhận được kết quả reconnect');notice(path+' · '+j.message,j.state==='unverified');
  if(j.state!=='unverified'&&state.tab==='live'){for(const f of $('liveGrid').querySelectorAll('iframe')){if(f.dataset.camera+(f.dataset.quality==='hd'?'hd':'')!==path)continue;stopAudioRelay();f.src=`/live/${path}/?autoplay=true&muted=true`;}}
  await refreshStatus();}catch(e){notice(path+' · '+e.message+' · Không tự gửi lại.',true);}finally{reconnectBusy=false;}}
-async function openCameraLogs(path){switchTab('system');systemView(true);$('logSource').value='mediamtx';$('logMinutes').value='10';$('logLines').value='500';$('logLevel').value='all';$('logSearch').value=path;$('logSource').onchange();await loadLogs(true);}
+async function openCameraLogs(path){switchTab('system');systemView('systemLogsView');$('logSource').value='mediamtx';$('logMinutes').value='10';$('logLines').value='500';$('logLevel').value='all';$('logSearch').value=path;$('logSource').onchange();await loadLogs(true);}
 function matchesLog(line,search){if(!search)return true;if(/^cam[0-9]{2}(?:hd)?$/.test(search))return new RegExp('\\b'+search+'\\b','i').test(line);return line.toLowerCase().includes(search);}
 function timestampSummary(snapshot,search){const out=$('timestampSummary');out.hidden=true;out.textContent='';if(!snapshot)return;const sec=snapshot.sections.find(x=>x.source==='mediamtx'&&x.ok);if(!sec)return;let hls=0,late=0,other=0;for(const line of String(sec.text||'').split('\n')){if(!matchesLog(line,search))continue;if(/sample timestamp is impossible to handle/i.test(line))hls++;else if(/received too late, discarding/i.test(line))late++;else if(/DTS is greater than PTS|non.monotonic|timestamp.*(?:error|invalid)/i.test(line))other++;}out.hidden=false;out.dataset.tone=hls||late>=10||other?'warn':'ok';out.textContent=`Timestamp (mẫu log đã tải, có giới hạn): HLS ${hls} · Recorder late ${late} · Other ${other}. ${hls||late>=10||other?'Kiểm tra stream; chỉ reconnect thủ công nếu lỗi kéo dài.':'Không phát hiện cụm lỗi trong mẫu này.'}`;}
 const logNames={backend:'Backend',mediamtx:'MediaMTX',webui:'Nginx / Web UI',cron:'Cron / cleanup',kernel:'Kernel / storage',maintenance:'Service restart'};
@@ -285,8 +285,31 @@ function logParams(){return {source:$('logSource').value,minutes:Number($('logMi
 function logLevel(line){if(/\b(?:ERR|ERROR|FATAL|CRIT|PANIC)\b|out of memory|DTS is greater|I\/O error/i.test(line))return 'error';if(/\b(?:WAR|WARN|WARNING)\b/i.test(line))return 'warn';if(/\b(?:INF|INFO|NOTICE)\b/i.test(line))return 'info';return 'other';}
 function renderLogs(){const out=$('logOutput'),scroll=out.scrollTop,filter=$('logLevel').value,search=$('logSearch').value.toLowerCase().trim();out.replaceChildren();let count=0;timestampSummary(logSnapshot,search);if(!logSnapshot){out.textContent='—';return;}const frag=document.createDocumentFragment();for(const section of logSnapshot.sections){const title=document.createElement('div');title.className='log-heading';title.textContent=(logNames[section.source]||section.source)+(section.ok?'':' · unavailable')+(section.truncated?' · truncated':'');frag.append(title);for(const line of String(section.text||'').split('\n')){if(!line)continue;const level=logLevel(line);if(section.ok&&((filter!=='all'&&filter!==level)||!matchesLog(line,search)))continue;const row=document.createElement('div');row.className='log-line '+(section.ok?level:'error');row.textContent=line;frag.append(row);count++;}}out.append(frag);out.scrollTop=scroll;$('logMeta').textContent=`${wall(logSnapshot.time)} · ${count} dòng hiển thị · ${logSnapshot.minutes} phút · tối đa ${logSnapshot.lines} dòng/nguồn`;}
 async function loadLogs(interactive){if(logBusy)return;const params=logParams();if(!interactive&&(!$('logAuto').checked||state.tab!=='system'||document.querySelector('.log-panel').hidden||params.source==='all'||logKey!==JSON.stringify(params)))return;const generation=logEpoch;logBusy=true;$('loadSystemLogs').disabled=true;$('loadSystemLogs').setAttribute('aria-busy','true');$('logMeta').textContent='Đang đọc log…';try{if(interactive){if(!await adminPassword())throw Error('Cần đăng nhập Admin.');}else if($('adminSession').dataset.active!=='1'){ $('logAuto').checked=false;throw Error('Phiên Admin đã hết hạn.'); }const j=await api('system/logs',params);if(!Array.isArray(j.sections))throw Error('API log không hợp lệ');if(generation!==logEpoch||JSON.stringify(params)!==JSON.stringify(logParams())||$('adminSession').dataset.active!=='1')return;logSnapshot=j;logKey=JSON.stringify(params);renderLogs();$('copySystemLogs').disabled=false;$('downloadSystemLogs').disabled=false;}catch(e){if(generation!==logEpoch)return;$('logAuto').checked=false;$('logMeta').textContent='Không đọc được log: '+e.message;logSnapshot=null;logKey=null;timestampSummary(null,'');$('logOutput').textContent='—';$('copySystemLogs').disabled=true;$('downloadSystemLogs').disabled=true;}finally{logBusy=false;$('loadSystemLogs').disabled=false;$('loadSystemLogs').removeAttribute('aria-busy');}}
-function systemView(logs){document.querySelectorAll('#system .system-overview').forEach(e=>e.hidden=logs);document.querySelector('#system .log-panel').hidden=!logs;for(const [id,active] of [['systemOverview',!logs],['systemLogsView',logs]]){$(id).classList.toggle('active',active);$(id).setAttribute('aria-pressed',String(active));} }
-$('systemOverview').onclick=()=>systemView(false);$('systemLogsView').onclick=()=>systemView(true);
+function systemView(view){
+    document.querySelectorAll('#system .system-overview').forEach(e=>e.hidden=view!=='systemOverview');
+    document.querySelector('#system .log-panel').hidden=view!=='systemLogsView';
+    $('diagnosticsPanel').hidden=view!=='systemDiagnostics';
+    for(const id of ['systemOverview','systemLogsView','systemDiagnostics']){
+        $(id).classList.toggle('active',id===view);
+        $(id).setAttribute('aria-pressed',String(id===view));
+    }
+}
+for(const id of ['systemOverview','systemLogsView','systemDiagnostics']) $(id).onclick=()=>systemView(id);
+$('runDiagnostics').onclick=async()=>{
+    const button=$('runDiagnostics'), output=$('diagnosticsOutput');
+    button.disabled=true;
+    try{
+        if(!await adminPassword()) return;
+        output.textContent='Đang kiểm tra…';
+        const report=await api('system/diagnostics',{});
+        if($('adminSession').dataset.active==='1')
+            output.textContent=(report.truncated?'Báo cáo chưa đầy đủ (giới hạn dung lượng).\n':'')+report.text;
+    }catch(error){
+        output.textContent=error.message;
+    }finally{
+        button.disabled=false;
+    }
+};
 $('loadSystemLogs').onclick=()=>loadLogs(true);uiWrap($('loadSystemLogs'),'static:logs');for(const id of ['logSearch','logLevel'])$(id).oninput=renderLogs;
 for(const id of ['logSource','logMinutes','logLines'])$(id).onchange=()=>{logEpoch++;$('logAuto').checked=false;logSnapshot=null;logKey=null;timestampSummary(null,'');$('logOutput').textContent='—';$('logMeta').textContent='Bấm Đọc log để tải lựa chọn mới.';$('copySystemLogs').disabled=true;$('downloadSystemLogs').disabled=true;};
 $('logAuto').onchange=()=>{if($('logAuto').checked&&(!logSnapshot||$('logSource').value==='all')){$('logAuto').checked=false;notice('Đọc một nguồn log trước khi bật Auto refresh.');}};

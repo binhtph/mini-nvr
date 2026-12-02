@@ -1,3 +1,11 @@
+# Mini NVR v2.8.3.1 — Diagnostics 1.2
+
+Trong **System → Diagnostics**, đăng nhập Admin rồi chọn **Chạy Quick**. Báo cáo dùng cùng script với CLI, chạy trong quyền của backend, với log 10 phút và giới hạn 96 KiB / 120 giây. Quick thụ động với các stream OnDemand. Deep dùng CLI và có thể đánh thức camera.
+
+Từ checkout hoặc runtime, chạy `bash status.sh`. CLI tìm runtime qua marker của bản đã cài hoặc config của tiến trình mini-nvr.service. Dùng `bash status.sh --project-dir "$RUNTIME_DIR" --deep --since 60` khi cần chọn đích hoặc probe RTSP. CLI mặc định lưu báo cáo 0600 tại /tmp. Báo cáo Web chỉ trả về trình duyệt. Khi status API timeout, camera diagnostics hiện SKIP.
+
+Nâng cấp từ thư mục source đã xác minh bằng `sudo bash install.sh --project-dir "$RUNTIME_DIR"` trong cửa sổ bảo trì. Dùng full installer để cập nhật đồng thời script, backend và UI. Kiểm tra Header/Footer 2.8.3.1, chạy Quick từ Web và CLI, đối chiếu trạng thái thực tế. Xem DEPLOYMENT.md và TEST-RESULTS.md. Các mục sau ghi lịch sử phát hành.
+
 # Mini NVR v2.8.3 — Stream Recovery & CPU Temperature (Release Candidate)
 
 ## Upgrade từ v2.8.2 (ưu tiên phần này)

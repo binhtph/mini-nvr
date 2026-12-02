@@ -1,0 +1,46 @@
+# v2.8.3.1 — Diagnostics 1.2
+
+Thêm **System → Diagnostics** để Admin chạy và đọc báo cáo Quick. CLI nhận diện runtime, hiển thị OnDemand riêng và tổng hợp HLS timestamp, recorder late sample cùng lỗi timestamp khác theo từng path.
+
+# Changelog Mini NVR
+
+Lịch sử dưới đây dựa trên Git, README, báo cáo test và các chat đã truy được. Các mục mô tả thay đổi source. Bằng chứng thực tế và nghiệm thu còn mở được ghi tại [TEST-RESULTS.md](TEST-RESULTS.md).
+
+## v2.8.3 — 02/12/2026 — `b3b50eb`
+
+- Thêm Reconnect thủ công theo stream SD/HD và nút mở log lọc đúng path. Giữ nguyên Recording Mode khi yêu cầu reconnect. Ghi nhận lỗi phục hồi cấu hình và yêu cầu xác minh riêng HLS/recording.
+- Thêm tổng hợp HLS timestamp, recorder late sample và lỗi timestamp khác trong mẫu log MediaMTX được tải. CAM10 từng phục hồi sau tái kết nối RTSP theo bàn giao. Nguyên nhân gốc và độ ổn định dài hạn còn mở.
+- Thêm nhiệt độ CPU/SoC từ sysfs và đồng bộ Header/Footer theo `VERSION` trong installer và UI. Installer giữ maintenance lock qua vòng đời nâng cấp. Diagnostics 1.1 giống snapshot v2.8.2 đang dùng để đóng gói.
+
+## v2.8.2 — 02/12/2026 — `c49446a`, cập nhật repo `e89137f`
+
+- Thêm System Logs có giới hạn và redaction, menu theme, hostname động, biểu tượng tài nguyên, chỉ báo RTSP/OnDemand và quan sát lỗi HLS riêng trong Live View. Làm rõ quota mềm, hard cap và dung lượng trống trong UI.
+- Commit hậu tag `e89137f` sửa `status.sh` và `web/index.html`. Dùng đúng commit hoặc đúng ZIP khi đối chiếu lịch sử.
+
+## v2.8.1 — 02/12/2026 — `3f7a86d`
+
+- Thêm Diagnostics 1.1 và thao tác Admin restart Backend/MediaMTX có xác nhận, maintenance lock, hàng đợi và xác minh trạng thái sau restart. Luồng backup/rollback giữ cơ chế snapshot.
+
+## v2.8.0 — 02/12/2026 — `c54e2b9`
+
+- Hiện đại hóa UI, theme, sidebar, trạng thái tác vụ, chống gửi trùng và trải nghiệm mobile. Bản này có quy trình UI-only lịch sử và giữ engine 2.7.3.1.
+
+## v2.7.3.1 — 01/12/2026 — `d2341a0`, cập nhật repo `d8b750c`
+
+- Sửa vòng lặp đóng/mở RTSP path SD khi Software Motion và Event/Fallback đổi trạng thái. Tách nhu cầu giữ đầu vào detector khỏi cờ `record`. Chỉ PATCH giá trị thay đổi, dùng cùng chính sách cho apply và reconcile. Commit hậu tag `d8b750c` sửa `status.sh`.
+- Chat [Sửa mapping Software Motion](https://chatgpt.com/c/6b0eb4fd-d370-83ec-85d6-5e4dc776a697) ghi lại triệu chứng FFmpeg EOF và quyết định dùng SD để detect, có thể ghi HD theo Event Mode. Bản triển khai của quyết định này được đối chiếu với `server.py` và README mục 14.
+
+## v2.7.3 đến v2.3
+
+| Phiên bản | Thay đổi đã đưa vào source |
+| --- | --- |
+| v2.7.3 (`4cfe63f`) | Smart Playback Auto SD→HD→SD theo coverage, calendar/timeline hai luồng, bỏ qua hoặc dừng tại gap, giữ lựa chọn SD/HD thủ công và download theo file. |
+| v2.7.2 (`fc4c8f8`) | Event đa giao thức, Software Motion, Manual Recording, cấu hình nguồn riêng và fixture kiểm thử provider. |
+| v2.7.1 (`7f84efd`) | Kiểm tra ISAPI chỉ đọc, readiness theo motion/center/schedule và fallback khi provider chưa sẵn sàng. |
+| v2.7 (`19a408c`) | Các mode ghi theo VMD, post-recording, heartbeat, lịch sử, nhiều nguồn ISAPI cô lập và luồng backup/restore đầy đủ hơn. |
+| v2.6 (`2574925`) | Smart Audio, HLS Audio, recording calendar, remux tương thích khi tải hoặc phát. |
+| v2.5 (`383a4ab`) | Admin/session, bảo vệ thao tác xóa và live audio, công cụ di chuyển storage. |
+| v2.4 (`11dc4aa`, `6b9ebe7`, `4aee50d`) | Aspect ratio, bulk camera management, hotfix hiển thị và vận hành HD nhiều camera. |
+| v2.3 (`f7175b4`) | Mốc lịch sử Git sớm nhất trong checkout, với registry động, recording/playback, quản lý quota và triển khai qua shell. |
+
+Kế hoạch **v2.8.3.1 / Diagnostics 1.2** nằm trong [ROADMAP.md](ROADMAP.md).

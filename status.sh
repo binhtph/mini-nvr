@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Mini NVR detailed diagnostics, status tool 1.1 (v2.7.3.1 compatible).
+# Mini NVR Diagnostics 1.2
 set -u
 BASE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P) || exit 2
 exec python3 -u - "$BASE" "$@" <<'PY'
-import argparse, collections, datetime as dt, json, os, re, shutil, socket, subprocess, sys, tempfile, time
+import argparse, collections, contextlib, datetime as dt, json, os, re, shutil, socket, subprocess, sys, tempfile, time
 from pathlib import Path
 from urllib.request import build_opener, ProxyHandler, HTTPRedirectHandler
 from urllib.error import HTTPError
@@ -55,7 +55,11 @@ def http_code(port,path='/'):
 class Report:
     def __init__(self,fp): self.fp=fp; self.count=collections.Counter(); self.issues=[]
     def say(self,s=''):
-        s=redact(s); print(s,flush=True); self.fp.write(s+'\n'); self.fp.flush()
+        s=redact(s)
+        print(s,flush=True)
+        if self.fp is not None:
+            self.fp.write(s+'\n')
+            self.fp.flush()
     def section(self,s): self.say('\n===== '+s+' =====')
     def result(self,level,name,detail=''):
         self.count[level]+=1; self.say(f'[{level:5}] {name}'+(f' | {detail}' if detail else ''))
@@ -197,7 +201,8 @@ def cameras(r,s):
         desired={'SD':(True,False),'HD':(False,True),'BOTH':(True,True),'OFF':(False,False),'EVENT_SD':(active or fallback,False),'EVENT_HD':(fallback and not active,active),'SD_EVENT_HD':(True,active)}.get(mode)
         for i,x in enumerate(c.get('streams') or []):
             p=x.get('path'); state=x.get('state'); rec=x.get('record'); on=x.get('onDemand'); recent=x.get('recent'); tracks=x.get('tracks') or []
-            detail=f'state={state} record={rec} onDemand={on} recent={recent} files={x.get("files")} size={num(x.get("bytes"),M)} MiB last={timestamp(x.get("last"))} tracks={", ".join(map(str,tracks)) or "-"}'
+            label='ONDEMAND' if state=='IDLE' and on is True and rec is False else state
+            detail=f'state={label} record={rec} onDemand={on} recent={recent} files={x.get("files")} size={num(x.get("bytes"),M)} MiB last={timestamp(x.get("last"))} tracks={", ".join(map(str,tracks)) or "-"}'
             if state in ('UNAVAILABLE','ARCHIVED'):
                 if desired and i<len(desired) and desired[i]: r.result('FAIL',p or n,'required stream unavailable')
                 else: r.result('SKIP',p or n,detail)
@@ -241,14 +246,25 @@ def logs(r,minutes):
     if rc: r.result('WARN','MediaMTX logs',out)
     else:
         resets=collections.Counter(); errors=collections.Counter(); warnings=collections.Counter(); interesting=[]
+        timestamps=collections.defaultdict(collections.Counter)
         for line in out.splitlines():
-            m=re.search(r'\[path (cam\d{2}(?:hd)?)\]',line); p=m.group(1) if m else '(global)'
+            m=re.search(r'\[(?:path|muxer) (cam\d{2}(?:hd)?)\]',line); p=m.group(1) if m else '(global)'
+            message=line.lower()
+            if 'sample timestamp is impossible to handle' in message:
+                timestamps[p]['HLS']+=1
+            elif 'received too late, discarding' in message:
+                timestamps[p]['late']+=1
+            elif re.search(r'dts is greater than pts|non.monotonic|timestamp.*(?:error|invalid)',message):
+                timestamps[p]['other']+=1
             if 'stopped: path is closing' in line: resets[p]+=1; interesting.append(line)
             elif ' ERR ' in line: errors[p]+=1; interesting.append(line)
             elif ' WAR ' in line: warnings[p]+=1; interesting.append(line)
-        r.say('Path | closing | ERR | WAR (within last 1500 log lines)')
-        for p in sorted(set(resets)|set(errors)|set(warnings)):
-            r.say(f'{p:12} {resets[p]:5} {errors[p]:5} {warnings[p]:5}')
+        r.say(f'Path | closing | ERR | WAR | HLS timestamp | recorder late | other timestamp ({len(out.splitlines())} lines, limit 1500)')
+        for p in sorted(set(resets)|set(errors)|set(warnings)|set(timestamps)):
+            counts=timestamps[p]
+            r.say(f'{p:12} {resets[p]:5} {errors[p]:5} {warnings[p]:5} {counts["HLS"]:5} {counts["late"]:5} {counts["other"]:5}')
+            if counts['HLS'] or counts['other'] or counts['late']>=10:
+                r.result('WARN',p+' timestamp','inspect the stream and recordings')
             if resets[p]>=3: r.result('WARN',p+' repeated path closing',f'{resets[p]} in sample; correlate with event/on-demand transitions or upgrade')
             if errors[p]: r.result('WARN',p+' MediaMTX errors',str(errors[p]))
             if warnings[p]: r.result('WARN',p+' MediaMTX warnings',str(warnings[p]))
@@ -266,20 +282,44 @@ def logs(r,minutes):
         else: r.result('PASS',title,'no matching errors in bounded sample')
         for x in matches[-25:]: r.say(x)
 
+def runtime_dir(explicit, script_dir):
+    if explicit is not None:
+        candidate=Path(explicit).resolve()
+        return (candidate if (candidate/'.fresh-nvr').is_file() else None), '--project-dir'
+    if (script_dir/'.fresh-nvr').is_file():
+        return script_dir, 'installed script'
+    rc,pid=cmd(['systemctl','show','mini-nvr.service','--property=MainPID','--value'])
+    if rc==0 and pid.isdigit() and int(pid)>0:
+        try:
+            args=Path('/proc',pid,'cmdline').read_bytes().decode().split('\0')
+            config=Path(args[args.index('--config')+1])
+            root=config.parent.parent
+            if config.is_absolute() and config==root/'config/mini-nvr.json' and (root/'.fresh-nvr').is_file():
+                return root.resolve(), 'mini-nvr.service'
+        except (OSError,ValueError,IndexError):
+            pass
+    return None, 'unresolved'
+
 def main():
     parser=argparse.ArgumentParser(description='Mini NVR detailed read-only health report; log always saved in /tmp')
     parser.add_argument('--deep',action='store_true',help='probe every configured SD/HD stream sequentially (can activate on-demand connections)')
     parser.add_argument('--since',type=int,default=10,metavar='MINUTES',help='log lookback, 1..1440 (default 10)')
-    parser.add_argument('--project-dir',default=sys.argv[1],help='override project path')
+    parser.add_argument('--project-dir',help='installed runtime directory')
+    parser.add_argument('--stdout-only',action='store_true',help='print report without saving a file')
     args=parser.parse_args(sys.argv[2:]);
     if not 1<=args.since<=1440: parser.error('--since must be 1..1440')
-    base=Path(args.project_dir).resolve(); hostid=re.sub(r'[^a-zA-Z0-9._-]','_',socket.gethostname())[:64] or 'host'
-    fd,name=tempfile.mkstemp(prefix=f'mini-nvr-status-{hostid}-{dt.datetime.now().strftime("%Y%m%d-%H%M%S")}-',suffix='.log',dir='/tmp')
-    with os.fdopen(fd,'w',encoding='utf-8') as fp:
-        r=Report(fp); start=time.monotonic(); r.say('Mini NVR detailed status | diagnostic script 1.1'); r.say(f'Report: {name} | Time: {dt.datetime.now().astimezone().isoformat()} | Project: {base} | Mode: {"DEEP" if args.deep else "QUICK"}')
+    base,origin=runtime_dir(args.project_dir,Path(sys.argv[1]))
+    if args.project_dir is not None and base is None:
+        parser.error('--project-dir must identify an installed runtime (.fresh-nvr)')
+    hostid=re.sub(r'[^a-zA-Z0-9._-]','_',socket.gethostname())[:64] or 'host'
+    target=contextlib.nullcontext(None) if args.stdout_only else tempfile.NamedTemporaryFile(mode='w',encoding='utf-8',prefix=f'mini-nvr-status-{hostid}-{dt.datetime.now().strftime("%Y%m%d-%H%M%S")}-',suffix='.log',dir='/tmp',delete=False)
+    with target as fp:
+        r=Report(fp); start=time.monotonic(); r.say('Mini NVR detailed status | Diagnostics 1.2'); r.say(f'Time: {dt.datetime.now().astimezone().isoformat()} | Project: {base} ({origin}) | Mode: {"DEEP" if args.deep else "QUICK"}')
         try:
-            try: r.say('Mini NVR VERSION: '+(base/'VERSION').read_text().strip())
-            except OSError: r.result('WARN','VERSION','not readable')
+            if base:
+                try: r.say('Mini NVR VERSION: '+(base/'VERSION').read_text().strip())
+                except OSError: r.result('WARN','VERSION','not readable')
+            else: r.result('WARN','Runtime unknown','specify --project-dir')
             if os.geteuid()!=0: r.result('WARN','Privileges','run with sudo for journal / Docker / live bind checks')
             services(r); host(r)
             try:
@@ -288,7 +328,9 @@ def main():
                 if not isinstance(s.get('cameras'),list): raise ValueError()
                 r.result('PASS','Backend status API','JSON received')
             except Exception as e: s={}; r.result('FAIL','Backend status API',type(e).__name__)
-            storage(r,base,s); paths=cameras(r,s)
+            if base: storage(r,base,s)
+            else: r.result('SKIP','Storage and cron configuration','runtime unknown')
+            paths=cameras(r,s)
             # collect evidence before probing on-demand paths to avoid self-induced log noise
             logs(r,args.since)
             if args.deep: probe(r,paths)
@@ -296,7 +338,9 @@ def main():
             r.result('INFO','Playback','TCP listener only; video playback and motion recording need separate functional test')
         except KeyboardInterrupt: r.result('WARN','Interrupted','partial report saved')
         except Exception as e: r.result('FAIL','Unexpected diagnostic error',type(e).__name__+'; partial report saved')
-        rc=r.summary(); r.say(f'Elapsed: {time.monotonic()-start:.1f}s'); r.say(f'Log saved: {name} (mode 0600)'); return rc
+        rc=r.summary(); r.say(f'Elapsed: {time.monotonic()-start:.1f}s')
+        if fp: r.say(f'Log saved: {fp.name} (mode 0600)')
+        return rc
 
 if __name__=='__main__': sys.exit(main())
 PY
