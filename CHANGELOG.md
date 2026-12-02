@@ -2,6 +2,11 @@
 
 Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiểm thử và phạm vi nghiệm thu được ghi riêng theo môi trường. [TEST-RESULTS.md](TEST-RESULTS.md)
 
+## v2.9.0-rc.1 — ứng viên phát hành
+
+- Đồng bộ phiên bản ứng viên giữa VERSION, Header, Footer và manifest Web UI.
+- Dùng cùng engine, cấu hình và định dạng dữ liệu như beta.3. Phạm vi nghiệm thu theo từng nền tảng được ghi trong báo cáo kiểm thử. [TEST-RESULTS.md](TEST-RESULTS.md#nghiệm-thu-v290-rc1)
+
 ## v2.9.0-beta.3 — prerelease — 03/12/2026 (giờ Việt Nam)
 
 - Thêm nút VI / EN cạnh nút theme. Đổi ngôn ngữ tại chỗ, lưu lựa chọn riêng và giữ phiên live hiện tại.

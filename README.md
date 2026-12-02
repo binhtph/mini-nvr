@@ -2,6 +2,8 @@
 
 Beta.3 đã phát hành ngày 03/12/2026 theo giờ Việt Nam. Bản này thêm chuyển đổi VI/EN tại chỗ, lưu ngôn ngữ riêng với theme và giữ phiên live đang xem. Release có ZIP, `SHA256SUMS` và báo cáo nghiệm thu. [Release beta.3](https://github.com/binhtph/mini-nvr/releases/tag/v2.9.0-beta.3)
 
+Checkout này chuẩn bị ứng viên `v2.9.0-rc.1`. Hướng dẫn cài đặt bên dưới dùng bản beta.3 đã phát hành. [Nghiệm thu RC](TEST-RESULTS.md#nghiệm-thu-v290-rc1)
+
 ## Triển khai
 
 - **Standalone.** Dùng `fresh-install.sh` cho cài mới và full installer `install.sh --project-dir` cho nâng cấp. Xác minh checksum, chuẩn bị backup ngoài máy và chọn snapshot đúng lần nâng cấp khi rollback. [Hướng dẫn triển khai](DEPLOYMENT.md)

@@ -1,3 +1,13 @@
+# Nghiệm thu v2.9.0-rc.1
+
+| Môi trường | Điều kiện nghiệm thu | Trạng thái khi chuẩn bị ứng viên |
+| --- | --- | --- |
+| Standalone | Regression Linux, cài mới, nâng cấp từ baseline và rollback snapshot đúng phiên bản. | CI của ứng viên cần xác minh. |
+| Docker | Build và smoke trên AMD64 và ARM64. Kiểm tra recreate, nâng cấp và quay lại beta.3 bằng backup cấu hình với kho ghi riêng. | CI của ứng viên cần xác minh. Nâng cấp và rollback thực tế **NOT RUN**. |
+| Home Assistant App | Ingress, live SD/HD, REC SD liên tục trong EVENT HD, playback và mount chỉ đọc. Supervisor kiểm tra cài mới, nâng cấp và rollback trên HAOS lab. Kiểm tra backup chỉ chọn App, restore trên VM sạch và pull đúng digest. | Fixture container chạy qua CI. Nghiệm thu Supervisor trên HAOS cho RC **NOT RUN**. |
+
+Bằng chứng dưới đây thuộc phiên bản và môi trường ghi ở từng mục.
+
 # Candidate 2.9.0-beta.3 — 02/12/2026
 
 ### App trên HAOS VM — Ingress và hai camera test
