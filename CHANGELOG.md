@@ -7,6 +7,9 @@ Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiể
 - Đồng bộ phiên bản ứng viên giữa VERSION, Header, Footer và manifest Web UI.
 - Dùng cùng engine, cấu hình và định dạng dữ liệu như beta.3. Phạm vi nghiệm thu theo từng nền tảng được ghi trong báo cáo kiểm thử. [TEST-RESULTS.md](TEST-RESULTS.md#nghiệm-thu-v290-rc1)
 
+- Regression Standalone và fixture container AMD64/ARM64 đạt. Đã kiểm tra nâng cấp, recreate và rollback Docker AMD64 với dữ liệu tổng hợp.
+- Nghiệm thu Supervisor trên HAOS ghi **NOT RUN** theo quyết định của chủ dự án vì thiếu VM sạch. Catalog tiếp tục dùng beta.3 trong đợt RC.
+
 ## v2.9.0-beta.3 — prerelease — 03/12/2026 (giờ Việt Nam)
 
 - Thêm nút VI / EN cạnh nút theme. Đổi ngôn ngữ tại chỗ, lưu lựa chọn riêng và giữ phiên live hiện tại.
