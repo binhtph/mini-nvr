@@ -4,7 +4,8 @@ Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiể
 
 ## v2.9.0 — ứng viên bàn giao
 
-- Đóng gói Standalone, Docker và Home Assistant App từ cùng runtime đã kiểm tra trên v2.9.0-rc.1.
+- Đóng gói Standalone, Docker và Home Assistant App từ nền v2.9.0-rc.1.
+- Sửa redirect phiên Live HLS để trình duyệt giữ đúng host và cổng truy cập khi Docker ánh xạ cổng khác.
 - Mở rộng regression Standalone để kiểm tra Header/Footer sau cài và rollback, đồng thời thử nâng cấp từ bản beta.3 đang dùng trên HA1.
 - Thêm hướng dẫn VI/EN từ cài đặt đến bản ghi đầu tiên. Kiểm tra ZIP theo Git tree và chạy Quick Start qua trình duyệt với luồng RTSP tổng hợp.
 - Theo dõi riêng nghiệm thu Supervisor trên HAOS sạch trước khi công bố stable. [Kết quả v2.9.0](TEST-RESULTS.md#nghiệm-thu-v290)

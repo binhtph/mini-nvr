@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import sys
 import time
+from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -24,6 +25,16 @@ def main(address, secrets_dir):
                 http_credentials={"username": "viewer", "password": viewer},
                 accept_downloads=True,
             ).new_page()
+            live_responses = []
+            origin = urlsplit(address).netloc
+
+            def track_response(response):
+                path = urlsplit(response.url).path
+                if path.startswith("/live/"):
+                    location = urlsplit(response.headers.get("location", ""))
+                    live_responses.append((response.status, path, location.netloc, location.path))
+
+            page.on("response", track_response)
             page.on("dialog", lambda dialog: dialog.accept())
             page.goto(address, wait_until="domcontentloaded")
             expect(page.locator("#releaseVersion")).to_have_text(version)
@@ -54,6 +65,8 @@ def main(address, secrets_dir):
                     video.wait_for(state="attached", timeout=15_000)
                     deadline = time.monotonic() + 40
                     while not video.evaluate("(v) => v.readyState >= 2 && v.videoWidth > 0"):
+                        if any(host and host != origin for _, _, host, _ in live_responses):
+                            raise AssertionError("HLS redirect changed the client origin")
                         if time.monotonic() >= deadline:
                             raise TimeoutError("No decoded live frame")
                         time.sleep(1)
@@ -61,6 +74,7 @@ def main(address, secrets_dir):
                     player = page.locator("#liveGrid .hls-state").first
                     state = player.get_attribute("data-player") if player.count() else "missing"
                     print(f"Live player {quality}: {state}", file=sys.stderr)
+                    print(f"Live responses: {live_responses[-16:]}", file=sys.stderr)
                     raise
             stage = "Language switch during Live View"
             page.evaluate("window.quickStartLive = document.querySelector('#liveGrid iframe')")
