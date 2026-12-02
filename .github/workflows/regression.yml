@@ -30,7 +30,8 @@ jobs:
         run: |
           apt_opts=(-o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20)
           if [[ -f /etc/apt/sources.list.d/ubuntu.sources ]]; then
-            apt_opts+=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+            sed -E 's|^URIs: mirror\+file:.*|URIs: https://archive.ubuntu.com/ubuntu/|' /etc/apt/sources.list.d/ubuntu.sources > "$RUNNER_TEMP/nvr-ubuntu.sources"
+            apt_opts+=(-o "Dir::Etc::sourcelist=$RUNNER_TEMP/nvr-ubuntu.sources" -o Dir::Etc::sourceparts=-)
           fi
           sudo apt-get "${apt_opts[@]}" update -qq
           sudo env DEBIAN_FRONTEND=noninteractive apt-get "${apt_opts[@]}" install -y apache2-utils cron ffmpeg python3-pexpect python3-cryptography
@@ -46,7 +47,8 @@ jobs:
         run: |
           apt_opts=(-o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20)
           if [[ -f /etc/apt/sources.list.d/ubuntu.sources ]]; then
-            apt_opts+=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+            sed -E 's|^URIs: mirror\+file:.*|URIs: https://archive.ubuntu.com/ubuntu/|' /etc/apt/sources.list.d/ubuntu.sources > "$RUNNER_TEMP/nvr-ubuntu.sources"
+            apt_opts+=(-o "Dir::Etc::sourcelist=$RUNNER_TEMP/nvr-ubuntu.sources" -o Dir::Etc::sourceparts=-)
           fi
           sudo apt-get "${apt_opts[@]}" update -qq
           sudo env DEBIAN_FRONTEND=noninteractive apt-get "${apt_opts[@]}" install -y ffmpeg
