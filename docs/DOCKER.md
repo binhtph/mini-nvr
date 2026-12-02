@@ -12,4 +12,6 @@ Open http://localhost:8088 and sign in as viewer. Use Admin Login for changes. /
 
 Use /nvr/live-health for backend liveness, /nvr/ready for Control API plus safe storage, /nvr/health for storageOK and /nvr/status for individual cameras. Stop the app before copying the config volume to encrypted backup storage. Preserve the same volume name across upgrades. Roll back using the previous image digest and its matching configuration backup. Keep recording data mounted separately. Avoid compose down -v when preserving configuration.
 
-The local Compose configuration builds the candidate. After approved publication, use the docker target from ghcr.io/binhtph/mini-nvr pinned by digest. Run deploy/docker/smoke.sh only in an isolated Linux Docker lab with a locally built mini-nvr:docker image.
+The local Compose configuration builds from source. For the stable image, pull `ghcr.io/binhtph/mini-nvr:2.9.0` and set the `nvr` service image to that reference or the corresponding digest. Run `docker compose up -d --no-build` with the same Compose files, project name, configuration volume and recording bind. The release includes the published digests for both targets. [Release v2.9.0](https://github.com/binhtph/mini-nvr/releases/tag/v2.9.0)
+
+Run `deploy/docker/smoke.sh` only in an isolated Linux Docker lab with a locally built `mini-nvr:docker` image.

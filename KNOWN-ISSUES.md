@@ -1,6 +1,6 @@
-# Vấn đề đang theo dõi — Mini NVR v2.9.0-beta.3
+# Vấn đề đang theo dõi — Mini NVR v2.9.0
 
-Beta.3 đã phát hành dưới dạng prerelease. CI image trên AMD64 và ARM64 đã đạt, catalog Home Assistant ở mức `experimental`. HA1 production đã nâng cấp Standalone và qua kiểm tra chỉ đọc ngay sau cài. Kết quả HAOS VM, ha2 Supervised và HA1 được ghi theo từng môi trường. [Release beta.3](https://github.com/binhtph/mini-nvr/releases/tag/v2.9.0-beta.3) · [TEST-RESULTS.md](TEST-RESULTS.md)
+Nghiệm thu HAOS cho RC và stable ghi **NOT RUN** theo quyết định của chủ dự án vì thiếu VM sạch. Catalog ở mức `experimental`. Các quan sát production bên dưới đến từ lần kiểm tra HA1 chạy beta.3. [Release v2.9.0](https://github.com/binhtph/mini-nvr/releases/tag/v2.9.0) · [TEST-RESULTS.md](TEST-RESULTS.md)
 
 ## HA1 production
 
@@ -16,6 +16,6 @@ Diagnostics 1.2 đã bổ sung nhận diện runtime khi chạy từ checkout, x
 
 ## HAOS và Home Assistant Supervised
 
-- **HAOS VM.** Ingress, live, ghi hình, playback và kiểm kê backup chỉ chọn App đã đạt. Restore trên VM sạch và pull khi máy đích chưa có image là **NOT RUN** theo phạm vi beta.3. Cài mới độc lập, nâng cấp, rollback, backup có chọn Media, kiểm tra kho thiếu hoặc gắn lại và media chỉ đọc trên HAOS còn **NOT RUN**. Bài media chỉ đọc trên Docker có kết quả riêng. [TEST-RESULTS.md](TEST-RESULTS.md)
+- **HAOS VM beta.3.** Ingress, live, ghi hình, playback và kiểm kê backup chỉ chọn App đã đạt. Restore trên VM sạch và pull khi máy đích chưa có image là **NOT RUN** theo phạm vi beta.3. Cài mới độc lập, nâng cấp, rollback, backup có chọn Media, kiểm tra kho thiếu hoặc gắn lại và media chỉ đọc trên HAOS còn **NOT RUN**. Bài media chỉ đọc trên Docker có kết quả riêng. [TEST-RESULTS.md](TEST-RESULTS.md)
 - **ha2 Supervised.** Restore đã qua kiểm tra cấu hình và ghi hình, dùng image có sẵn. Lần cài App catalog từng gặp `/nvr/ready` HTTP 503 khi root còn 2,89 GiB. MediaMTX đã chạy lại khi root còn 3,21 GiB và Storage Guard báo OK. Khi ghi hình bị chặn, kiểm tra dung lượng, mount và bind trước khi cân nhắc restart. [TEST-RESULTS.md](TEST-RESULTS.md)
 - Generic Camera và restart dịch vụ trên HAOS vẫn thiếu bằng chứng nghiệm thu beta.3. Kernel journal của host không khả dụng từ container theo cấu hình hiện tại. MediaMTX dùng RTSP unicast trên bridge. ONVIF multicast discovery nằm trong mốc D. [ROADMAP.md](ROADMAP.md)

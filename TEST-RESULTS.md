@@ -1,3 +1,15 @@
+# Nghiệm thu v2.9.0
+
+| Hạng mục | Kết quả | Phạm vi |
+| --- | --- | --- |
+| Linux và Standalone | Chờ CI | Regression Linux. Cài mới, nâng cấp và rollback từ v2.8.3.1 và v2.9.0-beta.3 trên runner cô lập. Kiểm tra VERSION, Header/Footer, cấu hình và fixture kho video. |
+| Docker và Home Assistant App image | Chờ CI | Build trên AMD64/ARM64, Docker recreate, media chỉ đọc và Ingress mô phỏng. |
+| Docker Desktop AMD64 | Chờ kiểm tra | Nâng cấp từ beta.3, recreate và rollback bằng backup cấu hình trong lab cô lập. |
+| Supervisor trên HAOS | NOT RUN | Bỏ nghiệm thu đợt này vì thiếu VM sạch. Cài mới, Ingress, live/recording/playback, media chỉ đọc, nâng cấp, rollback và backup/restore qua Supervisor thuộc phạm vi bỏ qua. |
+| HA1 production | NOT RUN | Lần triển khai HA1 gần nhất là beta.3. |
+
+Kết quả RC, HAOS VM beta.3, ha2 Supervised và HA1 production bên dưới ghi theo bản đã kiểm tra.
+
 # Nghiệm thu v2.9.0-rc.1
 
 | Môi trường | Kết quả | Bằng chứng |
