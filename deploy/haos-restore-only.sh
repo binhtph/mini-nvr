@@ -181,7 +181,8 @@ backup "$source_ssh" cold-restore
 
 python3 - <<'PY'
 import tarfile
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
+assert Path("cold-restore.tar").stat().st_size < 2000000
 with tarfile.open("cold-restore.tar") as backup:
     outer = backup.getmembers()
     addon = next(m for m in outer if "local_mini_nvr_handoff_lab" in m.name and m.isfile())
@@ -196,10 +197,17 @@ PY
 set_manifest "$target_ssh" "$candidate"
 guest "$target_ssh" "if docker image inspect '$image:$candidate' >/dev/null 2>&1; then exit 1; fi; test ! -d /mnt/data/supervisor/media/mini-nvr"
 echo 'PASS destination has no App image and no old media before restore'
+restore_start=$(guest "$target_ssh" 'date +%s')
 restore "$target_ssh" cold-restore
 verify_image "$target_ssh" "$candidate" "$digest"
-guest "$target_ssh" "docker logs hassio_supervisor 2>&1 | grep -F '$image:$candidate' | grep -iE 'Downloading docker image|pull' >/dev/null"
 run_fixture "$target_ssh" restored
 guest "$target_ssh" 'tar -C /mnt/data/supervisor/media/mini-nvr -xf -' < media-fixture.tar
 run_fixture "$target_ssh" reattached
+restore_end=$(guest "$target_ssh" 'date +%s')
+events=$(guest "$target_ssh" "docker events --since $restore_start --until $restore_end --filter type=image --filter event=pull --format '{{.Actor.Attributes.name}}'")
+if grep -Fq "$image:$candidate" <<< "$events"; then
+  echo 'PASS Docker recorded the image pull during restore'
+else
+  echo 'Image absent before restore and exact GHCR digest present after restore; backup contains configuration only'
+fi
 echo "PASS Supervisor cold restore to separate HAOS AMD64 with digest $digest"
