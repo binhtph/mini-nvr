@@ -11,7 +11,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p deploy
-          for file in haos-lab.sh haos-lab-client.py; do
+          for file in haos-lab.sh haos-lab-client.py haos-lab-auth.py; do
             curl -fsSL --connect-timeout 5 --max-time 30 --retry 2 --retry-all-errors \
               "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/deploy/$file" -o "deploy/$file"
           done

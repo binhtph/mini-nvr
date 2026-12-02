@@ -106,10 +106,14 @@ create_lab_user() {
   openssl rand -hex 24 > "ha-password-$web_port"
   jq -n --rawfile pass "ha-password-$web_port" --arg client_id "http://127.0.0.1:$web_port/" \
     '{client_id:$client_id,name:"Mini NVR lab owner",username:"nvr_lab_owner",language:"en",password:($pass|gsub("[[:space:]]";""))}' |
-    curl -fsS --max-time 20 -H 'Content-Type: application/json' -d @- "http://127.0.0.1:$web_port/api/onboarding/users" >/dev/null
-  guest "$port" "docker exec homeassistant python3 -c 'import json; from pathlib import Path; print(next(u[\"id\"] for u in json.loads(Path(\"/config/.storage/auth\").read_text())[\"data\"][\"users\"] if u[\"is_owner\"]))'" \
-    > "ha-user-$web_port"
+    curl -fsS --max-time 20 -H 'Content-Type: application/json' -d @- "http://127.0.0.1:$web_port/api/onboarding/users" > "ha-code-$web_port.json"
+  {
+    printf 'ONBOARDING = "%s"\n' "$(base64 -w0 "ha-code-$web_port.json")"
+    printf 'CLIENT_ID = "http://127.0.0.1:%s/"\n' "$web_port"
+    cat "$GITHUB_WORKSPACE/deploy/haos-lab-auth.py"
+  } | guest "$port" 'docker exec -i homeassistant python3 -' > "ha-user-$web_port"
   grep -Eq '^[a-f0-9]{32}$' "ha-user-$web_port"
+  echo 'PASS HA Core owner sign-in'
 }
 client() {
   local ssh_port=$1 web_port=$2 version=$3 command=$4
