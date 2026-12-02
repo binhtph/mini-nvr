@@ -1,3 +1,28 @@
+# Mini NVR v2.8.2 — Test report
+
+Baseline: exact mini-nvr-2.8.1.zip. Changes: three UI files, new read-only system logs functions/route in server.py, version/docs, update message and tests. No changes to existing recording/event/playback policy, installer, status.sh or nginx. Old SHA manifests are historical; new unchanged manifest compares actual files against 2.8.1.
+
+| Executed | Result |
+|---|---|
+| selftest-v282.py | PASS — real subprocess bounds/timeout/redaction and actual loopback HTTP Admin/CSRF, mocked log commands, invalid input, bundle and single-flight |
+| selftest-ui-v282.py | PASS — Chromium fixture: dynamic hostname, theme dropdown, no iframe reload, metric colors, status dots, simulated HLS error, Admin log viewer, filter/text safety and 390px viewport |
+| selftest-ui-v28.py | PASS — updated test clicks visible theme menu, old UI behavior retained |
+| selftest-ui-v281.py | PASS — mock restart lifecycle and mobile (rerun after System subnav) |
+| selftest-ui-v273.py | PASS — mock Smart Playback |
+| selftest-ui.py | PASS — mock Live View filters and status |
+| selftest-v281.py | PASS — actual local auth, mocked restart/service command |
+| selftest-v2731.py | PASS — Software Motion hotfix regression, mock MediaMTX |
+| selftest-v272.py | PASS — actual synthetic FFmpeg, local HA/ONVIF/webhook tests, MQTT mock |
+| selftest-v273.py | PASS — actual generated media, SD/HD transition, HLS HTTP, cleanup fallback |
+| selftest-v271.py | PASS — read-only ISAPI health mock |
+| node --check / py_compile / bash -n | PASS |
+
+Limits: no HA1 Docker/systemd/journal real integration, no actual camera HLS, no Safari/iPhone. Log redaction best effort; inspect before sharing. Web log reader depends on permissions/log retention. No hard cap change, new audit trail, host /tmp access or Web status.sh execution. Not a fix for CAM10 HLS 404 itself. Status.sh byte-identical to original Diagnostics 1.1. No production services restarted.
+
+---
+
+Historical v2.8.1 report follows.
+
 # Mini NVR v2.8.1 — development test report
 
 Source: extracted Mini NVR 2.8 ZIP plus exact standalone Diagnostics 1.1 `status.sh`. New maintenance API/helper and UI only; recording/event/playback implementation retained.

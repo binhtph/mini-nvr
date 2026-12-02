@@ -1820,6 +1820,65 @@ class NVR:
             except Exception as e: self.last_mode=str(e) if isinstance(e,Problem) else 'Mode reconcile error'
             time.sleep(30)
 
+# Read-only administrator diagnostics. Never accept shell commands, paths or unit names.
+LOG_SOURCES=('backend','mediamtx','webui','cron','kernel','maintenance')
+LOG_LIMIT=96*1024
+LOG_LOCK=threading.Lock()
+def log_command(source,minutes,lines):
+    journal=['/usr/bin/journalctl','--no-pager','-o','short-iso','--since',f'{minutes} minutes ago','-n',str(lines)]
+    if source in ('mediamtx','webui'):
+        return ['/usr/bin/docker','logs','--timestamps','--since',f'{minutes}m','--tail',str(lines),'mediamtx' if source=='mediamtx' else 'camera-webui']
+    if source=='kernel': return journal+['-k']
+    return journal+['-u',{'backend':'mini-nvr.service','cron':'cron.service','maintenance':'mini-nvr-web-maintenance-*'}[source]]
+
+def redact_log(raw):
+    # Omit entire potentially sensitive lines, including config/auth dumps.
+    result=[]
+    for line in raw.splitlines():
+        line=re.sub(r'[\x00-\x1f\x7f-\x9f]', '?', line)
+        if re.search(r'(?i)\b(?:password|passwd|passphrase|secret|token|credential|adminhash|authorization|cookie|api[_-]?key|access[_-]?key|bearer|private[_-]?key)\b|\b(?:CAM\d+|RTSP[^= ]*|MQTT[^= ]*)\s*=',line):
+            result.append('[Sensitive log line omitted]');continue
+        line=re.sub(r'(?i)\b[a-z][a-z0-9+.-]*://[^\s<>\"\']+', '[URL REDACTED]',line)
+        # Avoid exposing unlabelled URL userinfo or long opaque tokens.
+        line=re.sub(r'[^\s:]+:[^\s@]+@[^\s]+','[USERINFO REDACTED]',line)
+        line=re.sub(r'\b[A-Za-z0-9_=-]{40,}\b','[OPAQUE VALUE REDACTED]',line)
+        result.append(line[:2000])
+    return '\n'.join(result)
+
+def read_log_command(args,timeout=6):
+    import selectors
+    out=bytearray(); truncated=False
+    try:
+        with subprocess.Popen(args,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,env={**os.environ,'LC_ALL':'C','SYSTEMD_COLORS':'0','SYSTEMD_PAGER':'cat'}) as proc:
+            deadline=time.monotonic()+timeout
+            try:
+                with selectors.DefaultSelector() as sel:
+                    sel.register(proc.stdout,selectors.EVENT_READ)
+                    while True:
+                        left=deadline-time.monotonic()
+                        if left<=0 or not sel.select(left): raise TimeoutError()
+                        chunk=os.read(proc.stdout.fileno(),min(8192,LOG_LIMIT+1-len(out)))
+                        if not chunk:break
+                        out.extend(chunk)
+                        if len(out)>LOG_LIMIT: truncated=True;break
+                if truncated:proc.kill()
+                code=proc.wait(timeout=max(.1,deadline-time.monotonic()))
+            except (TimeoutError,subprocess.TimeoutExpired):
+                proc.kill();proc.wait();return {'ok':False,'text':'Log command timed out','truncated':False}
+        raw=bytes(out[:LOG_LIMIT]); raw=raw.rpartition(b'\n')[0] if truncated else raw
+        return {'ok':code==0 or truncated,'text':redact_log(raw.decode('utf-8','replace')),'truncated':truncated}
+    except OSError:return {'ok':False,'text':'Log command unavailable','truncated':False}
+
+def system_logs(data):
+    source=data.get('source','backend');minutes=data.get('minutes',10);lines=data.get('lines',200)
+    if not isinstance(source,str) or source not in (*LOG_SOURCES,'all'):raise Problem('Nguồn log không hợp lệ.')
+    if type(minutes) is not int or minutes not in (10,60,360,1440) or type(lines) is not int or lines not in (100,200,500):raise Problem('Giới hạn log không hợp lệ.')
+    if not LOG_LOCK.acquire(blocking=False):raise Problem('Đang đọc log; thử lại sau.',409)
+    try:
+        sources=LOG_SOURCES if source=='all' else (source,)
+        return {'time':time.time(),'minutes':minutes,'lines':lines,'sections':[{'source':key,**read_log_command(log_command(key,minutes,lines))} for key in sources]}
+    finally:LOG_LOCK.release()
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version='HTTP/1.1'
     server_version='MiniNVR/2.7.3.1'
@@ -1910,6 +1969,9 @@ class Handler(BaseHTTPRequestHandler):
                 except (ValueError,AssertionError,TypeError):raise Problem('Invalid webhook body')
                 return self.send_data(self.n.events.webhook(match[1],token,data))
             data=self.request_body()
+            if p=='/nvr/system/logs':
+                if not self.n.admin_session(self.admin_cookie(),True): raise Problem('Cần đăng nhập Admin để xem log.',403)
+                return self.send_data(system_logs(data))
             if p=='/nvr/system/restart':
                 if not self.n.admin_session(self.admin_cookie(),True): raise Problem('Cần đăng nhập Admin để restart dịch vụ.',403)
                 return self.send_data(queue_service_restart(self.n.cfg,data),status=202)

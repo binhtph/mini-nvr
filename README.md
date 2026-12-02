@@ -1,3 +1,48 @@
+# Mini NVR v2.8.2 — UI Polish + System Logs (Release Candidate)
+
+## Nâng cấp v2.8.2 (ưu tiên hướng dẫn này)
+
+Baseline: v2.8.1. Một nút theme Light/Dark/System, icon CPU/RAM/Disk với màu theo ngưỡng (70% cảnh báo, 85% cao), trạng thái camera dạng chấm, title trình duyệt lấy hostname từ API hiện có. Chấm xanh = RTSP online, đỏ = offline, vòng xanh dương = OnDemand idle, vàng = chưa biết. Trạng thái HLS của player MediaMTX được quan sát riêng qua iframe cùng origin (không đổi player, URL, RTSP, codec hoặc recording). Với camera chỉ có HD đang online, chấm camera tổng có thể xanh dù SD không online; chấm trên tile phản ánh chất lượng đang xem. Không sửa nguyên nhân HLS CAM10 nếu chưa có log thực tế.
+
+Backup cấu hình mã hóa và video quan trọng, kiểm tra storage trước nâng cấp. Upload ZIP vào /tmp/ rồi chạy:
+
+```bash
+mkdir -p /tmp/mini-nvr-282
+unzip -o /tmp/mini-nvr-2.8.2.zip -d /tmp/mini-nvr-282
+cd /tmp/mini-nvr-282/mini-nvr
+bash install.sh --project-dir /home/binh/mini-nvr
+```
+
+Không dùng upgrade-ui.sh: bản này thêm API log backend, cần full installer. Backend khởi động lại, Web UI được tạo lại, MediaMTX không chủ động restart. Event active và phiên Admin có thể reset. Sau đó Ctrl+F5, kiểm tra `cat VERSION`, `curl -fsS http://127.0.0.1:8091/nvr/health`, `./status.sh --deep --since 60`. Rollback theo snapshot do installer in ra hoặc script backend/rollback.sh.
+
+## System → Overview / Logs
+
+Overview giữ nguyên service management, System Logs nằm ở tab con riêng. Login Admin, chọn Backend, MediaMTX, Nginx/Web UI, Cron, Kernel hoặc Service restart. Chọn 10 phút/1h/6h/24h và tối đa 100/200/500 dòng mỗi nguồn, bấm Đọc log. Search camera (cam10), từ khóa hoặc level INFO/WARN/ERROR trên các dòng đã tải. Auto refresh 15s chỉ hoạt động khi đang xem tab Logs, trình duyệt đang mở, một nguồn đã được đọc và Admin còn hiệu lực. Chọn Tất cả (bundle) rồi Download để tải log tổng hợp; đặt Level All và xóa search nếu muốn tải mọi dòng đã thu thập. Copy có thể bị chặn trên HTTP thường; Download vẫn dùng được.
+
+Endpoint POST /nvr/system/logs: chỉ Admin cookie, CSRF header và Origin check sẵn có; allowlist 6 nguồn, 6 giây và 96 KiB raw output/nguồn, single-flight, không shell, không đường dẫn hoặc unit do người dùng nhập. Redaction các dòng nghi có thông tin bí mật/URL/token; vẫn kiểm tra log trước khi chia sẻ. Nguồn không có quyền đọc/không có lệnh được báo unavailable. Không thêm access log Nginx, audit trail riêng hoặc tự chạy status.sh từ Web. `PrivateTmp=true` của backend được giữ nguyên, không mở host /tmp cho web. Báo cáo Diagnostics 1.1 vẫn lấy qua SSH tại /tmp/mini-nvr-status-*.log; script giữ nguyên checksum. Cron log phụ thuộc journal hiện có, không đảm bảo có mọi stdout cleanup.
+
+## Storage
+
+Storage → Quota ghi hình · Chỉnh dung lượng → Apply quota (Admin). Có thể tăng quota mềm tổng hoặc từng camera trong giới hạn hard cap và chỉnh giảm với xác nhận xóa video cũ. Backend vẫn giữ validation cũ; hard cap được đọc từ .env qua installer; không tự tăng hard cap, mount, format hoặc chuyển đĩa từ Web. Hiển thị hard cap và filesystem free rõ hơn. Nếu quota mềm đã bằng hard cap thì cần quản trị SSH sau khi kiểm tra dung lượng và dự phòng filesystem. Không thay đổi cơ chế cleanup.
+
+## Trace CAM10 SD
+
+Mở Live View CAM10 SD và giữ lỗi xuất hiện. Dùng System → Logs → MediaMTX → 10 phút, tìm cam10, kiểm tra HLS muxer error/timeout/404. So sánh với RTSP và playlist trực tiếp trên HA1:
+
+```bash
+curl -sS --max-time 20 -o /tmp/cam10-hls.m3u8 -w 'HTTP %{http_code}\n' http://127.0.0.1:8888/cam10/index.m3u8
+ffprobe -v error -rtsp_transport tcp -show_entries stream=codec_name,width,height -of json rtsp://127.0.0.1:8554/cam10
+docker logs --since 5m mediamtx 2>&1 | grep -Ei 'cam10|HLS|DTS|PTS'
+```
+
+RTSP PASS + HLS 404 không chứng minh camera mất kết nối. Kiểm tra log muxer, không tự đổi sourceOnDemand hoặc codec. Các stream, event và recording giữ nguyên.
+
+## Phạm vi kiểm thử
+
+Xem TEST-RESULTS.md, UNCHANGED-FROM-V281-SHA256SUMS và UI-SHA256SUMS. Chưa chạy trên HA1, chưa nghiệm thu Safari hoặc camera thật. Phần dưới là tài liệu lịch sử của các bản trước; khi xung đột ưu tiên hướng dẫn v2.8.2 bên trên.
+
+---
+
 # Mini NVR v2.8.1 — Service Management + Diagnostics (Release Candidate)
 
 ## Phạm vi / scope
