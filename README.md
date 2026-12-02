@@ -1,18 +1,33 @@
-# Mini NVR 2.9.0-beta.3 — candidate local
+# Mini NVR v2.9.0-beta.3 — prerelease
 
-Standalone tiếp tục dùng `fresh-install.sh` và `install.sh`. Docker dùng [Compose và persistent volumes](docs/DOCKER.md). Home Assistant dùng [App và Ingress](docs/HOME-ASSISTANT.md). Xem [kết quả kiểm tra](TEST-RESULTS.md) trước khi chọn phiên bản. Quy trình phát hành hai repo ở [RELEASE-PROCESS.md](docs/RELEASE-PROCESS.md).
+Beta.3 đã phát hành ngày 03/12/2026 theo giờ Việt Nam. Bản này thêm chuyển đổi VI/EN tại chỗ, lưu ngôn ngữ riêng với theme và giữ phiên live đang xem. Release có ZIP, `SHA256SUMS` và báo cáo nghiệm thu. [Release beta.3](https://github.com/binhtph/mini-nvr/releases/tag/v2.9.0-beta.3)
 
-# Mini NVR v2.8.3.1 — Diagnostics 1.2
+## Triển khai
+
+- **Standalone.** Dùng `fresh-install.sh` cho cài mới và full installer `install.sh --project-dir` cho nâng cấp. Xác minh checksum, chuẩn bị backup ngoài máy và chọn snapshot đúng lần nâng cấp khi rollback. [Hướng dẫn triển khai](DEPLOYMENT.md)
+- **Docker.** Image `ghcr.io/binhtph/mini-nvr:2.9.0-beta.3` có AMD64 và ARM64. [Compose và persistent volumes](docs/DOCKER.md)
+- **Home Assistant.** Catalog đang ở mức `experimental` và dùng image `ghcr.io/binhtph/mini-nvr-ha:2.9.0-beta.3` trên AMD64 và ARM64. App dùng Ingress, lưu cấu hình khôi phục trong `/data` và mặc định ghi video vào `/media/mini-nvr` khi cài mới. [Hướng dẫn Home Assistant](docs/HOME-ASSISTANT.md)
+
+## Trạng thái nghiệm thu beta.3
+
+- **HA1 production.** Chủ dự án đã nâng cấp Standalone từ `2.8.3.1` lên `2.9.0-beta.3`. Kiểm tra sau cài xác nhận phiên bản, mount và bind kho video, Storage Guard, trạng thái ghi và Event Provider. Snapshot rollback chứa `2.8.3.1`. Theo dõi 24 giờ và EVENT HD tự nhiên của CAM09 là **NOT RUN** cho beta.3. [Kết quả HA1 production](TEST-RESULTS.md#ha1-production-sau-nâng-cấp-v290-beta3--03122026)
+- **HAOS VM và ha2 Supervised.** HAOS VM đã qua kiểm tra Ingress, live, ghi hình, playback trên hai camera thật và kiểm kê backup riêng App. Restore trên ha2 Supervised đã qua kiểm tra cấu hình, REC SD và playback EVENT HD, với image có sẵn trên ha2. Restore trên HAOS sạch và pull khi máy đích chưa có image là **NOT RUN**. [Kết quả từng môi trường](TEST-RESULTS.md) · [Các vấn đề đang theo dõi](KNOWN-ISSUES.md)
+
+Quy trình chuẩn bị release và cập nhật catalog được ghi riêng theo từng repo. [RELEASE-PROCESS.md](docs/RELEASE-PROCESS.md)
+
+## Diagnostics 1.2
 
 Trong **System → Diagnostics**, đăng nhập Admin rồi chọn **Chạy Quick**. Báo cáo dùng cùng script với CLI, chạy trong quyền của backend, với log 10 phút và giới hạn 96 KiB / 120 giây. Quick thụ động với các stream OnDemand. Deep dùng CLI và có thể đánh thức camera.
 
-Từ checkout hoặc runtime, chạy `bash status.sh`. CLI tìm runtime qua marker của bản đã cài hoặc config của tiến trình mini-nvr.service. Dùng `bash status.sh --project-dir "$RUNTIME_DIR" --deep --since 60` khi cần chọn đích hoặc probe RTSP. CLI mặc định lưu báo cáo 0600 tại /tmp. Báo cáo Web chỉ trả về trình duyệt. Khi status API timeout, camera diagnostics hiện SKIP.
+Từ checkout hoặc runtime, chạy `bash status.sh`. CLI tìm runtime qua marker của bản đã cài hoặc cấu hình của `mini-nvr.service`. Dùng `bash status.sh --project-dir "$RUNTIME_DIR" --since 10` khi cần chọn đúng runtime. Chỉ thêm `--deep` trong phạm vi được duyệt để probe RTSP. CLI mặc định lưu báo cáo quyền `0600` tại `/tmp`. Báo cáo Web trả về trình duyệt. Khi status API timeout, phần camera diagnostics hiện `SKIP`.
 
-Nâng cấp từ thư mục source đã xác minh bằng `sudo bash install.sh --project-dir "$RUNTIME_DIR"` trong cửa sổ bảo trì. Dùng full installer để cập nhật đồng thời script, backend và UI. Kiểm tra Header/Footer 2.8.3.1, chạy Quick từ Web và CLI, đối chiếu trạng thái thực tế. Xem DEPLOYMENT.md và TEST-RESULTS.md. Các mục sau ghi lịch sử phát hành.
+Diagnostics 1.2 có từ `v2.8.3.1`, baseline đối chiếu và phiên bản rollback của lần nâng cấp HA1. Hướng dẫn của các phiên bản trước được lưu bên dưới theo phiên bản ghi trên từng tiêu đề. [Changelog](CHANGELOG.md)
+
+---
 
 # Mini NVR v2.8.3 — Stream Recovery & CPU Temperature (Release Candidate)
 
-## Upgrade từ v2.8.2 (ưu tiên phần này)
+## Hướng dẫn lịch sử nâng cấp từ v2.8.2 lên v2.8.3
 
 - Reconnect SD/HD thủ công từ Live View (↻) hoặc System → Overview → Camera status (Reconnect). Chỉ stream RTSP được chọn; Admin + xác nhận, không tự reconnect hoặc tự retry. Mở Logs (≡) cạnh stream để lọc chính xác tên path, không gộp `cam10` với `cam10hd`.
 - System → Logs: bảng tổng hợp timestamp errors, recorder late sample, lỗi khác trên mẫu log MediaMTX đã tải (không phải tổng toàn bộ journal). Cảnh báo nếu HLS timestamp error, ≥10 late sample hoặc lỗi timestamp khác; không tự sửa/khởi động lại. Xem Backend logs cho các dòng `Web stream reconnect requested/result`.
@@ -49,13 +64,13 @@ UI chỉ thông báo `online` khi API cho thấy phiên mới online; `ondemand`
 
 Nghiệm thu: khi CAM10 đang hoạt động, lưu ý khoảng gián đoạn; chọn Reconnect SD, xác minh `cam10` mới online, HLS xem được, Recording Mode vẫn EVENT_SD, software motion worker reconnect, tạo motion và kiểm tra file Playback. Sau đó thử HD; xác minh các camera còn lại không có path reset. Nếu lỗi timestamp quay lại, dùng Logs shortcut và lưu báo cáo, không restart hàng loạt. Kiểm tra nhiệt độ thực tế và không nhầm sensor SoC với CPU. Kiểm tra Safari/iPhone riêng.
 
-Kiểm thử xem TEST-RESULTS.md; manifest UNCHANGED-FROM-V282-SHA256SUMS dùng so sánh byte-for-byte với ZIP v2.8.2. Các manifest cũ chỉ để tham chiếu lịch sử. Chưa nghiệm thu HA1 thật; không khẳng định đã sửa nguyên nhân gốc timestamp. Tài liệu lịch sử bên dưới không thay thế hướng dẫn v2.8.3 ở trên.
+Manifest `UNCHANGED-FROM-V282-SHA256SUMS` lưu đối chiếu byte-for-byte với ZIP v2.8.2. Báo cáo v2.8.3 lúc đó ghi chưa nghiệm thu HA1 và nguyên nhân gốc lỗi timestamp còn mở. [TEST-RESULTS.md](TEST-RESULTS.md)
 
 ---
 
 # Mini NVR v2.8.2 — UI Polish + System Logs (Release Candidate)
 
-## Nâng cấp v2.8.2 (ưu tiên hướng dẫn này)
+## Hướng dẫn lịch sử nâng cấp lên v2.8.2
 
 Baseline: v2.8.1. Một nút theme Light/Dark/System, icon CPU/RAM/Disk với màu theo ngưỡng (70% cảnh báo, 85% cao), trạng thái camera dạng chấm, title trình duyệt lấy hostname từ API hiện có. Chấm xanh = RTSP online, đỏ = offline, vòng xanh dương = OnDemand idle, vàng = chưa biết. Trạng thái HLS của player MediaMTX được quan sát riêng qua iframe cùng origin (không đổi player, URL, RTSP, codec hoặc recording). Với camera chỉ có HD đang online, chấm camera tổng có thể xanh dù SD không online; chấm trên tile phản ánh chất lượng đang xem. Không sửa nguyên nhân HLS CAM10 nếu chưa có log thực tế.
 
@@ -94,7 +109,7 @@ RTSP PASS + HLS 404 không chứng minh camera mất kết nối. Kiểm tra log
 
 ## Phạm vi kiểm thử
 
-Xem TEST-RESULTS.md, UNCHANGED-FROM-V281-SHA256SUMS và UI-SHA256SUMS. Chưa chạy trên HA1, chưa nghiệm thu Safari hoặc camera thật. Phần dưới là tài liệu lịch sử của các bản trước; khi xung đột ưu tiên hướng dẫn v2.8.2 bên trên.
+Đợt kiểm thử v2.8.2 chưa chạy trên HA1 và chưa nghiệm thu Safari hoặc camera thật. Các manifest lưu dấu đối chiếu cho phiên bản này. [TEST-RESULTS.md](TEST-RESULTS.md) · [UNCHANGED-FROM-V281-SHA256SUMS](UNCHANGED-FROM-V281-SHA256SUMS) · [UI-SHA256SUMS](UI-SHA256SUMS)
 
 ---
 

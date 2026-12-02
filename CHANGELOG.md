@@ -1,20 +1,23 @@
-# 2.9.0-beta.3 — candidate đa nền tảng
+# Changelog Mini NVR
+
+Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiểm thử và phạm vi nghiệm thu được ghi riêng theo môi trường. [TEST-RESULTS.md](TEST-RESULTS.md)
+
+## v2.9.0-beta.3 — prerelease — 03/12/2026 (giờ Việt Nam)
 
 - Thêm nút VI / EN cạnh nút theme. Đổi ngôn ngữ tại chỗ, lưu lựa chọn riêng và giữ phiên live hiện tại.
 - Trên Home Assistant, bản cài mới lưu video tại `/media/mini-nvr`. Backup chỉ chọn App dùng dữ liệu khôi phục trong `/data`. Runtime beta.1 đã dùng thư mục recordings con vẫn đọc cùng kho video.
 - Diagnostics container báo lỗi mount chưa sẵn sàng, sai định danh hoặc chỉ đọc. Storage Guard chặn ghi hình và cleanup khi mount không đạt.
+- Phát hành ZIP cùng SHA-256 và hai image Docker, Home Assistant App cho AMD64 và ARM64. App Store đặt beta.3 ở mức `experimental`. [Release beta.3](https://github.com/binhtph/mini-nvr/releases/tag/v2.9.0-beta.3)
+- Nghiệm thu HAOS VM đạt Ingress, live, ghi hình, playback và kiểm kê backup riêng App. Trên ha2 Supervised, restore cấu hình và ghi SD/EVENT HD đạt với image có sẵn. Restore trên HAOS sạch và pull khi máy đích chưa có image là **NOT RUN**. [Kết quả HAOS và Supervised](TEST-RESULTS.md)
+- HA1 đã nâng cấp Standalone từ `v2.8.3.1`. Kiểm tra sau nâng cấp xác minh version, mount, Storage Guard, trạng thái ghi, Event Provider và snapshot rollback về `v2.8.3.1`. Theo dõi 24 giờ và EVENT HD tự nhiên của CAM09 là **NOT RUN** cho beta.3. [Kết quả HA1 production](TEST-RESULTS.md#ha1-production-sau-nâng-cấp-v290-beta3--03122026)
 
-# 2.9.0-beta.1 — candidate chưa phát hành
+## v2.9.0-beta.1 — candidate trong lab
 
 Thêm Docker và Home Assistant build target, adapter storage và giám sát tiến trình, frontend timezone IANA, endpoint liveness/readiness/storage/camera, JPEG snapshot theo yêu cầu và quy trình kiểm tra image native. Tích hợp catalog trong repo ha-addons trên nhánh feature.
 
-# v2.8.3.1 — Diagnostics 1.2
+## v2.8.3.1 — Diagnostics 1.2
 
 Thêm **System → Diagnostics** để Admin chạy và đọc báo cáo Quick. CLI nhận diện runtime, hiển thị OnDemand riêng và tổng hợp HLS timestamp, recorder late sample cùng lỗi timestamp khác theo từng path.
-
-# Changelog Mini NVR
-
-Lịch sử dưới đây dựa trên Git, README, báo cáo test và các chat đã truy được. Các mục mô tả thay đổi source. Bằng chứng thực tế và nghiệm thu còn mở được ghi tại [TEST-RESULTS.md](TEST-RESULTS.md).
 
 ## v2.8.3 — 02/12/2026 — `b3b50eb`
 
@@ -53,4 +56,4 @@ Lịch sử dưới đây dựa trên Git, README, báo cáo test và các chat 
 | v2.4 (`11dc4aa`, `6b9ebe7`, `4aee50d`) | Aspect ratio, bulk camera management, hotfix hiển thị và vận hành HD nhiều camera. |
 | v2.3 (`f7175b4`) | Mốc lịch sử Git sớm nhất trong checkout, với registry động, recording/playback, quản lý quota và triển khai qua shell. |
 
-Kế hoạch **v2.8.3.1 / Diagnostics 1.2** nằm trong [ROADMAP.md](ROADMAP.md).
+Các mốc tiếp theo và thiết kế ban đầu của Diagnostics 1.2 được lưu trong [ROADMAP.md](ROADMAP.md).
