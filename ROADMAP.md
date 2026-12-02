@@ -1,3 +1,25 @@
+# Milestones đa nền tảng
+
+| Mốc | Phạm vi và điều kiện |
+|---|---|
+| A — đang thực hiện | Tương thích Standalone, Docker, App, Storage Guard, Ingress và CI/CD. Candidate đã có build local và kiểm thử Ingress mô phỏng. Docker recreate và vòng đời Standalone đã PASS trong lab AMD64. Còn chờ nghiệm thu HAOS trước khi kích hoạt catalog. |
+| B | MQTT Discovery opt-in, LWT/TLS, retained cleanup, installation ID, entity chỉ đọc, CPU/cgroup/inode và status latency. Giữ MQTT event provider độc lập. |
+| C | WebRTC/WHEP experimental, first-frame và audio capability, fallback HLS một lần. Test H265/G711/AAC, Windows, Safari, VPN và Ingress. |
+| D | ONVIF discovery do Admin kích hoạt, giới hạn phạm vi/tải, wizard, event snapshot và gallery có quota/retention. |
+| E | Notification có cooldown/dedup, external storage và remote backup có xác minh integrity. |
+
+Mỗi mốc sau A dùng nhánh riêng sau khi baseline mới đạt regression.
+
+## Các mốc phát hành đa nền tảng
+
+| Phiên bản | Trạng thái |
+|---|---|
+| `v2.8.3.1` | Baseline đã gắn tag, gồm Diagnostics 1.2 trên CLI và Web UI. |
+| `v2.9.0-beta.1` | Candidate local của Milestone A. Theo dõi build, regression và phạm vi lab trong [TEST-RESULTS.md](TEST-RESULTS.md). |
+| `v2.9.0-beta.2` | Mốc dự kiến cho các sửa lỗi xác nhận trong đợt nghiệm thu HAOS. |
+| `v2.9.0-rc.1` | Mốc dự kiến khi regression của cả ba cách triển khai và upgrade/rollback đạt yêu cầu. |
+| `v2.9.0` | Mốc stable dự kiến sau nghiệm thu release candidate và phê duyệt phát hành. |
+
 # Trạng thái v2.8.3.1
 
 Diagnostics 1.2 đã được đưa vào CLI và Web UI. Hạng mục tiếp theo là nghiệm thu HA1, so sánh Quick tại checkout/runtime và System → Diagnostics, sau đó theo dõi CAM09 HD, CAM10 và soak. Kế hoạch ban đầu được lưu bên dưới.

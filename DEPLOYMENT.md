@@ -1,3 +1,7 @@
+# Triển khai candidate 2.9.0-beta.3 trong lab
+
+[Docker](docs/DOCKER.md) · [HAOS](docs/HOME-ASSISTANT.md) · [Migration/rollback](docs/MIGRATION.md) · [CI](docs/GITHUB-ACTIONS.md). Chỉ sử dụng thư mục và volumes dành riêng cho lab. Thu thập kiến trúc, digest, kết quả health, recording, Ingress và restore theo từng môi trường.
+
 # Nâng cấp Mini NVR v2.8.3.1
 
 Dùng full installer như quy trình bên dưới. Sau nâng cấp, kiểm tra VERSION, Header/Footer 2.8.3.1, mở System → Diagnostics, xác thực Admin và chạy Quick. So với CLI trên cùng runtime và cửa sổ log. Nếu cần rollback, dùng snapshot của lần nâng cấp này rồi đối chiếu lại UI, backend và status.sh cũ.

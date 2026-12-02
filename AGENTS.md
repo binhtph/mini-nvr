@@ -1,3 +1,7 @@
+## Candidate đa nền tảng
+
+Source trên nhánh phát triển là `2.9.0-beta.3`, base `v2.8.3.1`. Build hai target từ cùng Dockerfile. Kiểm tra Standalone, Docker và Home Assistant riêng. Dùng lab được chỉ định cho mọi phép thử mount, restore và recording. Chỉ push, merge hoặc publish khi chủ dự án phê duyệt.
+
 # Mini NVR — hướng dẫn làm việc
 
 Phiên bản source là **v2.8.3.1**, engine nền **2.7.3.1**, MediaMTX **1.21.4**. Đợt tiếp quản ngày 02/12/2026 chỉ audit và chuẩn hóa tài liệu. Trạng thái Diagnostics 1.2 nằm trong [ROADMAP.md](ROADMAP.md).

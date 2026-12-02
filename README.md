@@ -1,3 +1,7 @@
+# Mini NVR 2.9.0-beta.3 — candidate local
+
+Standalone tiếp tục dùng `fresh-install.sh` và `install.sh`. Docker dùng [Compose và persistent volumes](docs/DOCKER.md). Home Assistant dùng [App và Ingress](docs/HOME-ASSISTANT.md). Xem [kết quả kiểm tra](TEST-RESULTS.md) trước khi chọn phiên bản. Quy trình phát hành hai repo ở [RELEASE-PROCESS.md](docs/RELEASE-PROCESS.md).
+
 # Mini NVR v2.8.3.1 — Diagnostics 1.2
 
 Trong **System → Diagnostics**, đăng nhập Admin rồi chọn **Chạy Quick**. Báo cáo dùng cùng script với CLI, chạy trong quyền của backend, với log 10 phút và giới hạn 96 KiB / 120 giây. Quick thụ động với các stream OnDemand. Deep dùng CLI và có thể đánh thức camera.

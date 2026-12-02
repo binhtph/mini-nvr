@@ -1,0 +1,119 @@
+"""Initialize container-owned state, then hand PID supervision to supervisord."""
+import hashlib
+import html
+import json
+import math
+import os
+import secrets
+import subprocess
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from platform_runtime import mount_identity, storage_safe
+from server import atomic_json
+
+os.umask(0o077)
+profile = os.environ['MINI_NVR_RUNTIME']
+if profile not in {'docker', 'homeassistant'}:
+    raise SystemExit('Unsupported container runtime')
+ha = profile == 'homeassistant'
+data = Path('/data')
+if not mount_identity(data):
+    raise SystemExit('Persistent /data mount required')
+opts = json.loads((data/'options.json').read_text()) if ha else {}
+timezone = opts.get('timezone') or os.environ.get('TZ') or 'Etc/UTC'
+ZoneInfo(timezone)
+os.environ['TZ'] = timezone
+page = Path('index.template.html').read_text()
+label = html.escape(timezone, quote=True)
+page = page.replace('<head>', '<head><meta name="nvr-timezone" content="'+label+'">').replace('GMT+7',label)
+Path('/usr/share/nginx/html/index.html').write_text(page)
+level = opts.get('log_level', 'info')
+if level not in {'debug','info','warn','error'}:
+    raise SystemExit('Invalid log level')
+mount = Path('/media' if ha else '/recordings')
+state = data/'config'
+state.mkdir(exist_ok=True)
+runtime = Path('/run/mini-nvr')
+runtime.mkdir(exist_ok=True)
+target = state/'mini-nvr.json'
+cfg = json.loads(target.read_text()) if target.exists() else {}
+root = mount
+if ha:
+    root = mount/'mini-nvr'
+    legacy = root/'recordings'
+    if cfg.get('recordings') == str(legacy):
+        root = legacy
+identity = mount_identity(mount)
+if identity:
+    try:
+        if root.resolve() == root:
+            root.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        # Leave the backend and Diagnostics available to explain the storage error.
+        identity = None
+
+def password(role):
+    value = opts.get(role+'_password','') if ha else Path('/run/secrets',role+'_password').read_text().rstrip('\r\n')
+    if not 10 <= len(value) <= 256 or '\n' in value or '\r' in value:
+        raise SystemExit('Configure a password of 10–256 characters for '+role)
+    return value
+
+if not cfg.get('adminHash'):
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac('sha256',password('admin').encode(),salt,300000)
+    cfg['adminHash'] = salt.hex()+':'+digest.hex()
+hard = float(opts.get('quota_gib',os.environ.get('MINI_NVR_QUOTA_GIB','20')))
+if not math.isfinite(hard) or hard < 0.05:
+    raise SystemExit('Invalid hard quota')
+cfg.update(recordings=str(root),mount=str(mount),mountID=identity,state=str(state),cache=str(runtime/'cache'),lock='/run/camera-backup.lock',hardGiB=hard,fresh=True)
+cfg['recordingInode']=root.stat().st_ino if identity and root.is_dir() and root.resolve()==root else None
+atomic_json(target,cfg)
+for lock in ['/run/camera-backup.lock','/run/mini-nvr-maintenance.lock']:
+    Path(lock).touch()
+mtx = Path('mediamtx.yml').read_text().replace('logLevel: info','logLevel: '+level).replace('/recordings/%path',str(root)+'/%path')
+(runtime/'mediamtx.yml').write_text(mtx)
+base = Path('nginx.conf').read_text()
+if not ha or opts.get('direct_web',False):
+    ht = subprocess.run(['htpasswd','-niB','viewer'],input=password('viewer')+'\n',text=True,capture_output=True,check=True)
+    auth = Path('/etc/nginx/.htpasswd')
+    auth.write_text(ht.stdout)
+    import grp
+    os.chown(auth,-1,grp.getgrnam('www-data').gr_gid)
+    auth.chmod(0o640)
+    direct = base
+else:
+    direct = ''
+ingress = ''
+if ha:
+    ingress = base.replace('listen 8088;', 'listen 8099;\n    allow 172.30.32.2; deny all;').replace('auth_basic "Camera Backup";','auth_basic off;')
+    start = ingress.index('    # Webhook')
+    end = ingress.index('    location /nvr/', start)
+    ingress = ingress[:start]+ingress[end:]
+    ingress = ingress.replace('location /nvr/ {','location /nvr/ {\n        proxy_cookie_path /nvr/ $http_x_ingress_path/nvr/;')
+    # Core supplies the browser scheme. The Supervisor-to-App hop itself is HTTP.
+    ingress = ingress.replace('proxy_set_header X-Forwarded-Proto $scheme;',
+                              'proxy_set_header X-Forwarded-Proto $nvr_ingress_scheme;')
+    ingress = ingress.replace('proxy_redirect / /live/;', 'proxy_redirect / $http_x_ingress_path/live/;')
+    ingress = ingress.replace('    listen 8099;', """    listen 8099;
+    absolute_redirect off;
+    sub_filter_once off;
+    sub_filter_types application/javascript text/javascript application/json application/vnd.apple.mpegurl application/x-mpegURL;
+    proxy_set_header Accept-Encoding "";
+    sub_filter '"/nvr' '"$http_x_ingress_path/nvr';
+    sub_filter "'/nvr/" "'$http_x_ingress_path/nvr/";
+    sub_filter "'/api/" "'$http_x_ingress_path/api/";
+    sub_filter "'/live/" "'$http_x_ingress_path/live/";
+    sub_filter '`/live/' '`$http_x_ingress_path/live/';
+    sub_filter '\\n/nvr/vod/' '\\n$http_x_ingress_path/nvr/vod/';
+""")
+    # Interpolate only validated Supervisor ingress paths into served JS and headers.
+    ingress = ingress.replace('$http_x_ingress_path', '$nvr_prefix')
+    ingress = ('map $http_x_ingress_path $nvr_prefix { default ""; '
+               '~^/api/hassio_ingress/[A-Za-z0-9_-]+$ $http_x_ingress_path; }\n'
+               'map $http_x_forwarded_proto $nvr_ingress_scheme { default http; https https; }\n') + ingress
+Path('/etc/nginx/conf.d/nvr.conf').write_text(direct+ingress)
+# The Debian nginx worker must be able to open generated configuration at startup.
+subprocess.run(['nginx','-t'],check=True)
+os.environ['STORAGE_READY']='true' if storage_safe(cfg) else 'false'
+os.execvp('supervisord',['supervisord','-c','/opt/mini-nvr/supervisord.conf'])

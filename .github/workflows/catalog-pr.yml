@@ -1,0 +1,39 @@
+name: Prepare optional catalog PR
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published Mini NVR version
+        required: true
+      haos_smoke_passed:
+        description: Clean HAOS smoke and Supervisor restore passed for this exact tag
+        type: boolean
+        required: true
+permissions:
+  contents: read
+jobs:
+  prepare:
+    if: inputs.haos_smoke_passed
+    environment: catalog-review
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Verify image and prepare ha-addons PR
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ secrets.HA_ADDONS_PR_TOKEN }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){1,3}(-(beta|rc)\.[0-9]+)?$ ]]
+          : "${GH_TOKEN:?Configure a scoped ha-addons PR token or use the manual review procedure}"
+          image="ghcr.io/binhtph/mini-nvr-ha:$VERSION"
+          docker buildx imagetools inspect --raw "$image" | jq -e '[.manifests[].platform | select(.os=="linux") | .architecture] | contains(["amd64","arm64"])'
+          gh auth setup-git
+          gh repo clone binhtph/ha-addons catalog
+          cd catalog
+          git switch -c "update/mini-nvr-$VERSION"
+          test -f mini-nvr/config.yaml
+          sed -i -E "s/^version:.*/version: \"$VERSION\"/" mini-nvr/config.yaml
+          test "$(git diff --name-only)" = mini-nvr/config.yaml
+          git -c user.name=mini-nvr-release -c user.email=github-actions@users.noreply.github.com commit -am "Mini NVR $VERSION"
+          git push -u origin HEAD
+          gh pr create --base main --title "Mini NVR $VERSION" --body "Verified image manifest for $image. Review before merge."

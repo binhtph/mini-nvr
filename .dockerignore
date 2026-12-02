@@ -1,0 +1,11 @@
+**
+!server.py
+!cleanup.py
+!status.sh
+!VERSION
+!nginx.conf
+!web/
+!web/**
+!deploy/
+!deploy/docker/
+!deploy/docker/**

@@ -1,4 +1,660 @@
 'use strict';
+// Keep the language catalog in this bundle so existing Standalone installers serve it.
+const uiTranslations = new Map();
+const uiPatterns = [];
+function uiCatalog(rows, sourceLanguage) {
+    for (const line of rows.trim().split('\n')) {
+        const [source, translation] = line.split('|');
+        if (!source || !translation) continue;
+        const pair = sourceLanguage === 'vi' ? {vi:source,en:translation} : {en:source,vi:translation};
+        const markers = [...source.matchAll(/\{(\d+)\}/g)];
+        if (markers.length) {
+            const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const pattern = '^'+source.split(/\{\d+\}/).map(escape).join('([\\s\\S]*?)')+'$';
+            uiPatterns.push({pattern:new RegExp(pattern),markers,pair});
+        } else {
+            uiTranslations.set(source,pair);
+        }
+    }
+}
+uiCatalog(`
+Đang kết nối|Connecting
+Camera sẵn sàng|Cameras ready
+SD hoặc HD đang online|SD or HD is online
+Video / quota tổng|Video / total quota
+SD dùng luồng backup; HD chỉ kết nối khi cần nếu không ghi HD.|SD uses the substream. HD connects on demand unless it is recording.
+Audio thông minh|Smart Audio
+Đang đọc trạng thái…|Reading status…
+Bộ lọc camera & chú giải|Camera filters and legend
+Lọc camera|Filter cameras
+Có audio (đã phát hiện)|Audio detected
+Nguồn Event|Event source
+Không gán nguồn|Unassigned
+Theo nguồn Event|By event source
+Áp dụng / Refresh filter|Apply / Refresh filter
+Header: SD/HD = kết nối · REC = file đang cập nhật · WAIT = đã bật ghi, chưa xác nhận · EVT RDY/DIS/CTR/SCH/?/ERR · MOT/POST · FB = SD dự phòng · AUD = audio luồng đang xem. Di chuột để xem chi tiết.|SD/HD = connection · REC = file updating · WAIT = recording enabled, pending confirmation · EVT RDY/DIS/CTR/SCH/?/ERR · MOT/POST · FB = SD fallback · AUD = audio of the active stream. Hover for details.
+← Trang trước|← Previous page
+Trang sau →|Next page →
+Trang {0}/{1} · {2} camera|Page {0}/{1} · {2} cameras
+Chọn ngày, giờ hoặc nhấn trực tiếp vào vùng video trên timeline.|Choose a date and time or select a recording on the timeline.
+Auto (HD ưu tiên)|Auto (prefer HD)
+HLS VOD: audio AAC nếu có · File gốc không đổi|HLS VOD: AAC audio when available · Original file preserved
+Ngày ({0})|Date ({0})
+Giờ bắt đầu|Start time
+{0} phút|{0} min
+{0} giờ|{0} hr
+{0} giây|{0} sec
+{0} ngày|{0} days
+▦ Lịch bản ghi|▦ Recording calendar
+Gần nhất|Latest
+Tháng này|This month
+Đang ghi/chưa hoàn thành|Recording / Incomplete
+Có event (không bảo đảm còn video)|Event exists (video may be unavailable)
+Chưa sẵn sàng|Not ready
+Không có dữ liệu|No data
+Thời điểm đã chọn|Selected time
+Khoảng xem|Playback window
+Blob (1 phút)|Blob (1 minute)
+Tải file gốc|Download original
+Tải MP4 + AAC (tương thích)|Download MP4 + AAC (compatible)
+Tỷ lệ hiển thị|Display aspect ratio
+Tỷ lệ Playback|Playback aspect ratio
+Theo cấu hình camera|Use camera settings
+Events theo provider|Events by provider
+Thời điểm nhận event tại HA1; không phải bằng chứng có recording. Chọn mốc để tìm video.|Time the event reached the host. Select the timestamp to look for a recording.
+File có giao với event trong khung giờ và filter hiện tại. Tải từng file gốc (không cắt chính xác theo event).|Files overlap events within the current window and filter. Downloads contain the original files.
+Danh sách segment trong khung giờ|Segments in the selected window
+Thời lượng ước tính|Estimated duration
+Trạng thái|Status
+Video hiện có|Stored video
+Filesystem còn trống|Filesystem free space
+Root còn trống|Root filesystem free space
+File được bảo vệ|Protected files
+Ước tính thời gian lưu|Estimated retention
+Dựa trên các segment đã hoàn thành trong 30 phút gần nhất; cần ít nhất 2 segment và 60 giây dữ liệu mỗi luồng ghi. Đây là dự báo, không phải thời hạn bảo đảm. Event Mode làm thay đổi bitrate theo chuyển động; dự báo chỉ phản ánh các luồng đang bật ghi.|Estimated from completed segments in the last 30 minutes. At least two segments and 60 seconds of data are needed per stream. Event mode changes the bitrate with motion. Only enabled recording streams are included.
+Dung lượng/ngày|Storage per day
+Retention dự kiến|Estimated retention
+Đến ngưỡng dung lượng (nếu không xóa)|Time until storage limit (without deletion)
+Tuổi bản ghi cũ nhất|Age of oldest recording
+Tuổi video cũ nhất|Age of oldest video
+Đến quota riêng|Time until camera quota
+Retention bị giới hạn bởi quota tổng, quota camera, dung lượng an toàn và recordDeleteAfter. Khoảng trống video không được tính là video liên tục.|Retention depends on total and per-camera quotas, available safe storage, and recordDeleteAfter. Recording gaps are excluded.
+Quota ghi hình · Chỉnh dung lượng|Recording quota · Edit limits
+Chỉnh quota tổng và từng camera ngay tại đây. Quota mềm không vượt hard cap trong .env; 0 = không giới hạn riêng (SD + HD). Tăng hard cap hoặc đổi ổ đĩa cần quản trị qua SSH.|Set total and per-camera quotas here. The soft quota is capped by the configured hard limit. Zero removes the per-camera limit for SD and HD combined.
+Tổng (GiB)|Total (GiB)
+Tổng|Total
+Giảm quota có thể tự động xóa video cũ. Cleanup mỗi 30 giây; cron bảo vệ cũ vẫn chạy.|Lowering the quota can automatically delete old video. Cleanup runs every 30 seconds.
+Xóa bản ghi|Delete recordings
+Chỉ xóa segment cũ đã hoàn thành. Giữ lại file mới nhất của mỗi path và file được sửa trong 180 giây gần đây.|Deletes only completed old segments. The newest file for each path and files modified in the last 180 seconds are kept.
+Tất cả camera|All cameras
+Phương thức|Method
+Xóa video cũ nhất theo dung lượng|Delete oldest recordings to free space
+Xóa theo khoảng thời gian|Delete by time range
+Dung lượng cần giải phóng (GiB)|Space to free (GiB)
+Từ ({0})|From ({0})
+Đến ({0})|To ({0})
+Xem trước|Preview
+Nhập DELETE để xác nhận|Type DELETE to confirm
+Xóa vĩnh viễn|Delete permanently
+Live View và Recording độc lập. OFF chỉ dừng ghi, vẫn có thể xem trực tiếp. Mode được lưu ở backend và đồng bộ lại khi MediaMTX khởi động.|Live view stays available when recording is OFF. The backend saves the recording mode and syncs it when MediaMTX starts.
+HD/Both có thể tăng mạnh băng thông và giảm thời gian lưu trữ. Event Mode chỉ áp dụng cho camera đã map ISAPI. Mất ISAPI → SD liên tục.|HD or Both can increase bandwidth and shorten retention. Event mode needs a mapped provider. Loss of the provider falls back to continuous SD recording.
+Thực tế|Actual
+Quản lý|Managed
+Chọn mode|Select mode
+Follow YAML = dừng đồng bộ tự động; không tự thay đổi mode đang chạy. File mediamtx.yml gốc không bị ghi đè.|Follow YAML stops automatic reconciliation. It preserves the running mode and the original mediamtx.yml.
+Chưa cấu hình.|Not configured.
+Manual sử dụng Event Mode hiện tại, không thay đổi mode; chỉ Admin.|Admin only. Manual triggers use the current event mode.
+Test / reconnect nguồn đang chọn|Test / reconnect selected source
+Nguồn / CH|Source / Channel
+Kiểm tra|Check
+Chi tiết|Details
+Chỉ đọc ISAPI mỗi 5 phút/kênh. Không rõ hoặc tắt motion/center/lịch: SD dự phòng khi không có VMD. VMD nhận được vẫn kích hoạt ghi theo Event Mode. Không thay đổi cấu hình DVR.|ISAPI polls each channel every five minutes. If motion, center or schedule is off or unknown, SD is the fallback without VMD. A received VMD still triggers event recording. DVR settings are preserved.
+Cấu hình Event Source|Event source settings
+Nguồn mới|New source
+Tối đa 8 nguồn event độc lập. Mỗi camera chỉ map một nguồn tự động; Manual có thể kích hoạt bổ sung. Không thay đổi cấu hình motion trên DVR. Bật Motion Detection / Notify Surveillance Center và lịch hoạt động tại DVR trước.|Up to eight independent event sources. Each camera can map to one automatic source plus manual triggering. Enable Motion Detection, Notify Surveillance Center and its schedule on the DVR first.
+Tên nguồn|Source name
+Post-recording (giây)|Post-recording (seconds)
+Mapping camera=channel/entity/topic (phân cách dấu phẩy)|Mapping camera=channel/entity/topic (comma-separated)
+Verify CA (an toàn)|Verify CA (secure)
+Không verify (chỉ test)|Skip verification (test only)
+Public-key pin nếu chọn pin|Public-key pin when pinning
+Chỉ dùng mật khẩu DVR quyền xem sự kiện; không bỏ xác thực TLS trên mạng Internet nếu có thể. Khi sửa, để trống password để giữ mật khẩu đã lưu. Chọn Save để bật nguồn. Khi kết nối lỗi, các Event Mode ghi SD dự phòng.|Use a DVR credential scoped to reading events and keep TLS verification enabled. Leave the password blank to retain it when editing. Save to enable the source. If the connection fails, event modes fall back to SD.
+Camera, tài khoản RTSP và quota lưu trong thư mục config/ của project. Thao tác quản trị yêu cầu phiên Admin; Login một lần, Logout khi hoàn tất. Chỉ truy cập qua SSH/VPN hoặc LAN tin cậy.|The project config directory stores cameras, RTSP credentials and quotas. Administrative actions require a Mini NVR Admin session. Use SSH, VPN or a trusted LAN.
+Tên / Kênh|Name / Channel
+Tỷ lệ SD / HD|SD / HD aspect ratio
+Archive dừng ghi và Live, không xóa video. Camera vẫn hiện trong Playback/Storage. Retention của MediaMTX có thể không áp dụng sau khi xóa path; quota vẫn áp dụng. Restore camera bắt đầu ở OFF.|Archive stops recording and live view. The video remains available in Playback and Storage. Quotas still apply, even if MediaMTX retention no longer runs for that path. A restored camera starts in OFF.
+Mặc định áp dụng cho các stream đặt “Theo mặc định”. Force 16:9/4:3 sửa tỷ lệ hiển thị, không sửa bản ghi. Crop cắt mép để lấp khung.|The global aspect ratio applies to streams using the default. Forced ratios change the display only. Crop fills the frame by trimming the edges.
+Nhập RTSP của camera/NVR. SD bắt buộc, HD tùy chọn. Không đưa mật khẩu RTSP vào địa chỉ public. Ký tự đặc biệt trong username/password phải URL-encode.|Enter camera or NVR RTSP URLs. SD is required and HD is optional. Keep credentials private and URL-encode special characters.
+Tên camera|Camera name
+Kênh / ID|Channel / ID
+Ghi hình|Recording
+RTSP HD (tùy chọn)|RTSP HD (optional)
+Theo mặc định|Use default
+Copy RTSP SD mẫu|Copy sample SD RTSP URL
+Copy RTSP HD mẫu|Copy sample HD RTSP URL
+Tối đa 32 camera (khuyến nghị HA1 8 camera). Yêu cầu phiên Admin. Chỉ truy cập qua LAN tin cậy hoặc SSH/VPN. Tên và URL được lưu ở backend; không trả lại URL qua API trạng thái.|Up to 32 cameras. Requires an Admin session. Use a trusted LAN or SSH/VPN. Names and URLs are stored by the backend. The status API omits URLs.
+Nhập tài khoản một lần và chọn các kênh thực tế. Tự tạo SD (/102) và HD (/101) theo từng kênh. Mặc định OFF để kiểm tra kết nối trước khi ghi. Chưa hỗ trợ tự dò kênh.|Enter credentials once and choose channels. SD (/102) and HD (/101) URLs are generated per channel. Recording defaults to OFF so you can verify connectivity first. Select channels manually.
+Kênh (1–64, cách nhau bằng dấu phẩy)|Channels (1–64, comma-separated)
+Sửa camera|Edit camera
+Để trống URL nếu không muốn đổi. Không hiển thị mật khẩu RTSP cũ. Thay nguồn RTSP có thể làm gián đoạn ghi hình của camera này; video cũ vẫn mang cùng ID.|Leave the URLs blank to keep them. Saved passwords are hidden. Changing RTSP sources may interrupt recording. Existing clips retain the same camera ID.
+Kênh|Channel
+RTSP SD mới|New SD RTSP URL
+RTSP HD mới|New HD RTSP URL
+Xuất camera, RTSP credentials, ISAPI sources + credentials, recording mode, tỷ lệ hiển thị và quota bằng AES-256-GCM. Nguồn ISAPI import vào host mới được tắt cho đến khi bật lại. Không chứa lịch sử event, video, mật khẩu Web UI, admin hash hay thông số mount/storage vật lý. Giữ mật khẩu backup riêng biệt. Import ưu tiên host trống; trên host đã có camera chỉ merge các ID có cùng nguồn, không hạ quota hiện hành.|Export cameras, RTSP and ISAPI credentials, recording modes, display ratios and quotas using AES-256-GCM. Imported ISAPI sources start disabled on a new host. The export excludes event history, video, web passwords, Admin hashes and storage mounts. Keep the password separately. Imports on an existing host merge matching sources without lowering quotas.
+Mật khẩu mã hóa backup|Backup encryption password
+Chọn file backup|Select backup file
+Import có thể bật ghi SD/HD theo cấu hình được lưu và quota có thể dọn video. Kiểm tra băng thông và dung lượng trước khi xác nhận.|Import can enable saved SD/HD recording modes and quotas can remove video. Check bandwidth and capacity before confirming.
+Chỉ đổi mật khẩu quản trị Mini NVR, không đổi mật khẩu viewer Nginx.|Changes the Mini NVR Admin password. Nginx viewer credentials are kept.
+Mật khẩu mới|New password
+Nhập lại|Confirm password
+Quick kiểm tra host, storage, camera và log 10 phút gần nhất. Deep RTSP có thể chạy qua SSH.|Quick checks the host, storage, cameras and the last 10 minutes of logs. Run Deep RTSP checks over SSH.
+Chạy Quick|Run Quick
+Chưa chạy.|Not run.
+Thông tin thật từ /proc, filesystem và MediaMTX Control API.|Data from /proc, the filesystem and the MediaMTX Control API.
+Yêu cầu Admin. Chỉ khởi động lại dịch vụ được chọn.|Requires Admin. Only the selected service is restarted.
+API, Event Engine, Playback · phiên Admin sẽ hết hiệu lực|API, Event Engine, Playback · Admin session will expire
+RTSP, Live View, Recording · tất cả camera có thể gián đoạn|RTSP, Live View, Recording · all cameras may be interrupted
+Đang kiểm tra trạng thái bảo trì…|Checking maintenance status…
+Không tự retry. Khi backend không phản hồi, dùng SSH. Diagnostics:|The action will not retry automatically. Use SSH when the backend is unavailable. Diagnostics:
+(báo cáo trong /tmp/).|(report in /tmp/).
+Admin · đọc log gần đây; không thực thi lệnh tùy ý. Nội dung nhạy cảm được lọc.|Admin · read recent logs. Sensitive content is filtered.
+Đọc log|Read logs
+Nguồn|Source
+Tất cả (bundle)|All (bundle)
+Thời gian|Time range
+Giới hạn / nguồn|Limit per source
+{0} dòng|{0} lines
+Camera / từ khóa|Camera / keyword
+Chưa đọc log. Chọn nguồn và bấm Đọc log.|Select a source and click Read logs.
+Log giới hạn theo thời gian, số dòng và dung lượng. Báo cáo status.sh nằm trong /tmp/ của host, lấy qua SSH. Nginx access log đang tắt theo cấu hình cũ.|Logs are limited by age, line count and size. Get status.sh reports from the host’s /tmp/ over SSH. Nginx access logging is disabled.
+ONLINE = có stream; REC = cấu hình ghi bật và có file cập nhật trong 3 phút. IDLE là bình thường nếu On Demand.|ONLINE = stream available. REC = recording is enabled and a file updated within three minutes. IDLE is normal for on-demand streams.
+Dung lượng|Size
+File cập nhật|Last file update
+Đăng nhập quyền quản trị một lần. Phiên hết hạn sau 30 phút không thao tác quản trị hoặc tối đa 8 giờ.|Sign in once as Admin. The session expires after 30 minutes of inactivity or eight hours total.
+Mật khẩu quản trị|Admin password
+Xác nhận|Confirm
+Thu gọn / mở menu|Toggle navigation
+Chọn theme|Choose theme
+Chức năng|Functions
+Đóng thông báo|Dismiss message
+CPU temperature · cảnh báo tham khảo ≥70°C, cao ≥80°C|CPU temperature · warning ≥70°C, high ≥80°C
+Khung trước|Previous window
+Khung sau|Next window
+Tháng trước|Previous month
+Tháng sau|Next month
+Chọn thời điểm phát|Select playback time
+Cổng nhà|Front gate
+Đang tìm vị trí…|Finding position…
+Đang tải video…|Loading video…
+Không có cảm biến CPU/SoC khả dụng hoặc backend offline|CPU/SoC sensor unavailable or backend offline
+Không có cảm biến phù hợp|No compatible sensor
+{0} · Ngưỡng cảnh báo tham khảo 70 / 80 °C|{0} · Warning thresholds 70 / 80 °C
+HLS lỗi · xem System Logs|HLS error · see System Logs
+HLS đang tải|HLS loading
+{0} · Đang xử lý… {1}s|{0} · Working… {1}s
+Ngày/giờ không hợp lệ trong múi giờ đã chọn|Invalid date or time in the selected time zone
+Chọn đủ ngày và giờ|Select a date and time
+Không lưu được phiên Admin (cookie bị chặn).|The Admin session could not be saved (cookie blocked).
+Đã khóa quyền Admin. Quyền xem camera vẫn giữ nguyên.|Admin session locked. Viewing is still available.
+Đang dùng: {0}|Using: {0}
+Chưa ghi nhận event|No event received
+Chưa đủ dữ liệu|Insufficient data
+Đang thu thập|Collecting data
+{0}/ngày|{0}/day
+Quota tổng|Total quota
+Nhập tên và RTSP URL.|Enter a name and RTSP URL.
+Thêm camera {0}? {1}|Add camera {0}? {1}
+Bắt đầu ghi SD liên tục.|Start continuous SD recording.
+Chỉ kết nối khi xem.|Connect only while viewing.
+Đã lưu {0}|Saved {0}
+Đã lưu: {0}|Saved: {0}
+Đã lưu tỷ lệ mặc định: {0}|Default aspect ratio saved: {0}
+Nhập đầy đủ hostname, tài khoản và các kênh.|Enter a hostname, credentials and channels.
+Thêm {0} kênh Hikvision ở mode {1}?|Add {0} Hikvision channels in {1} mode?
+Tắt audio relay|Disable audio relay
+Đang kiểm tra audio…|Checking audio…
+Live View đã dừng · Recording không bị ảnh hưởng|Live view stopped · Recording continues
+Chọn camera hoặc SD/HD để xem lại.|Select a camera or SD/HD to resume viewing.
+Chưa có trạng thái backend|No backend status
+Đang ghi {0} (file cập nhật <3 phút) · Mode {1}|Recording {0} (file updated <3 min ago) · Mode {1}
+Đã bật ghi, chưa xác nhận file mới · {0}|Recording enabled, pending a new file · {0}
+Chưa biết trạng thái {0}|Unknown status {0}
+Không bật ghi · Mode {0}|Recording disabled · Mode {0}
+VMD vừa nhận (≤3s)|VMD just received (≤3s)
+Yêu cầu ghi SD dự phòng: {0}|SD fallback requested: {0}
+Không phát hiện audio|No audio detected
+Chưa biết (stream idle/offline)|Unknown (stream idle or offline)
+Không có camera phù hợp bộ lọc. Chọn All và áp dụng lại.|No cameras match. Select All and apply the filter again.
+Chưa có camera. Mở Configuration để thêm camera.|No cameras configured. Open Configuration to add one.
+Xem một camera|View one camera
+Đang mở trình xem…|Opening viewer…
+HD theo trang; camera không có HD dùng SD. Main-stream tự ngắt nếu không còn client và không ghi HD.|HD is enabled for this page. Cameras without HD use SD. The main stream disconnects when no client is watching and HD is not recording.
+SD không tạo thêm luồng từ DVR nếu SD đang được ghi.|Live view reuses the SD stream while SD is recording.
+AAC gốc · Nếu chưa có tiếng, nhấn biểu tượng loa trên player.|Original AAC · Use the speaker control to enable sound.
+AAC relay · Bấm biểu tượng loa trên video để nghe. Chỉ chuyển mã audio; hình và bản ghi gốc không đổi.|AAC relay · Use the speaker control to enable sound. Only audio is transcoded.
+Backend offline · chưa xác định|Backend offline · Unknown
+Backend offline · trạng thái chưa xác định|Backend offline · Status unknown
+Tối đa {0} GiB (hard cap) · còn trống {1}|Maximum {0} GiB (hard cap) · {1} free
+Chưa có mode được Web UI quản lý.|No recording mode managed by the Web UI.
+{0}: {1}. {2}Thay đổi có thể reconnect stream đang ghi. Tiếp tục?|{0}: {1}. {2}This change may reconnect the recording stream. Continue?
+HD làm tăng băng thông và dung lượng. |HD increases bandwidth and storage use.
+Đã lưu chế độ {0}|Saved mode {0}
+Save nguồn HA, đợi Connected rồi Edit để tải entity list.|Save the HA source, wait until connected, then edit to load the entity list.
+Một camera, ví dụ cam10=SD. Chỉ chạy khi chọn Event Mode; 1 worker toàn host.|One camera, for example cam10=SD. Runs only in an event mode, with one worker per host.
+HTTP(S) device_service hoặc event service. cam09=* chỉ cho một camera; nhiều camera dùng source token. CA/pin; NAT override chỉ khi cần.|Use an HTTP(S) device_service or event service. cam09=* is for a single camera. For multiple cameras, use source tokens. Verify with CA or pin and override NAT only when necessary.
+http(s)://HA:8123 hoặc ws(s)://HA:8123; token dài hạn. cam10=binary_sensor.motion. Save không mapping rồi Edit khi connected để chọn entity. Không cần YAML.|Use http(s)://HA:8123 or ws(s)://HA:8123 and a long-lived token, for example cam10=binary_sensor.motion. Save without a mapping, then edit when connected to select an entity. YAML is optional.
+mqtt(s)://broker:1883; cam10=topic/exact. Publish lại trạng thái mỗi 20s; bỏ qua retained.|Use mqtt(s)://broker:1883 and an exact topic such as cam10=topic/exact. Republish state every 20 seconds. Retained events are ignored.
+cam10=event. Token ngẫu nhiên ≥32 ký tự. Sender heartbeat + state timestamp + id; chỉ LAN/VPN.|Example: cam10=event. Use a random token of at least 32 characters and send heartbeat, state timestamp and ID. Use LAN or VPN only.
+cam10=manual. Event mode cho phép Admin trigger, không tự phát hiện.|Example: cam10=manual. In event mode an Admin can trigger events manually.
+Token tạo mới; copy và lưu trước khi Save.|Token generated. Copy and store it before saving.
+Đã copy token đang nhập.|Token copied.
+Clipboard không khả dụng; copy thủ công rồi Save.|Clipboard unavailable. Copy manually, then save.
+Đã gửi manual {0}|Manual request sent: {0}
+Để trống giữ mật khẩu|Leave blank to keep password
+Mật khẩu DVR|DVR password
+{0}/{1} nguồn connected · {2} camera mapped|{0}/{1} sources connected · {2} cameras mapped
+Không có mapping hợp lệ|No valid mapping
+Chờ kiểm tra|Waiting for check
+Mapping ví dụ: cam01=1 hoặc cam10=binary_sensor.motion|Mapping example: cam01=1 or cam10=binary_sensor.motion
+Không xác thực TLS; chỉ dùng test. Tiếp tục?|TLS verification is disabled. Continue testing?
+Đã lưu Event Source. Chọn Event Mode và kiểm tra trạng thái.|Event source saved. Select an event mode and check its status.
+Xóa nguồn, credentials và lịch sử event của nguồn này? Video giữ nguyên; Event Mode fallback SD.|Delete this source, its credentials and event history? Video is kept and event recording falls back to SD.
+Tắt nguồn? Giữ cấu hình, Event Mode fallback SD.|Disable this source? Configuration is kept and event recording falls back to SD.
+Đang reconnect; xem trạng thái nguồn trong danh sách.|Reconnecting. Check the source status in the list.
+Đã cập nhật nguồn.|Source updated.
+Đã yêu cầu kiểm tra các nguồn ISAPI. Kết quả cập nhật theo từng camera; nguồn mất kết nối sẽ kiểm tra khi kết nối lại.|ISAPI checks requested. Results update for each camera. Disconnected sources will be checked after reconnecting.
+Áp dụng quota? Nếu vượt ngưỡng, video cũ sẽ bị xóa tự động.|Apply quota? Recordings over the limit will be deleted automatically.
+Đã lưu quota. Cleanup sẽ thực thi theo chu kỳ.|Quota saved. Cleanup runs on schedule.
+{0} file · {1} · {2} · xác nhận trong {3}s|{0} files · {1} · {2} · Confirm within {3}s
+Không có file đủ điều kiện|No eligible files
+Xóa vĩnh viễn các file trong bản xem trước?|Permanently delete the previewed files?
+Đã xóa {0} file, {1}. File đã thay đổi được bỏ qua.|Deleted {0} files, {1}. Modified files were skipped.
+{0} · {1} file · {2} sẵn sàng|{0} · {1} files · {2} ready
+{0} · chưa thấy bản ghi|{0} · No recordings found
+{0} · Có event|{0} · Event exists
+Tháng {0}/{1}|Month {0}/{1}
+Đang kiểm tra bản ghi…|Checking recordings…
+{0} · {1} · {2} ngày có file ({3})|{0} · {1} · {2} days with files ({3})
+Chưa có camera|No cameras configured
+Đang tải timeline…|Loading timeline…
+Có bản ghi {0} tại vị trí này|{0} recording available at this position
+Khoảng trống — Auto sẽ dừng.|Gap — Auto will stop.
+Khoảng trống — có segment kế tiếp.|Gap — A later segment is available.
+Chưa tìm thấy video tại vị trí này|No video found at this position
+{0} segment · timeline ước tính theo file|{0} segments · Timeline estimated from files
+Tải file {0} gốc|Download original {0} file
+Tải MP4 {0}|Download MP4 {0}
+Chọn|Select
+Không tải được HLS player; thử MP4 Range hoặc Blob.|Could not load the HLS player. Try MP4 Range or Blob.
+Nhấn Play trên video để bắt đầu (trình duyệt có thể chặn autoplay).|Press Play to start. Your browser may block autoplay.
+Đang lập playlist HLS VOD…|Building the HLS VOD playlist…
+Trình duyệt không hỗ trợ HLS; thử MP4 Range hoặc Blob.|This browser does not support HLS. Try MP4 Range or Blob.
+HLS lỗi: {0} · thử MP4 Range hoặc Blob.|HLS error: {0} · Try MP4 Range or Blob.
+HLS VOD · {0} segment · {1} · khoảng trống được bỏ qua · {2}{3}|HLS VOD · {0} segments · {1} · Gaps skipped · {2}{3}
+không có audio|No audio
+không audio|No audio
+Auto: hết khoảng phát đã chọn.|Auto: reached the end of the selected playback window.
+Auto: đang tìm bản ghi tốt nhất…|Auto: finding the best recording…
+Auto: không có bản ghi tiếp theo hoặc gặp khoảng trống.|Auto: no next recording or a gap was found.
+Auto: khoảng phát không hợp lệ|Auto: invalid playback window
+Trình duyệt không hỗ trợ HLS. Thử MP4 Range.|This browser does not support HLS. Try MP4 Range.
+Auto HLS lỗi: {0} · chọn lại mốc hoặc MP4 Range.|Auto HLS error: {0} · Select a different time or try MP4 Range.
+Không tìm thấy file hoàn thành trong khung giờ.|No completed file found in the time window.
+MP4 Range · phát file gốc một segment (có audio nếu bản ghi có).|MP4 Range · Plays one original segment with its recorded audio.
+Camera archived: dùng HLS hoặc MP4 Range.|Camera archived: use HLS or MP4 Range.
+Không có file hoàn thành trong khung giờ.|No completed file in the time window.
+Đang tải clip tương thích…|Loading compatible clip…
+Clip vượt 32 MiB. Dùng MP4 Range hoặc HLS.|The clip exceeds 32 MiB. Use MP4 Range or HLS.
+Blob · tối đa 1 phút.|Blob · Up to 1 minute.
+Auto: lỗi phát video; chọn lại mốc hoặc MP4 Range.|Auto: playback error. Select another time or use MP4 Range.
+Video error {0}. Thử phương thức khác hoặc tải file gốc.|Video error {0}. Try another method or download the original.
+Đang phát: {0}|Playing: {0}
+Archive camera trước, sau đó chọn Delete Camera để xóa vĩnh viễn.|Archive the camera before permanently deleting it.
+Legacy — migrate trước|Legacy — migrate first
+Lưu thay đổi? Đổi URL có thể reconnect camera, video cũ giữ nguyên ID.|Save changes? Updating the URL may reconnect the camera. Old recordings keep their ID.
+Đã lưu; chờ MediaMTX đồng bộ.|Saved. Waiting for MediaMTX to sync.
+Đã cập nhật camera.|Camera updated.
+Archive {0}? Dừng ghi/live; giữ video cũ, quota vẫn áp dụng.|Archive {0}? Live and recording stop. Old clips are kept and quotas apply.
+Restore {0} ở OFF?|Restore {0} with recording off?
+Xóa vĩnh viễn {0} khỏi registry? Nếu muốn giữ video, hãy giữ camera ở Archive.|Permanently remove {0} from the registry? Keep the camera archived to retain its video.
+XÓA TOÀN BỘ video của {0}? OK = cho phép xóa video; Cancel = chỉ xóa camera nếu không còn video.|DELETE ALL video for {0}? OK allows video deletion. Cancel removes the camera only if no video remains.
+Nhập DELETE CAMERA để xác nhận:|Type DELETE CAMERA to confirm:
+Đã xóa {0} · {1} file video.|Deleted {0} · {1} video files.
+Kênh Hikvision phải từ 1–64.|Hikvision channel must be between 1 and 64.
+Đã copy URL mẫu {0} (không chứa mật khẩu thật).|Copied sample {0} URL (no real credentials).
+Copy URL mẫu {0}|Copy sample {0} URL
+Đang kiểm tra {0} (tối đa 25s)...|Checking {0} (up to 25s)…
+Không có track audio|No audio track
+Mật khẩu backup tối thiểu 12 ký tự.|Backup password must be at least 12 characters.
+Backup đã được mã hóa. Lưu file và mật khẩu ở hai nơi an toàn.|Backup encrypted. Keep the file and password in separate secure locations.
+Chọn backup hợp lệ (<500 KB) và mật khẩu.|Select a valid backup (<500 KB) and enter the password.
+RESTORE cấu hình? Có thể bật ghi HD, thay đổi mode và quota. Chỉ merge ID cùng nguồn; dùng registry trống cho host mới.|Restore configuration? This may enable HD recording and change modes or quotas. Only IDs with matching sources merge. Use an empty registry for a new host.
+Đã import {0} nguồn ISAPI (disabled), {1} nguồn bỏ qua vì host đã có cấu hình{2}|Imported {0} disabled ISAPI sources. Skipped {1} sources because the host already has settings{2}
+Mật khẩu mới tối thiểu 10 ký tự và phải trùng.|New passwords must match and contain at least 10 characters.
+Đã đổi mật khẩu quản trị. Các phiên Admin cũ đã bị khóa.|Admin password changed. Previous sessions have been locked.
+Chưa phản hồi|No response
+Chưa xác định|Unknown
+Đã tiếp nhận|Accepted
+Đang xử lý|In progress
+Thành công|Succeeded
+Chưa thành công|Failed
+Sẵn sàng|Ready
+Dịch vụ|Service
+Sẵn sàng. Chọn dịch vụ cần khởi động lại.|Ready. Select a service to restart.
+Backend chưa phản hồi; đang chờ kiểm tra. {0}|Backend unavailable. Waiting for a check. {0}
+API bảo trì không hỗ trợ|Maintenance API unsupported
+Restart Backend? Event Engine, Playback và phiên Admin sẽ gián đoạn. Video đã lưu không bị chủ động xóa.|Restart Backend? Events, playback and the Admin session will be interrupted. Stored clips are kept.
+Restart MediaMTX? TẤT CẢ camera Live View và Recording sẽ gián đoạn. Kiểm tra mount trước khi restart.|Restart MediaMTX? Live view and recording will be interrupted for all cameras. Check storage before restarting.
+Không xác nhận được yêu cầu|Could not confirm the request
+Đã tiếp nhận restart {0}; đang chờ dịch vụ phục hồi.|Restart request accepted for {0}. Waiting for service recovery.
+Không xác nhận được restart {0}; kiểm tra qua SSH trước khi thử lại.|Could not confirm restart of {0}. Check via SSH before retrying.
+Hết thời gian theo dõi restart {0}; kiểm tra qua SSH. Không tự gửi lại.|Timed out monitoring restart of {0}. Check via SSH. The request will not retry automatically.
+{0} · Không gửi lại tự động; kiểm tra trạng thái tác vụ.|{0} · Check the maintenance status before retrying.
+{0} · {1} · Không tự gửi lại.|{0} · {1} · The request is not retried automatically.
+Reconnect {0}? Live View / ghi hình của stream này có thể gián đoạn ngắn. Không đổi Recording Mode. Tiếp tục?|Reconnect {0}? Live view and recording may briefly stop. Recording mode stays the same. Continue?
+Không xác nhận được kết quả reconnect|Could not confirm the reconnect result
+Kiểm tra stream; chỉ reconnect thủ công nếu lỗi kéo dài.|Check the stream and reconnect manually if the error persists.
+Không phát hiện cụm lỗi trong mẫu này.|No error cluster was detected in the sample.
+{0} · {1} dòng hiển thị · {2} phút · tối đa {3} dòng/nguồn|{0} · {1} lines shown · {2} minutes · up to {3} lines per source
+Đang đọc log…|Reading logs…
+Cần đăng nhập Admin.|Admin sign-in required.
+Phiên Admin đã hết hạn.|Your Admin session has expired.
+API log không hợp lệ|Invalid log API response
+Không đọc được log: {0}|Could not read logs: {0}
+Đang kiểm tra…|Checking…
+Báo cáo chưa đầy đủ (giới hạn dung lượng).|Report truncated (size limit).
+Bấm Đọc log để tải lựa chọn mới.|Click Read logs to apply the new selection.
+Đọc một nguồn log trước khi bật Auto refresh.|Read one log source before enabling auto refresh.
+Đã copy log đang hiển thị.|Displayed logs copied.
+Trình duyệt chặn clipboard; dùng Download hoặc chọn văn bản để copy.|The browser blocked clipboard access. Download the logs or select the text to copy it.
+Action không hợp lệ.|Invalid action.
+Aspect Ratio không hợp lệ.|Invalid aspect ratio.
+Archive camera trước khi xóa vĩnh viễn.|Archive the camera before deleting it permanently.
+Bản ghi đã hết retention hoặc bị xóa.|The recording expired or was deleted.
+Bản ghi đang thay đổi.|The recording is being updated.
+Bản ghi không còn tồn tại.|The recording is unavailable.
+Bản xem trước hết hạn. Tạo lại.|The preview expired. Generate a new preview.
+Bật nguồn trước khi test.|Enable the source before testing.
+Camera chưa có Main-stream.|This camera has no main stream.
+Camera chưa thuộc registry động.|This camera is outside the managed registry.
+Camera đã lưu trữ; khôi phục trước khi đổi mode.|Restore the archived camera before changing its mode.
+Camera đã lưu trữ.|The camera is archived.
+Camera đã map nguồn khác. Gỡ mapping cũ trước.|Remove the camera's existing source mapping first.
+Camera hoặc khoảng thời gian không hợp lệ.|Invalid camera or time range.
+Camera hoặc stream không tồn tại / đã archive.|Camera or stream unavailable or archived.
+Camera hoặc tháng không hợp lệ.|Invalid camera or month.
+Camera không hợp lệ.|Invalid camera.
+Camera/stream không hợp lệ.|Invalid camera or stream.
+Cần đăng nhập Admin để chạy Diagnostics.|Sign in as Admin to run Diagnostics.
+Cần đăng nhập Admin để reconnect stream.|Sign in as Admin to reconnect the stream.
+Cần đăng nhập Admin để restart dịch vụ.|Sign in as Admin to restart the service.
+Cần đăng nhập Admin để xem log.|Sign in as Admin to view logs.
+Cần mật khẩu quản trị Mini NVR.|Enter the Mini NVR Admin password.
+Cần xác nhận {0}.|Confirmation required: {0}.
+Chỉ hỗ trợ URL rtsp:// hoặc rtsps:// hợp lệ.|Enter a valid rtsp:// or rtsps:// URL.
+Chờ ít nhất 20 giây giữa các lần reconnect.|Wait at least 20 seconds between reconnects.
+Chọn 1–32 kênh khác nhau từ 1 đến 64.|Select 1–32 distinct channels between 1 and 64.
+Chọn nguồn.|Select a source.
+Chọn phương thức xóa.|Select a deletion method.
+Cleanup đang chạy, thử lại sau.|Cleanup is running. Try again later.
+Đang đọc log; thử lại sau.|Logs are being read. Try again later.
+Diagnostics đang chạy.|Diagnostics is already running.
+Định dạng backup không hợp lệ.|Invalid backup format.
+Định dạng không hợp lệ.|Invalid format.
+Dung lượng an toàn không đủ.|Insufficient safe storage capacity.
+Endpoint không được có query.|The endpoint must not contain a query string.
+Endpoint không hợp lệ.|Invalid endpoint.
+Entity ID không hợp lệ.|Invalid entity ID.
+File chưa hoàn thành.|The file is incomplete.
+File rỗng.|The file is empty.
+Giá trị cấu hình không hợp lệ.|Invalid configuration value.
+Giới hạn log không hợp lệ.|Invalid log limit.
+ID bản ghi không hợp lệ.|Invalid recording ID.
+ID camera không hợp lệ.|Invalid camera ID.
+JSON không hợp lệ.|Invalid JSON.
+Origin không hợp lệ.|Invalid origin.
+Sai mật khẩu quản trị.|Incorrect Admin password.
+Quá nhiều lần thử; đợi 60 giây.|Too many attempts. Wait 60 seconds.
+Timestamp (mẫu log đã tải, có giới hạn): HLS {0} · Recorder late {1} · Other {2}. {3}|Timestamps (bounded log sample): HLS {0} · Recorder late {1} · Other {2}. {3}
+Đã xóa log khỏi giao diện.|Cleared the displayed logs.
+`, 'vi');
+uiCatalog(`
+Light|Sáng
+Dark|Tối
+System|Hệ thống
+Theme|Giao diện
+Theme: System|Giao diện: hệ thống
+Theme: system|Giao diện: hệ thống
+Theme: light|Giao diện: sáng
+Theme: dark|Giao diện: tối
+WORKSPACE|KHU VỰC LÀM VIỆC
+Live View|Xem trực tiếp
+Playback|Phát lại
+Storage|Lưu trữ
+Recording|Ghi hình
+Configuration|Cấu hình
+Admin Login|Đăng nhập Admin
+Admin Logout|Đăng xuất Admin
+Admin confirmation|Xác nhận Admin
+Host CPU|CPU máy chủ
+Host RAM|RAM máy chủ
+CPU Temp|Nhiệt độ CPU
+SoC Temp|Nhiệt độ SoC
+Stop|Dừng
+All|Tất cả
+Online|Trực tuyến
+Recording enabled|Đã bật ghi hình
+Event mode|Chế độ sự kiện
+Event / Post|Sự kiện / Ghi thêm
+Fallback / Offline|Dự phòng / Mất kết nối
+All sources|Tất cả nguồn
+Camera ID|ID camera
+Stream|Luồng
+Refresh|Làm mới
+Skip gaps (Auto)|Bỏ qua khoảng trống (Auto)
+▶ Play HLS|▶ Phát HLS
+Original / Auto|Gốc / Tự động
+Force 16:9|Ép 16:9
+Force 4:3|Ép 4:3
+Crop / Cover|Cắt để lấp khung
+Event|Sự kiện
+Provider|Nhà cung cấp
+All providers|Tất cả nhà cung cấp
+← Previous event|← Sự kiện trước
+Next event →|Sự kiện sau →
+Size|Dung lượng
+Storage Overview|Tổng quan lưu trữ
+Recording bitrate|Bitrate ghi hình
+Apply quota|Áp dụng quota
+Recording Management|Quản lý ghi hình
+Unified Event Recording|Ghi hình theo sự kiện
+Manual camera|Camera điều khiển thủ công
+Duration (s)|Thời lượng (giây)
+Manual start|Bắt đầu thủ công
+Manual stop|Dừng thủ công
++ Add source|+ Thêm nguồn
+Check ISAPI Configuration (all)|Kiểm tra tất cả cấu hình ISAPI
+Motion DVR|Chuyển động DVR
+Center|Trung tâm
+Schedule|Lịch
+Last Event|Sự kiện gần nhất
+Detection FPS|FPS phát hiện
+Changed pixel fraction|Tỷ lệ pixel thay đổi
+Pixel delta|Chênh lệch pixel
+Explicit NAT override|Cho phép NAT thủ công
+ONVIF topic suffix|Hậu tố topic ONVIF
+Boolean item|Mục Boolean
+Source item|Mục nguồn
+Active state/payload|Trạng thái / payload bật
+Inactive state/payload|Trạng thái / payload tắt
+HA entities (Edit after connected)|Entity HA (chỉnh sửa sau khi kết nối)
+Add entity mapping|Thêm ánh xạ entity
+Generate webhook token|Tạo token webhook
+Copy entered token|Sao chép token
+Software Motion|Phát hiện chuyển động phần mềm
+Manual Only|Chỉ thủ công
+Endpoint / Origin|Điểm cuối / Origin
+Username|Tên đăng nhập
+Password / Token|Mật khẩu / Token
+Heartbeat timeout (s)|Thời gian chờ heartbeat (giây)
+Reconnect delay (s)|Độ trễ kết nối lại (giây)
+Self-signed + SHA256 pin|Tự ký + pin SHA256
+Save Event Source|Lưu nguồn sự kiện
+Disable source|Tắt nguồn
+Delete source|Xóa nguồn
+Configuration Management|Quản lý cấu hình
+Display Settings|Cài đặt hiển thị
+Global Aspect Ratio|Tỷ lệ mặc định
+Save default|Lưu mặc định
+Add Camera|Thêm camera
+SD 24/7|SD liên tục
+OFF / On Demand|Tắt ghi / Kết nối khi xem
+SD Aspect Ratio|Tỷ lệ SD
+HD Aspect Ratio|Tỷ lệ HD
+Bulk Add — Hikvision DVR/NVR|Thêm hàng loạt — Hikvision DVR/NVR
+RTSP port|Cổng RTSP
+RTSP username|Tên đăng nhập RTSP
+RTSP password|Mật khẩu RTSP
+Add selected channels|Thêm kênh đã chọn
+Save changes|Lưu thay đổi
+Cancel|Hủy
+Backup & Restore|Sao lưu & Khôi phục
+Export encrypted backup|Xuất backup mã hóa
+Import backup|Nhập backup
+Change Admin Password|Đổi mật khẩu Admin
+Change password|Đổi mật khẩu
+Overview|Tổng quan
+Logs|Nhật ký
+Diagnostics|Chẩn đoán
+Host & services|Máy chủ & dịch vụ
+Service Management|Quản lý dịch vụ
+Restart Backend|Khởi động lại Backend
+Restart MediaMTX|Khởi động lại MediaMTX
+System Logs|Nhật ký hệ thống
+Kernel / storage|Kernel / lưu trữ
+Service restart|Khởi động lại dịch vụ
+Level|Mức độ
+Auto refresh 15s|Tự làm mới sau 15 giây
+Copy|Sao chép
+Download|Tải xuống
+Camera status|Trạng thái camera
+Path|Đường dẫn
+Event / Source|Sự kiện / Nguồn
+Files|Tệp
+Actions|Thao tác
+· Stream Recovery · Recording Engine 2.7.3.1 · {0} · Auto refresh 10s · LAN/VPN only|· Phục hồi luồng · Recording Engine 2.7.3.1 · {0} · Tự làm mới sau 10 giây · Chỉ LAN/VPN
+System view|Giao diện hệ thống
+System log output|Kết quả nhật ký hệ thống
+Delete Camera|Xóa camera
+Restore|Khôi phục
+Archive|Lưu trữ camera
+Edit|Sửa
+Apply|Áp dụng
+No audio|Không có audio
+Connection failed|Kết nối thất bại
+Site unavailable|Không truy cập được
+UNKNOWN|CHƯA RÕ
+UNAVAILABLE|KHÔNG KHẢ DỤNG
+Connected|Đã kết nối
+Disconnected|Mất kết nối
+`, 'en');
+uiPatterns.sort((a,b)=>b.pattern.source.length-a.pattern.source.length);
+let uiLocale = 'vi';
+const uiTextSources = new WeakMap();
+const uiAttributes = ['title','aria-label','placeholder'];
+const uiRaw = 'script, style, pre, code, textarea, [data-no-translate], #logOutput, #diagnosticsOutput';
+function uiTranslate(value) {
+    const raw = String(value);
+    const trimmed = raw.trim();
+    if (!trimmed) return raw;
+    const pair = uiTranslations.get(trimmed);
+    let result = pair?.[uiLocale];
+    if (!pair) {
+        for (const entry of uiPatterns) {
+            const match = trimmed.match(entry.pattern);
+            if (!match) continue;
+            const values = Object.fromEntries(entry.markers.map((marker,i)=>[marker[1],match[i+1]]));
+            result = entry.pair[uiLocale].replace(/\{(\d+)\}/g, (_,key)=>values[key] ?? '');
+            break;
+        }
+    }
+    return result === undefined ? raw : raw.replace(trimmed,()=>result);
+}
+function uiConfirm(value) { return window.confirm(uiTranslate(value)); }
+function uiPrompt(value) { return window.prompt(uiTranslate(value)); }
+function uiIsUserLabel(value) {
+    const label = value.trim();
+    if (!state.status) return false;
+    const cameras = state.status.cameras || [];
+    const sources = state.status.events?.sources || [];
+    return cameras.some(c=>c.label===label || c.name===label) ||
+        sources.some(source=>source.name===label || source.id===label);
+}
+function uiApplyString(node, key, initial=false) {
+    const read = key ? node.getAttribute(key) : node.data;
+    if (read === null || read === '') return;
+    let fields = uiTextSources.get(node);
+    const previous = fields?.get(key);
+    const source = previous?.written === read ? previous.source : read;
+    const staticText = previous?.written === read ? previous.staticText : initial;
+    const translated = !staticText && uiIsUserLabel(source) ? source : uiTranslate(source);
+    if (!fields) uiTextSources.set(node, fields = new Map());
+    fields.set(key,{source,written:translated,staticText});
+    if (translated === read) return;
+    if (key) node.setAttribute(key,translated);
+    else node.data = translated;
+}
+function uiTranslateTree(root, initial=false) {
+    const element = root.nodeType===Node.ELEMENT_NODE ? root : root.parentElement;
+    if (!element || element.closest(uiRaw)) return;
+    if (root.nodeType===Node.TEXT_NODE) {
+        uiApplyString(root,null,initial);
+        return;
+    }
+    if (root.nodeType!==Node.ELEMENT_NODE) return;
+    for (const key of uiAttributes) uiApplyString(root,key,initial);
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT|NodeFilter.SHOW_TEXT, {
+        acceptNode(node) {
+            return node.nodeType===Node.ELEMENT_NODE && node.matches(uiRaw) ?
+                NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+        }
+    });
+    for (let node=walker.nextNode();node;node=walker.nextNode()) {
+        if (node.nodeType===Node.TEXT_NODE) uiApplyString(node,null,initial);
+        else for (const key of uiAttributes) uiApplyString(node,key,initial);
+    }
+}
+function uiInitLanguage() {
+    const button = $('uiLanguage');
+    const select = locale => {
+        uiLocale = locale;
+        document.documentElement.lang = locale;
+        button.dataset.locale = locale;
+        button.querySelector('[data-lang="vi"]').classList.toggle('active',locale==='vi');
+        button.querySelector('[data-lang="en"]').classList.toggle('active',locale==='en');
+        button.setAttribute('aria-label',locale==='vi'?'Chuyển ngôn ngữ sang tiếng Anh':'Switch language to Vietnamese');
+        button.title = button.getAttribute('aria-label');
+    };
+    select(uiPref('language')==='en'?'en':'vi');
+    uiTranslateTree(document.body,true);
+    button.onclick = () => {
+        select(uiLocale==='vi'?'en':'vi');
+        uiPref('language',uiLocale);
+        uiTranslateTree(document.body);
+    };
+    new MutationObserver(records => {
+        for (const record of records) {
+            if (record.type==='attributes') {
+                if (!record.target.closest(uiRaw)) uiApplyString(record.target,record.attributeName);
+            } else if (record.type==='characterData') {
+                uiTranslateTree(record.target);
+            } else {
+                for (const child of record.addedNodes) uiTranslateTree(child);
+            }
+        }
+    }).observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:uiAttributes});
+}
+
 // UI helpers; recording policy remains unchanged.
 const uiPending=new Map();
 function uiPref(key,value){try{if(value!==undefined)localStorage.setItem('mini-nvr-ui-'+key,value);return localStorage.getItem('mini-nvr-ui-'+key);}catch{return null;}}
@@ -27,11 +683,31 @@ function uiInit(){$('footerVersion').textContent=$('releaseVersion').textContent
 const $=id=>document.getElementById(id), GIB=1024**3; let CAMS=[], LIVE=[], cameraSignature=null; let ALL_LIVE=[];
 const state={tab:'live',cam:'cam01',layout:1,quality:'sd',live:true,status:null,windowStart:0,windowEnd:0,selected:Date.now()/1000-120,rows:[],eventRows:[],generation:0,playlist:null,hls:null,blob:null,abort:null,deletePlan:null};
 const pad=n=>String(n).padStart(2,'0');
-function vnParts(t){const d=new Date((t+7*3600)*1000);return {date:`${d.getUTCFullYear()}-${pad(d.getUTCMonth()+1)}-${pad(d.getUTCDate())}`,time:`${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`};}
+const configuredZone=document.querySelector('meta[name="nvr-timezone"]')?.content;
+const zoneLabel=configuredZone||'GMT+7';
+const clockFormat=new Intl.DateTimeFormat('en-GB',{timeZone:configuredZone||'Etc/GMT-7',hourCycle:'h23',
+    year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+function vnParts(t){
+    const p=Object.fromEntries(clockFormat.formatToParts(t*1000).map(({type,value})=>[type,value]));
+    return {date:`${p.year}-${p.month}-${p.day}`,time:`${p.hour}:${p.minute}:${p.second}`};
+}
 const wall=t=>{if(t==null)return '—';const p=vnParts(t);return `${p.date} ${p.time}`;};
 const iso=t=>new Date(t*1000).toISOString();
-function localEpoch(date,time){const t=Date.parse(`${date}T${time.length===5?time+':00':time}+07:00`)/1000;if(!Number.isFinite(t))throw Error('Ngày/giờ không hợp lệ');return t;}
-function dateTimeEpoch(s){if(!s)throw Error('Chọn đủ ngày và giờ');return Date.parse(s+'+07:00')/1000;}
+function localEpoch(date,time){
+    const requested=date+'T'+(time.length===5?time+':00':time);
+    const utc=Date.parse(requested+'Z')/1000;
+    if(Number.isFinite(utc)){
+        // Try the offsets on both sides of a possible DST transition.
+        for(const sample of [utc-86400,utc,utc+86400]){
+            const wallTime=vnParts(sample);
+            const offset=Date.parse(wallTime.date+'T'+wallTime.time+'Z')/1000-sample;
+            const candidate=vnParts(utc-offset);
+            if(candidate.date+'T'+candidate.time===requested) return utc-offset;
+        }
+    }
+    throw Error('Ngày/giờ không hợp lệ trong múi giờ đã chọn');
+}
+function dateTimeEpoch(s){if(!s)throw Error('Chọn đủ ngày và giờ');return localEpoch(...s.split('T'));}
 function bytes(n){if(!Number.isFinite(n))return '—';return n>=GIB?`${(n/GIB).toFixed(2)} GiB`:n>=1024**2?`${(n/1024**2).toFixed(1)} MiB`:`${(n/1024).toFixed(1)} KiB`;}
 function percent(n,d){return d?Math.max(0,Math.min(100,n/d*100)):0;}
 function notice(s,bad=false){$('notice').hidden=!s;$('notice').textContent=s;$('notice').className=bad?'bad':'';}
@@ -92,9 +768,9 @@ function updateLiveNav(s){const rows=s.cameras.filter(c=>!c.archived),ev=s.event
 $('applyLiveFilter').onclick=()=>rebuildLiveNav();
 function durationText(s){if(!Number.isFinite(s))return 'Chưa đủ dữ liệu'; if(s<60)return Math.floor(s)+' giây';if(s<3600)return (s/60).toFixed(1)+' phút';if(s<86400)return (s/3600).toFixed(1)+' giờ';return (s/86400).toFixed(1)+' ngày';}
 function renderForecast(s){const f=s.forecast||{};$('forecastRate').textContent=Number.isFinite(f.bytesPerSecond)?(f.bytesPerSecond*8/1e6).toFixed(3)+' Mbps':'Đang thu thập';$('forecastDays').textContent=Number.isFinite(f.bytesPerSecond)?bytes(f.bytesPerSecond*86400)+'/ngày':'—';$('forecastHistory').textContent=durationText(f.estimatedRetentionSeconds);$('forecastFull').textContent=durationText(f.untilQuotaSeconds);$('forecastActual').textContent=durationText(f.historySeconds);$('forecastRows').replaceChildren();for(const c of s.cameras){const tr=document.createElement('tr');cell(tr,c.label);cell(tr,c.bytesPerSecond==null?'Đang thu thập':(c.bytesPerSecond*8/1000).toFixed(0)+' Kbps');cell(tr,durationText(c.historySeconds));cell(tr,durationText(c.estimatedRetentionSeconds));cell(tr,c.quotaGiB?durationText(c.untilQuotaSeconds):'Quota tổng');$('forecastRows').append(tr);}}
-$('addCamera').onclick=async()=>{const label=$('newLabel').value.trim(),channel=$('newChannel').value.trim(),sd=$('newSD').value.trim(),hd=$('newHD').value.trim(),mode=$('newMode').value;if(!label||!sd){notice('Nhập tên và RTSP URL.',true);return;}if(!confirm('Thêm camera '+label+'? '+(mode==='SD'?'Bắt đầu ghi SD liên tục.':'Chỉ kết nối khi xem.')))return;const password=await adminPassword();if(!password)return;$('addCamera').disabled=true;try{const r=await api('cameras/add',{label,channel,sd,hd,mode,aspectRatioSD:$('newAspectSD').value,aspectRatioHD:$('newAspectHD').value,confirm:'ADD',adminPassword:password});for(const id of ['newLabel','newChannel','newSD','newHD'])$(id).value='';notice('Đã lưu '+r.name+(r.pending?' · MediaMTX sẽ thử đồng bộ lại.':' · Kiểm tra trạng thái kết nối.'));await refreshStatus();}catch(e){notice(e.message,true);}finally{$('addCamera').disabled=false;}};
+$('addCamera').onclick=async()=>{const label=$('newLabel').value.trim(),channel=$('newChannel').value.trim(),sd=$('newSD').value.trim(),hd=$('newHD').value.trim(),mode=$('newMode').value;if(!label||!sd){notice('Nhập tên và RTSP URL.',true);return;}if(!uiConfirm('Thêm camera '+label+'? '+(mode==='SD'?'Bắt đầu ghi SD liên tục.':'Chỉ kết nối khi xem.')))return;const password=await adminPassword();if(!password)return;$('addCamera').disabled=true;try{const r=await api('cameras/add',{label,channel,sd,hd,mode,aspectRatioSD:$('newAspectSD').value,aspectRatioHD:$('newAspectHD').value,confirm:'ADD',adminPassword:password});for(const id of ['newLabel','newChannel','newSD','newHD'])$(id).value='';notice('Đã lưu '+r.name+(r.pending?' · MediaMTX sẽ thử đồng bộ lại.':' · Kiểm tra trạng thái kết nối.'));await refreshStatus();}catch(e){notice(e.message,true);}finally{$('addCamera').disabled=false;}};
 $('saveDisplay').onclick=async()=>{const value=$('globalAspect').value;const password=await adminPassword();if(!password)return;try{await api('config/display',{defaultAspectRatio:value,confirm:'DISPLAY',adminPassword:password});notice('Đã lưu tỷ lệ mặc định: '+aspectLabel(value));await refreshStatus();}catch(e){notice(e.message,true);}};
-$('bulkAdd').onclick=async()=>{const host=$('bulkHost').value.trim(),port=Number($('bulkPort').value),username=$('bulkUser').value,password=$('bulkPass').value,raw=$('bulkChannels').value.split(',').map(s=>s.trim()),mode=$('bulkMode').value;if(!host||!username||!password||raw.some(x=>!/^\d+$/.test(x))){notice('Nhập đầy đủ hostname, tài khoản và các kênh.',true);return;}const channels=raw.map(Number);if(!confirm('Thêm '+channels.length+' kênh Hikvision ở mode '+mode+'?'))return;const admin=await adminPassword();if(!admin)return;$('bulkAdd').disabled=true;try{const r=await api('cameras/bulk',{host,port,username,password,channels,mode,aspectRatioSD:$('bulkAspectSD').value,aspectRatioHD:$('bulkAspectHD').value,confirm:'BULK ADD',adminPassword:admin});notice('Đã lưu '+r.count+' camera: '+r.names.join(', ')+(r.pending?' · Chờ MediaMTX đồng bộ.':''));await refreshStatus();}catch(e){notice(e.message,true);}finally{$('bulkPass').value='';$('bulkAdd').disabled=false;}};
+$('bulkAdd').onclick=async()=>{const host=$('bulkHost').value.trim(),port=Number($('bulkPort').value),username=$('bulkUser').value,password=$('bulkPass').value,raw=$('bulkChannels').value.split(',').map(s=>s.trim()),mode=$('bulkMode').value;if(!host||!username||!password||raw.some(x=>!/^\d+$/.test(x))){notice('Nhập đầy đủ hostname, tài khoản và các kênh.',true);return;}const channels=raw.map(Number);if(!uiConfirm('Thêm '+channels.length+' kênh Hikvision ở mode '+mode+'?'))return;const admin=await adminPassword();if(!admin)return;$('bulkAdd').disabled=true;try{const r=await api('cameras/bulk',{host,port,username,password,channels,mode,aspectRatioSD:$('bulkAspectSD').value,aspectRatioHD:$('bulkAspectHD').value,confirm:'BULK ADD',adminPassword:admin});notice('Đã lưu '+r.count+' camera: '+r.names.join(', ')+(r.pending?' · Chờ MediaMTX đồng bộ.':''));await refreshStatus();}catch(e){notice(e.message,true);}finally{$('bulkPass').value='';$('bulkAdd').disabled=false;}};
 let audioRelay=null,audioGeneration=0,audioBusy=false;
 function updateAudioButton(){const b=$('liveAudio');b.disabled=audioBusy||!state.live||state.layout!==1||!LIVE.includes(state.cam);b.textContent=audioRelay?'Tắt audio relay':audioBusy?'Đang kiểm tra audio…':'Audio thông minh';}
 function stopAudioRelay(){audioGeneration++;audioBusy=false;const r=audioRelay;audioRelay=null;if(r){clearInterval(r.timer);api('audio/stop',{token:r.token}).catch(()=>{});}updateAudioButton();}
@@ -121,7 +797,7 @@ document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{switchTab(b.da
 function streamState(s){return pill(s.state,s.state==='ONLINE'?'ok':s.state==='OFFLINE'?'bad':s.state==='UNKNOWN'?'warn':'');}
 function recState(s){return s.record===null||s.record===undefined?pill('UNKNOWN','warn'):!s.record?pill('OFF'):s.online&&s.recent&&state.status?.storageOK?pill('REC','ok'):pill('WAIT','warn');}
 let refreshing=false,quotaInitialized=false,modeInitialized=false;
-async function refreshStatus(){if(refreshing)return;refreshing=true;try{const s=await api('status');const oldDisplay=state.status?.settings?.defaultAspectRatio;state.status=s;syncCameraList(s);if(oldDisplay!==s.settings.defaultAspectRatio)$('globalAspect').value=s.settings.defaultAspectRatio||'auto';$('displayCurrent').textContent='Đã lưu: '+aspectLabel(s.settings.defaultAspectRatio);for(const f of $('liveGrid').querySelectorAll('iframe')){const ratio=effectiveAspect(f.dataset.camera,f.dataset.quality);if(f.dataset.appliedAspect!==ratio){applyLiveAspect(f,ratio);f.dataset.appliedAspect=ratio;}}applyPlaybackAspect();$('host').textContent=s.host||'—';document.title='Mini NVR'+(s.host?' · '+s.host:'');$('clock').textContent=wall(s.time)+' GMT+7';$('apiState').textContent=s.api?'MediaMTX online':'Control API unavailable';$('apiState').className='pill '+(s.api?'ok':'bad');const count=s.cameras.filter(c=>c.streams.some(x=>x.online)).length;$('summaryOnline').textContent=s.api?`${count}/${s.cameras.filter(c=>!c.archived).length}`:'—';$('summaryCpu').textContent=s.cpu===null?'—':s.cpu.toFixed(1)+'%';$('cpuBar').style.width=(s.cpu||0)+'%';$('summaryRam').textContent=bytes(s.ram.used)+' / '+bytes(s.ram.total);$('ramBar').style.width=percent(s.ram.used,s.ram.total)+'%';$('summaryStorage').textContent=s.storageOK?`${bytes(s.totalBytes)} / ${s.settings.totalGiB} GiB`:'MOUNT ERROR';$('storeBar').style.width=percent(s.totalBytes,s.settings.totalGiB*GIB)+'%';metricTone('cpu',s.cpu);renderTemperature(s);metricTone('ram',s.ram.total?percent(s.ram.used,s.ram.total):null);metricTone('storage',s.storageOK?percent(s.totalBytes,s.settings.totalGiB*GIB):100);metricTone('camera',s.api?(count===s.cameras.filter(c=>!c.archived).length?0:85):null);updateLiveNav(s);document.querySelectorAll('.tile-camera-label').forEach(e=>{const f=e.closest('.tile')?.querySelector('iframe');if(f)e.querySelector('.camera-dot')?.replaceWith(cameraDot(cameraInfo(f.dataset.camera),f.dataset.quality));});
+async function refreshStatus(){if(refreshing)return;refreshing=true;try{const s=await api('status');const oldDisplay=state.status?.settings?.defaultAspectRatio;state.status=s;syncCameraList(s);if(oldDisplay!==s.settings.defaultAspectRatio)$('globalAspect').value=s.settings.defaultAspectRatio||'auto';$('displayCurrent').textContent='Đã lưu: '+aspectLabel(s.settings.defaultAspectRatio);for(const f of $('liveGrid').querySelectorAll('iframe')){const ratio=effectiveAspect(f.dataset.camera,f.dataset.quality);if(f.dataset.appliedAspect!==ratio){applyLiveAspect(f,ratio);f.dataset.appliedAspect=ratio;}}applyPlaybackAspect();$('host').textContent=s.host||'—';document.title='Mini NVR'+(s.host?' · '+s.host:'');$('clock').textContent=wall(s.time)+' '+zoneLabel;$('apiState').textContent=s.api?'MediaMTX online':'Control API unavailable';$('apiState').className='pill '+(s.api?'ok':'bad');const count=s.cameras.filter(c=>c.streams.some(x=>x.online)).length;$('summaryOnline').textContent=s.api?`${count}/${s.cameras.filter(c=>!c.archived).length}`:'—';$('summaryCpu').textContent=s.cpu===null?'—':s.cpu.toFixed(1)+'%';$('cpuBar').style.width=(s.cpu||0)+'%';$('summaryRam').textContent=bytes(s.ram.used)+' / '+bytes(s.ram.total);$('ramBar').style.width=percent(s.ram.used,s.ram.total)+'%';$('summaryStorage').textContent=s.storageOK?`${bytes(s.totalBytes)} / ${s.settings.totalGiB} GiB`:'MOUNT ERROR';$('storeBar').style.width=percent(s.totalBytes,s.settings.totalGiB*GIB)+'%';metricTone('cpu',s.cpu);renderTemperature(s);metricTone('ram',s.ram.total?percent(s.ram.used,s.ram.total):null);metricTone('storage',s.storageOK?percent(s.totalBytes,s.settings.totalGiB*GIB):100);metricTone('camera',s.api?(count===s.cameras.filter(c=>!c.archived).length?0:85):null);updateLiveNav(s);document.querySelectorAll('.tile-camera-label').forEach(e=>{const f=e.closest('.tile')?.querySelector('iframe');if(f)e.querySelector('.camera-dot')?.replaceWith(cameraDot(cameraInfo(f.dataset.camera),f.dataset.quality));});
 document.querySelectorAll('.tile-status').forEach(renderTileStatus);renderStorage(s);renderSystem(s);renderModes(s);renderEventStatus(s);renderForecast(s);renderConfig(s);}catch(e){$('apiState').textContent='Backend offline';$('apiState').className='pill bad';state.status=null;renderTemperature(null);const tempDetail=$('hostDetails').querySelector('.temperature-detail');if(tempDetail)tempDetail.replaceWith(temperatureMetric(null));document.querySelectorAll('.metric-cell').forEach(e=>e.dataset.tone='unknown');document.querySelectorAll('.camera-dot').forEach(e=>{e.className='camera-dot unknown';e.title='Backend offline · chưa xác định';e.setAttribute('aria-label',e.title);});$('liveSummary').textContent='Backend offline · trạng thái chưa xác định';document.querySelectorAll('.tile-status').forEach(renderTileStatus);notice(e.message,true);}finally{refreshing=false;}}
 function renderStorage(s){$('storagePath').textContent=s.storagePath+(s.storageOK?'':' · NOT MOUNTED');$('storageUsed').textContent=bytes(s.totalBytes);$('diskFree').textContent=bytes(s.storageDisk?.free);$('rootFree').textContent=bytes(s.rootDisk.free);$('protectedFiles').textContent=`${s.protectedCount}/${s.fileCount}`;$('hardCap').textContent=`Tối đa ${s.hardGiB} GiB (hard cap) · còn trống ${bytes(s.storageDisk?.free)}`;$('quotaStatus').textContent=s.lastQuota;$('storageBars').replaceChildren();const max=Math.max(1,...s.cameras.map(c=>c.bytes));for(const c of s.cameras){const d=document.createElement('div');d.className='storagebar';const a=document.createElement('span');a.textContent=c.label;const bar=document.createElement('div');for(let i=0;i<2;i++){const e=document.createElement('i');e.className=i?'hd':'sd';e.style.width=percent(c.streams[i].bytes,max)+'%';bar.append(e);}const v=document.createElement('span');v.textContent=bytes(c.bytes);d.append(a,bar,v);$('storageBars').append(d);}
 if(!quotaInitialized){$('totalQuota').value=s.settings.totalGiB;$('totalQuota').max=s.hardGiB;for(const c of s.cameras){const tr=document.createElement('tr');cell(tr,c.label);cell(tr,'—').id='sdbytes-'+c.name;cell(tr,'—').id='hdbytes-'+c.name;cell(tr,'—').id='totalbytes-'+c.name;const input=document.createElement('input');input.type='number';input.min='0';input.max=s.hardGiB;input.step='0.01';input.id='quota-'+c.name;input.value=c.quotaGiB;cell(tr,input);$('quotaRows').append(tr);}quotaInitialized=true;}for(const c of s.cameras){$('sdbytes-'+c.name).textContent=bytes(c.streams[0].bytes);$('hdbytes-'+c.name).textContent=bytes(c.streams[1].bytes);$('totalbytes-'+c.name).textContent=bytes(c.bytes);}}
@@ -129,7 +805,7 @@ function renderSystem(s){const up=Math.floor(s.uptime/60);$('hostDetails').repla
 $('statusRows').replaceChildren();for(const c of s.cameras)for(const x of c.streams){const tr=document.createElement('tr');cell(tr,x.path);cell(tr,c.channel);cell(tr,streamState(x));cell(tr,recState(x));cell(tr,x.tracks.map(t=>typeof t==='string'?t:t.codec||'track').join(', ')||'—');const e=s.events?.cameras?.[c.name],em=['EVENT_SD','EVENT_HD','SD_EVENT_HD'].includes(c.managed);cell(tr,(e?.sourceName||'—')+' · '+eventText(c,e)+(e?.lastMotion?' · VMD '+wall(e.lastMotion):''));cell(tr,x.files);cell(tr,bytes(x.bytes));cell(tr,x.last?wall(x.last):'—');const actions=document.createElement('span');actions.className='stream-actions';if(!c.archived&&x.state!=='UNAVAILABLE'){actions.append(reconnectButton(x.path),cameraLogButton(x.path));}cell(tr,actions);$('statusRows').append(tr);}}
 let eventModeSignature='';
 function renderModes(s){const sig=JSON.stringify(s.events?.mapping||{});if(sig!==eventModeSignature){eventModeSignature=sig;modeInitialized=false;$('modeRows').replaceChildren();}if(!modeInitialized){for(const c of s.cameras){const tr=document.createElement('tr');cell(tr,c.label);cell(tr,'—').id='actual-'+c.name;cell(tr,'—').id='managed-'+c.name;const sel=document.createElement('select');sel.id='mode-'+c.name;addOptions(sel,[...(c.dynamic?[]:[['YAML','Follow YAML']]),['OFF','OFF'],['SD','SD'],...(c.hasHD?[['HD','HD'],['BOTH','Both']]:[]),...((s.events?.mapping?.[c.name]||['EVENT_SD','EVENT_HD','SD_EVENT_HD'].includes(c.managed))?[['EVENT_SD','Event SD'],...(c.hasHD?[['EVENT_HD','Event HD'],['SD_EVENT_HD','SD + Event HD']]:[])]:[])]);sel.value=c.managed||'YAML';sel.disabled=c.archived;cell(tr,sel);const apply=button('Apply',()=>applyMode(c.name),'mode:'+c.name);apply.disabled=c.archived;cell(tr,apply);$('modeRows').append(tr);}modeInitialized=true;}for(const c of s.cameras){$('actual-'+c.name).textContent=c.archived?'ARCHIVED':actualRecordText(c,s);$('managed-'+c.name).textContent=(c.managed||'YAML')+(isEvent(c)?' · '+eventText(c,s.events?.cameras?.[c.name]):'');}$('modeStatus').textContent=s.lastMode||'Chưa có mode được Web UI quản lý.';}
-async function applyMode(c){const mode=$('mode-'+c).value;const hd=['HD','BOTH','EVENT_HD','SD_EVENT_HD'].includes(mode);if(!confirm(`${c.toUpperCase()}: ${mode}. ${hd?'HD làm tăng băng thông và dung lượng. ':''}Thay đổi có thể reconnect stream đang ghi. Tiếp tục?`))return;const password=await adminPassword();if(!password)return;try{await api('mode',{camera:c,mode,confirm:'APPLY',acceptHD:hd,adminPassword:password});notice('Đã lưu chế độ '+mode+' cho '+c);refreshStatus();}catch(e){notice(e.message,true);}}
+async function applyMode(c){const mode=$('mode-'+c).value;const hd=['HD','BOTH','EVENT_HD','SD_EVENT_HD'].includes(mode);if(!uiConfirm(`${c.toUpperCase()}: ${mode}. ${hd?'HD làm tăng băng thông và dung lượng. ':''}Thay đổi có thể reconnect stream đang ghi. Tiếp tục?`))return;const password=await adminPassword();if(!password)return;try{await api('mode',{camera:c,mode,confirm:'APPLY',acceptHD:hd,adminPassword:password});notice('Đã lưu chế độ '+mode+' cho '+c);refreshStatus();}catch(e){notice(e.message,true);}}
 let editingSource=null;
 const providerLabels={isapi:'ISAPI',software:'SWM',onvif:'ONVIF',homeassistant:'HA',mqtt:'MQTT',webhook:'HOOK',manual:'MANUAL'};
 const providerHelp={isapi:'HTTPS origin DVR; cam01=1.',software:'Một camera, ví dụ cam10=SD. Chỉ chạy khi chọn Event Mode; 1 worker toàn host.',onvif:'HTTP(S) device_service hoặc event service. cam09=* chỉ cho một camera; nhiều camera dùng source token. CA/pin; NAT override chỉ khi cần.',homeassistant:'http(s)://HA:8123 hoặc ws(s)://HA:8123; token dài hạn. cam10=binary_sensor.motion. Save không mapping rồi Edit khi connected để chọn entity. Không cần YAML.',mqtt:'mqtt(s)://broker:1883; cam10=topic/exact. Publish lại trạng thái mỗi 20s; bỏ qua retained.',webhook:'cam10=event. Token ngẫu nhiên ≥32 ký tự. Sender heartbeat + state timestamp + id; chỉ LAN/VPN.',manual:'cam10=manual. Event mode cho phép Admin trigger, không tự phát hiện.'};
@@ -144,17 +820,17 @@ function eventForm(d={}){editingSource=d.id||null;$('eventProvider').value=d.pro
 async function editSource(id){const admin=await adminPassword();if(!admin)return;try{eventForm(await api('events/details',{id,adminPassword:admin}));$('uiEventEditor').open=true;$('uiEventEditor').scrollIntoView({block:'nearest'});}catch(e){notice(e.message,true);}}
 function renderEventStatus(s){const e=s.events||{},sources=e.sources||[];const mc=$('manualCamera'),old=mc.value;const choices=s.cameras.filter(c=>!c.archived&&isEvent(c)).map(c=>[c.name,c.label]);if(JSON.stringify([...mc.options].map(o=>[o.value,o.textContent]))!==JSON.stringify(choices)){mc.replaceChildren();addOptions(mc,choices);if([...mc.options].some(o=>o.value===old))mc.value=old;}$('eventStatus').textContent=`${sources.filter(x=>x.connected).length}/${sources.length} nguồn connected · ${Object.keys(e.mapping||{}).length} camera mapped`;$('eventActive').textContent='Active: '+(Object.entries(e.active||{}).map(([c,t])=>c+' '+Math.ceil(t)+'s').join(', ')||'—');$('eventSources').replaceChildren();for(const src of sources){const row=document.createElement('div');row.className='event-source-row';const info=document.createElement('div');const name=document.createElement('strong');name.textContent=src.name+' · '+(providerLabels[src.provider]||'ISAPI');const line=document.createElement('small');line.textContent=(src.enabled?(src.connected?'Connected':'Offline'):'Disabled')+' · '+(src.message||'')+(src.lastMessage?' · Last: '+wall(src.lastMessage):'')+(src.score!=null?' · Score '+src.score:'')+(src.workerCPU!=null?' · CPU '+src.workerCPU+'%':'')+(src.workerRSS!=null?' · RSS '+(src.workerRSS/1048576).toFixed(1)+' MiB':'');const map=document.createElement('small');map.textContent=Object.entries(src.mapping||{}).map(([c,ch])=>c+'='+ch).join(', ')||'Không có mapping hợp lệ';info.append(name,line,map);row.append(info,button('Edit',()=>editSource(src.id),'source-edit:'+src.id));$('eventSources').append(row);}const table=$('eventHealthRows');table.replaceChildren();for(const [id,cam] of Object.entries(e.cameras||{})){const c=cameraInfo(id),h=cam.health||{},tr=document.createElement('tr');cell(tr,c?.label||id);cell(tr,cam.sourceName+' / '+cam.channel);cell(tr,h.motion===true?'ON':h.motion===false?'OFF':'?');cell(tr,h.center===true?'ON':h.center===false?'OFF':'?');cell(tr,h.schedule||'UNKNOWN');cell(tr,h.checkedAt?wall(h.checkedAt):'—');cell(tr,cam.lastMotion?wall(cam.lastMotion):'—');cell(tr,eventText(c,cam));cell(tr,h.reason||'Chờ kiểm tra');table.append(tr);}}
 $('eventNew').onclick=()=>{eventForm();$('uiEventEditor').open=true;$('uiEventEditor').scrollIntoView({block:'nearest'});};
-$('eventSave').onclick=async()=>{const mapping={},provider=$('eventProvider').value;for(const item of $('eventMapping').value.split(',').filter(x=>x.trim())){const m=item.trim().match(/^(cam[0-9]{2})\s*=\s*(.+)$/);if(!m||m[1] in mapping||(provider==='isapi'&&!/^\d+$/.test(m[2]))){notice('Mapping ví dụ: cam01=1 hoặc cam10=binary_sensor.motion',true);return;}mapping[m[1]]=provider==='isapi'?Number(m[2]):m[2].trim();}const tls=$('eventTLS').value;if(tls==='insecure'&&['isapi','onvif'].includes(provider)&&!confirm('Không xác thực TLS; chỉ dùng test. Tiếp tục?'))return;const admin=await adminPassword();if(!admin)return;try{const r=await api('events/config',{id:editingSource,provider,enabled:true,name:$('eventName').value.trim(),url:$('eventUrl').value.trim(),username:$('eventUser').value,password:$('eventPass').value,tls,pin:$('eventPin').value.trim(),post:Number($('eventPost').value),heartbeat:Number($('eventHeartbeat').value),retry:Number($('eventRetry').value),mapping,fps:Number($('eventFps').value),threshold:Number($('eventThreshold').value),pixelDelta:Number($('eventDelta').value),roi:$('eventROI').value.split(',').map(Number),nat:$('eventNat').checked,topic:$('eventTopic').value,item:$('eventItem').value,sourceItem:$('eventSourceItem').value,on:$('eventOn').value,off:$('eventOff').value,confirm:'SAVE EVENT',adminPassword:admin});eventForm(await api('events/details',{id:r.id,adminPassword:admin}));notice('Đã lưu Event Source. Chọn Event Mode và kiểm tra trạng thái.');await refreshStatus();}catch(e){notice(e.message,true);}finally{$('eventPass').value='';$('eventPass').type='password';}};
-async function eventAction(action){if(!editingSource)return;if(action==='delete'&&!confirm('Xóa nguồn, credentials và lịch sử event của nguồn này? Video giữ nguyên; Event Mode fallback SD.'))return;if(action==='disable'&&!confirm('Tắt nguồn? Giữ cấu hình, Event Mode fallback SD.'))return;const admin=await adminPassword();if(!admin)return;try{await api('events/config',{id:editingSource,action,confirm:'SAVE EVENT',adminPassword:admin});if(action==='delete')eventForm();else if(action==='disable')eventForm(await api('events/details',{id:editingSource,adminPassword:admin}));notice(action==='test'?'Đang reconnect; xem trạng thái nguồn trong danh sách.':'Đã cập nhật nguồn.');await refreshStatus();}catch(e){notice(e.message,true);}}
+$('eventSave').onclick=async()=>{const mapping={},provider=$('eventProvider').value;for(const item of $('eventMapping').value.split(',').filter(x=>x.trim())){const m=item.trim().match(/^(cam[0-9]{2})\s*=\s*(.+)$/);if(!m||m[1] in mapping||(provider==='isapi'&&!/^\d+$/.test(m[2]))){notice('Mapping ví dụ: cam01=1 hoặc cam10=binary_sensor.motion',true);return;}mapping[m[1]]=provider==='isapi'?Number(m[2]):m[2].trim();}const tls=$('eventTLS').value;if(tls==='insecure'&&['isapi','onvif'].includes(provider)&&!uiConfirm('Không xác thực TLS; chỉ dùng test. Tiếp tục?'))return;const admin=await adminPassword();if(!admin)return;try{const r=await api('events/config',{id:editingSource,provider,enabled:true,name:$('eventName').value.trim(),url:$('eventUrl').value.trim(),username:$('eventUser').value,password:$('eventPass').value,tls,pin:$('eventPin').value.trim(),post:Number($('eventPost').value),heartbeat:Number($('eventHeartbeat').value),retry:Number($('eventRetry').value),mapping,fps:Number($('eventFps').value),threshold:Number($('eventThreshold').value),pixelDelta:Number($('eventDelta').value),roi:$('eventROI').value.split(',').map(Number),nat:$('eventNat').checked,topic:$('eventTopic').value,item:$('eventItem').value,sourceItem:$('eventSourceItem').value,on:$('eventOn').value,off:$('eventOff').value,confirm:'SAVE EVENT',adminPassword:admin});eventForm(await api('events/details',{id:r.id,adminPassword:admin}));notice('Đã lưu Event Source. Chọn Event Mode và kiểm tra trạng thái.');await refreshStatus();}catch(e){notice(e.message,true);}finally{$('eventPass').value='';$('eventPass').type='password';}};
+async function eventAction(action){if(!editingSource)return;if(action==='delete'&&!uiConfirm('Xóa nguồn, credentials và lịch sử event của nguồn này? Video giữ nguyên; Event Mode fallback SD.'))return;if(action==='disable'&&!uiConfirm('Tắt nguồn? Giữ cấu hình, Event Mode fallback SD.'))return;const admin=await adminPassword();if(!admin)return;try{await api('events/config',{id:editingSource,action,confirm:'SAVE EVENT',adminPassword:admin});if(action==='delete')eventForm();else if(action==='disable')eventForm(await api('events/details',{id:editingSource,adminPassword:admin}));notice(action==='test'?'Đang reconnect; xem trạng thái nguồn trong danh sách.':'Đã cập nhật nguồn.');await refreshStatus();}catch(e){notice(e.message,true);}}
 $('eventCheck').onclick=async()=>{const admin=await adminPassword();if(!admin)return;try{await api('events/config',{action:'check',confirm:'SAVE EVENT',adminPassword:admin});notice('Đã yêu cầu kiểm tra các nguồn ISAPI. Kết quả cập nhật theo từng camera; nguồn mất kết nối sẽ kiểm tra khi kết nối lại.');await refreshStatus();}catch(e){notice(e.message,true);}};
 $('eventDisable').onclick=()=>eventAction('disable');$('eventDelete').onclick=()=>eventAction('delete');$('eventTest').onclick=()=>eventAction('test');eventForm();
-$('saveQuota').onclick=async()=>{if(!confirm('Áp dụng quota? Nếu vượt ngưỡng, video cũ sẽ bị xóa tự động.'))return;const password=await adminPassword();if(!password)return;try{await api('quotas',{adminPassword:password,totalGiB:Number($('totalQuota').value),cameraGiB:Object.fromEntries(CAMS.map(c=>[c,Number($('quota-'+c).value)])),confirm:'APPLY'});notice('Đã lưu quota. Cleanup sẽ thực thi theo chu kỳ.');refreshStatus();}catch(e){notice(e.message,true);}};
+$('saveQuota').onclick=async()=>{if(!uiConfirm('Áp dụng quota? Nếu vượt ngưỡng, video cũ sẽ bị xóa tự động.'))return;const password=await adminPassword();if(!password)return;try{await api('quotas',{adminPassword:password,totalGiB:Number($('totalQuota').value),cameraGiB:Object.fromEntries(CAMS.map(c=>[c,Number($('quota-'+c).value)])),confirm:'APPLY'});notice('Đã lưu quota. Cleanup sẽ thực thi theo chu kỳ.');refreshStatus();}catch(e){notice(e.message,true);}};
 for(const id of ['refreshStorage','refreshSystem'])$(id).onclick=refreshStatus;
 function invalidateDelete(){state.deletePlan=null;$('deletePreview').hidden=true;$('deleteConfirm').value='';$('commitDelete').disabled=true;}
 $('deleteMethod').onchange=()=>{$('deleteOldest').hidden=$('deleteMethod').value!=='oldest';$('deleteRange').hidden=$('deleteMethod').value!=='range';invalidateDelete();};
 for(const id of ['deleteCamera','deleteQuality','deleteGiB','deleteStart','deleteEnd'])$(id).onchange=invalidateDelete;
 $('previewDelete').onclick=async()=>{invalidateDelete();try{let data={camera:$('deleteCamera').value,quality:$('deleteQuality').value,method:$('deleteMethod').value,gib:Number($('deleteGiB').value)};if(data.method==='range'){data.start=iso(dateTimeEpoch($('deleteStart').value));data.end=iso(dateTimeEpoch($('deleteEnd').value));}const p=await api('delete/preview',data);state.deletePlan=p;$('deletePreview').hidden=false;$('deleteInfo').textContent=`${p.count} file · ${bytes(p.bytes)} · ${p.count?wall(p.first)+' → '+wall(p.last):'Không có file đủ điều kiện'} · xác nhận trong ${p.expiresIn}s`;}catch(e){notice(e.message,true);}};
-$('deleteConfirm').oninput=()=>{$('commitDelete').disabled=!state.deletePlan?.count||$('deleteConfirm').value!=='DELETE';};$('commitDelete').onclick=async()=>{const p=state.deletePlan;if(!p||!confirm('Xóa vĩnh viễn các file trong bản xem trước?'))return;const password=await adminPassword();if(!password)return;$('commitDelete').disabled=true;try{const r=await api('delete/commit',{token:p.token,confirm:$('deleteConfirm').value,adminPassword:password});notice(`Đã xóa ${r.count} file, ${bytes(r.bytes)}. File đã thay đổi được bỏ qua.`);invalidateDelete();refreshStatus();}catch(e){notice(e.message,true);invalidateDelete();}};
+$('deleteConfirm').oninput=()=>{$('commitDelete').disabled=!state.deletePlan?.count||$('deleteConfirm').value!=='DELETE';};$('commitDelete').onclick=async()=>{const p=state.deletePlan;if(!p||!uiConfirm('Xóa vĩnh viễn các file trong bản xem trước?'))return;const password=await adminPassword();if(!password)return;$('commitDelete').disabled=true;try{const r=await api('delete/commit',{token:p.token,confirm:$('deleteConfirm').value,adminPassword:password});notice(`Đã xóa ${r.count} file, ${bytes(r.bytes)}. File đã thay đổi được bỏ qua.`);invalidateDelete();refreshStatus();}catch(e){notice(e.message,true);invalidateDelete();}};
 const pbPath=()=> $('pbCam').value+($('pbQuality').value==='hd'?'hd':'');
 const autoMode=()=>$('pbQuality').value==='auto';
 const pbPaths=()=>autoMode()?[$('pbCam').value,...(cameraInfo($('pbCam').value)?.hasHD?[$('pbCam').value+'hd']:[])]:[pbPath()];
@@ -181,7 +857,7 @@ function renderCalendar(){
  for(let d=1;d<=days;d++){const date=`${y}-${pad(m)}-${pad(d)}`,entry=calDays[date],b=document.createElement('button');b.type='button';b.className='calendar-day';b.textContent=d;b.classList.toggle('selected-day',date===$('pbDate').value);b.classList.toggle('has-recording',!!entry?.playable);b.classList.toggle('pending-day',!!entry&&!entry.playable);b.classList.toggle('has-event',calEventDays.includes(date));if(entry){const dots=document.createElement('span');dots.className='cal-dots';for(const q of ['sd','hd'])if(entry[q]){const dot=document.createElement('i');dot.className='dot '+(entry[q].playable?(q==='hd'?'blue':'green'):'amber');dots.append(dot);}if(calEventDays.includes(date)){const dot=document.createElement('i');dot.className='dot event';dots.append(dot);}b.append(dots);b.classList.add('multi-dots');}b.title=entry?`${date} · ${entry.count} file · ${entry.playable} sẵn sàng`:`${date} · chưa thấy bản ghi`;if(calEventDays.includes(date))b.title+=' · Có event';b.setAttribute('aria-label',b.title);b.setAttribute('aria-pressed',String(date===$('pbDate').value));b.onclick=()=>{stopPlayback();const t=entry?.first??localEpoch(date,'00:00:00');setSelected(t,true);closeCalendar();};grid.append(b);}
  $('calMonth').textContent=`Tháng ${m}/${y}`;
 }
-async function loadCalendar(){if($('pbCalendar').hidden||state.tab!=='playback')return;const paths=pbPaths(),month=calMonth,id=++calReq,key=paths.join(',')+'|'+month;if(calPath!==key){calDays={};calEventDays=[];calPath=key;renderCalendar();}$('calInfo').textContent='Đang kiểm tra bản ghi…';try{const results=await Promise.all(paths.map(path=>api('calendar?'+new URLSearchParams({path,month}))));if(id!==calReq)return;calDays={};calEventDays=[...new Set(results.flatMap(r=>r.eventDays||[]))];results.forEach((r,i)=>{for(const [day,entry] of Object.entries(r.days)){const d=calDays[day]??={count:0,playable:0,first:null};d[rowQuality(paths[i])]=entry;d.count+=entry.count;d.playable+=entry.playable;if(entry.first!=null)d.first=d.first==null?entry.first:Math.min(d.first,entry.first);}});renderCalendar();$('calInfo').textContent=`${cameraLabel($('pbCam').value)} · ${$('pbQuality').value.toUpperCase()} · ${Object.keys(calDays).length} ngày có file (GMT+7)`;}catch(e){if(id===calReq){calDays={};calEventDays=[];renderCalendar();$('calInfo').textContent=e.message;}}}
+async function loadCalendar(){if($('pbCalendar').hidden||state.tab!=='playback')return;const paths=pbPaths(),month=calMonth,id=++calReq,key=paths.join(',')+'|'+month;if(calPath!==key){calDays={};calEventDays=[];calPath=key;renderCalendar();}$('calInfo').textContent='Đang kiểm tra bản ghi…';try{const results=await Promise.all(paths.map(path=>api('calendar?'+new URLSearchParams({path,month}))));if(id!==calReq)return;calDays={};calEventDays=[...new Set(results.flatMap(r=>r.eventDays||[]))];results.forEach((r,i)=>{for(const [day,entry] of Object.entries(r.days)){const d=calDays[day]??={count:0,playable:0,first:null};d[rowQuality(paths[i])]=entry;d.count+=entry.count;d.playable+=entry.playable;if(entry.first!=null)d.first=d.first==null?entry.first:Math.min(d.first,entry.first);}});renderCalendar();$('calInfo').textContent=`${cameraLabel($('pbCam').value)} · ${$('pbQuality').value.toUpperCase()} · ${Object.keys(calDays).length} ngày có file (${zoneLabel})`;}catch(e){if(id===calReq){calDays={};calEventDays=[];renderCalendar();$('calInfo').textContent=e.message;}}}
 function shiftMonth(n){const [y,m]=calMonth.split('-').map(Number),d=new Date(Date.UTC(y,m-1+n,1));calMonth=`${d.getUTCFullYear()}-${pad(d.getUTCMonth()+1)}`;loadCalendar();}
 $('openCalendar').onclick=()=>{if(!$('pbCalendar').hidden){closeCalendar();return;}calMonth=($('pbDate').value||vnParts(Date.now()/1000).date).slice(0,7);$('pbCalendar').hidden=false;$('openCalendar').setAttribute('aria-expanded','true');loadCalendar();};
 $('calPrev').onclick=()=>shiftMonth(-1);$('calNext').onclick=()=>shiftMonth(1);$('calToday').onclick=()=>{calMonth=vnParts(Date.now()/1000).date.slice(0,7);loadCalendar();};
@@ -214,14 +890,14 @@ let editCameraId=null;
 function openEdit(c){editCameraId=c.name;$('editId').textContent=c.name;$('editLabel').value=c.label;$('editChannel').value=c.channel;$('editSD').value='';$('editHD').value='';$('editAspectSD').value=c.aspectRatioSD||'inherit';$('editAspectHD').value=c.aspectRatioHD||'inherit';$('editPanel').hidden=false;$('editPanel').scrollIntoView({block:'nearest'});}
 function closeEdit(){editCameraId=null;$('editSD').value='';$('editHD').value='';$('editPanel').hidden=true;}
 $('cancelEdit').onclick=closeEdit;
-$('saveEdit').onclick=async()=>{if(!editCameraId)return;if(!confirm('Lưu thay đổi? Đổi URL có thể reconnect camera, video cũ giữ nguyên ID.'))return;const password=await adminPassword();if(!password)return;try{const r=await api('cameras/edit',{camera:editCameraId,label:$('editLabel').value,channel:$('editChannel').value,sd:$('editSD').value,hd:$('editHD').value,aspectRatioSD:$('editAspectSD').value,aspectRatioHD:$('editAspectHD').value,confirm:'EDIT',adminPassword:password});closeEdit();notice(r.pending?'Đã lưu; chờ MediaMTX đồng bộ.':'Đã cập nhật camera.');await refreshStatus();}catch(e){notice(e.message,true);}};
-async function archive(c,action){if(!confirm(action==='ARCHIVE'?'Archive '+c.label+'? Dừng ghi/live; giữ video cũ, quota vẫn áp dụng.':'Restore '+c.label+' ở OFF?'))return;const password=await adminPassword();if(!password)return;try{const r=await api('cameras/archive',{camera:c.name,confirm:action,adminPassword:password});notice(action+' '+c.name+(r.pending?' · Chờ MediaMTX đồng bộ.':' · OK'));await refreshStatus();}catch(e){notice(e.message,true);}}
-async function deleteCamera(c){if(!confirm('Xóa vĩnh viễn '+c.label+' khỏi registry? Nếu muốn giữ video, hãy giữ camera ở Archive.'))return;const erase=confirm('XÓA TOÀN BỘ video của '+c.label+'? OK = cho phép xóa video; Cancel = chỉ xóa camera nếu không còn video.');if(prompt('Nhập DELETE CAMERA để xác nhận:')!=='DELETE CAMERA')return;const admin=await adminPassword();if(!admin)return;try{const r=await api('cameras/delete',{camera:c.name,confirm:'DELETE CAMERA',deleteRecordings:erase,adminPassword:admin});notice(`Đã xóa ${c.name} · ${r.deletedFiles} file video.`);await refreshStatus();}catch(e){notice(e.message,true);}}
-async function copyTemplate(quality){const channel=$('newChannel').value.trim()||'1';if(!/^\d+$/.test(channel)||Number(channel)<1||Number(channel)>64){notice('Kênh Hikvision phải từ 1–64.',true);return;}const url=`rtsp://USERNAME:PASSWORD@HOST:554/Streaming/Channels/${Number(channel)*100+(quality==='sd'?2:1)}`;try{if(navigator.clipboard&&window.isSecureContext)await navigator.clipboard.writeText(url);else{const t=document.createElement('textarea');t.value=url;t.style.position='fixed';t.style.opacity='0';document.body.append(t);t.select();const ok=document.execCommand('copy');t.remove();if(!ok)throw Error('copy');}notice('Đã copy URL mẫu '+quality.toUpperCase()+' (không chứa mật khẩu thật).');}catch{prompt('Copy URL mẫu '+quality.toUpperCase()+':',url);}}
+$('saveEdit').onclick=async()=>{if(!editCameraId)return;if(!uiConfirm('Lưu thay đổi? Đổi URL có thể reconnect camera, video cũ giữ nguyên ID.'))return;const password=await adminPassword();if(!password)return;try{const r=await api('cameras/edit',{camera:editCameraId,label:$('editLabel').value,channel:$('editChannel').value,sd:$('editSD').value,hd:$('editHD').value,aspectRatioSD:$('editAspectSD').value,aspectRatioHD:$('editAspectHD').value,confirm:'EDIT',adminPassword:password});closeEdit();notice(r.pending?'Đã lưu; chờ MediaMTX đồng bộ.':'Đã cập nhật camera.');await refreshStatus();}catch(e){notice(e.message,true);}};
+async function archive(c,action){if(!uiConfirm(action==='ARCHIVE'?'Archive '+c.label+'? Dừng ghi/live; giữ video cũ, quota vẫn áp dụng.':'Restore '+c.label+' ở OFF?'))return;const password=await adminPassword();if(!password)return;try{const r=await api('cameras/archive',{camera:c.name,confirm:action,adminPassword:password});notice(action+' '+c.name+(r.pending?' · Chờ MediaMTX đồng bộ.':' · OK'));await refreshStatus();}catch(e){notice(e.message,true);}}
+async function deleteCamera(c){if(!uiConfirm('Xóa vĩnh viễn '+c.label+' khỏi registry? Nếu muốn giữ video, hãy giữ camera ở Archive.'))return;const erase=uiConfirm('XÓA TOÀN BỘ video của '+c.label+'? OK = cho phép xóa video; Cancel = chỉ xóa camera nếu không còn video.');if(uiPrompt('Nhập DELETE CAMERA để xác nhận:')!=='DELETE CAMERA')return;const admin=await adminPassword();if(!admin)return;try{const r=await api('cameras/delete',{camera:c.name,confirm:'DELETE CAMERA',deleteRecordings:erase,adminPassword:admin});notice(`Đã xóa ${c.name} · ${r.deletedFiles} file video.`);await refreshStatus();}catch(e){notice(e.message,true);}}
+async function copyTemplate(quality){const channel=$('newChannel').value.trim()||'1';if(!/^\d+$/.test(channel)||Number(channel)<1||Number(channel)>64){notice('Kênh Hikvision phải từ 1–64.',true);return;}const url=`rtsp://USERNAME:PASSWORD@HOST:554/Streaming/Channels/${Number(channel)*100+(quality==='sd'?2:1)}`;try{if(navigator.clipboard&&window.isSecureContext)await navigator.clipboard.writeText(url);else{const t=document.createElement('textarea');t.value=url;t.style.position='fixed';t.style.opacity='0';document.body.append(t);t.select();const ok=document.execCommand('copy');t.remove();if(!ok)throw Error('copy');}notice('Đã copy URL mẫu '+quality.toUpperCase()+' (không chứa mật khẩu thật).');}catch{uiPrompt('Copy URL mẫu '+quality.toUpperCase()+':',url);}}
 $('copySD').onclick=()=>copyTemplate('sd');$('copyHD').onclick=()=>copyTemplate('hd');
 async function testSaved(c,quality){const password=await adminPassword();if(!password)return;notice('Đang kiểm tra '+c.name+' '+quality.toUpperCase()+' (tối đa 25s)...');try{const r=await api('cameras/test',{camera:c.name,quality,adminPassword:password});const v=r.video;notice(`${c.name} ${quality.toUpperCase()}: ${v.codec_name} · ${v.width} × ${v.height} · FPS ${v.r_frame_rate} · SAR ${v.sample_aspect_ratio||'N/A'} · DAR ${v.display_aspect_ratio||'N/A'} · Audio ${r.audio?.length?r.audio.map(a=>a.codec_name+' '+(a.sample_rate||'?')+' Hz').join(', '):'Không có track audio'}`);}catch(e){notice(e.message,true);}}
 $('exportConfig').onclick=async()=>{const pass=$('backupPassword').value;if(pass.length<12){notice('Mật khẩu backup tối thiểu 12 ký tự.',true);return;}const admin=await adminPassword();if(!admin)return;try{const r=await api('config/export',{backupPassword:pass,adminPassword:admin});const url=URL.createObjectURL(new Blob([JSON.stringify(r,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='mini-nvr-'+new Date().toISOString().slice(0,10)+'.nvrbackup';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);$('backupPassword').value='';notice('Backup đã được mã hóa. Lưu file và mật khẩu ở hai nơi an toàn.');}catch(e){notice(e.message,true);}};
-$('importConfig').onclick=async()=>{const file=$('importFile').files[0],pass=$('backupPassword').value;if(!file||file.size>500000||pass.length<12){notice('Chọn backup hợp lệ (<500 KB) và mật khẩu.',true);return;}if(!confirm('RESTORE cấu hình? Có thể bật ghi HD, thay đổi mode và quota. Chỉ merge ID cùng nguồn; dùng registry trống cho host mới.'))return;const admin=await adminPassword();if(!admin)return;try{const backup=JSON.parse(await file.text());const r=await api('config/import',{backup,backupPassword:pass,confirm:'RESTORE',adminPassword:admin});$('backupPassword').value='';$('importFile').value='';quotaInitialized=false;modeInitialized=false;$('quotaRows').replaceChildren();$('modeRows').replaceChildren();notice('Đã import '+r.count+' camera · '+(r.eventSourcesRestored||0)+' nguồn ISAPI (disabled), '+(r.eventSourcesSkipped||0)+' nguồn bỏ qua vì host đã có cấu hình'+(r.pending?' · Chờ đồng bộ.':'.'));await refreshStatus();}catch(e){notice(e.message,true);}};
+$('importConfig').onclick=async()=>{const file=$('importFile').files[0],pass=$('backupPassword').value;if(!file||file.size>500000||pass.length<12){notice('Chọn backup hợp lệ (<500 KB) và mật khẩu.',true);return;}if(!uiConfirm('RESTORE cấu hình? Có thể bật ghi HD, thay đổi mode và quota. Chỉ merge ID cùng nguồn; dùng registry trống cho host mới.'))return;const admin=await adminPassword();if(!admin)return;try{const backup=JSON.parse(await file.text());const r=await api('config/import',{backup,backupPassword:pass,confirm:'RESTORE',adminPassword:admin});$('backupPassword').value='';$('importFile').value='';quotaInitialized=false;modeInitialized=false;$('quotaRows').replaceChildren();$('modeRows').replaceChildren();notice('Đã import '+r.count+' camera · '+(r.eventSourcesRestored||0)+' nguồn ISAPI (disabled), '+(r.eventSourcesSkipped||0)+' nguồn bỏ qua vì host đã có cấu hình'+(r.pending?' · Chờ đồng bộ.':'.'));await refreshStatus();}catch(e){notice(e.message,true);}};
 $('changeAdmin').onclick=async()=>{const p=$('newAdminPassword').value;if(p.length<10||p!==$('confirmAdminPassword').value){notice('Mật khẩu mới tối thiểu 10 ký tự và phải trùng.',true);return;}const old=await adminPassword();if(!old)return;try{await api('config/password',{newPassword:p,confirm:'CHANGE',adminPassword:old});await sessionStatus();notice('Đã đổi mật khẩu quản trị. Các phiên Admin cũ đã bị khóa.');}catch(e){notice(e.message,true);}finally{$('newAdminPassword').value='';$('confirmAdminPassword').value='';}};
 
 
@@ -246,7 +922,7 @@ async function restartService(target){
  serviceBusy=true;drawServiceJob();
  try{
   const label=target==='backend'?'Backend':'MediaMTX';
-  if(!confirm(target==='backend'?'Restart Backend? Event Engine, Playback và phiên Admin sẽ gián đoạn. Video đã lưu không bị chủ động xóa.':'Restart MediaMTX? TẤT CẢ camera Live View và Recording sẽ gián đoạn. Kiểm tra mount trước khi restart.'))return;
+  if(!uiConfirm(target==='backend'?'Restart Backend? Event Engine, Playback và phiên Admin sẽ gián đoạn. Video đã lưu không bị chủ động xóa.':'Restart MediaMTX? TẤT CẢ camera Live View và Recording sẽ gián đoạn. Kiểm tra mount trước khi restart.'))return;
   const admin=await adminPassword();if(!admin)return;
   const previousId=serviceJobData?.id;let acceptedId=null;
   try{const j=await serviceApi('system/restart',{target,confirm:'RESTART '+target.toUpperCase()});if(!j.id||j.target!==target)throw Error('Không xác nhận được yêu cầu');serviceJobData=j;acceptedId=j.id;drawServiceJob();notice('Đã tiếp nhận restart '+label+'; đang chờ dịch vụ phục hồi.');}
@@ -273,7 +949,7 @@ setInterval(()=>{if(state.tab==='system'&&!serviceBusy)refreshServiceJob();},300
 let reconnectBusy=false;
 function reconnectButton(path,compact=false){const b=button(compact?'↻':'Reconnect',()=>reconnectStream(path));uiWrap(b,'stream:reconnect','Reconnect '+path);b.title='Reconnect '+path+' (Admin)';b.setAttribute('aria-label',b.title);return b;}
 function cameraLogButton(path,compact=false){const b=button(compact?'≡':'Logs',()=>openCameraLogs(path));b.title='Logs '+path;b.setAttribute('aria-label',b.title);return b;}
-async function reconnectStream(path){if(reconnectBusy)return;reconnectBusy=true;try{if(!confirm('Reconnect '+path+'? Live View / ghi hình của stream này có thể gián đoạn ngắn. Không đổi Recording Mode. Tiếp tục?'))return;if(!await adminPassword())return;const j=await api('cameras/reconnect',{path,confirm:'RECONNECT '+path});if(j.path!==path||!['online','ondemand','unverified'].includes(j.state))throw Error('Không xác nhận được kết quả reconnect');notice(path+' · '+j.message,j.state==='unverified');
+async function reconnectStream(path){if(reconnectBusy)return;reconnectBusy=true;try{if(!uiConfirm('Reconnect '+path+'? Live View / ghi hình của stream này có thể gián đoạn ngắn. Không đổi Recording Mode. Tiếp tục?'))return;if(!await adminPassword())return;const j=await api('cameras/reconnect',{path,confirm:'RECONNECT '+path});if(j.path!==path||!['online','ondemand','unverified'].includes(j.state))throw Error('Không xác nhận được kết quả reconnect');notice(path+' · '+j.message,j.state==='unverified');
  if(j.state!=='unverified'&&state.tab==='live'){for(const f of $('liveGrid').querySelectorAll('iframe')){if(f.dataset.camera+(f.dataset.quality==='hd'?'hd':'')!==path)continue;stopAudioRelay();f.src=`/live/${path}/?autoplay=true&muted=true`;}}
  await refreshStatus();}catch(e){notice(path+' · '+e.message+' · Không tự gửi lại.',true);}finally{reconnectBusy=false;}}
 async function openCameraLogs(path){switchTab('system');systemView('systemLogsView');$('logSource').value='mediamtx';$('logMinutes').value='10';$('logLines').value='500';$('logLevel').value='all';$('logSearch').value=path;$('logSource').onchange();await loadLogs(true);}
@@ -318,4 +994,4 @@ $('downloadSystemLogs').onclick=()=>{if(!logSnapshot)return;const stamp=vnParts(
 setInterval(()=>{if(!document.hidden)loadLogs(false);},15000);
 $('adminSession').addEventListener('click',()=>{if($('adminSession').dataset.active==='1'){logEpoch++;$('logAuto').checked=false;logSnapshot=null;logKey=null;timestampSummary(null,'');$('logOutput').textContent='—';$('logMeta').textContent='Đã xóa log khỏi giao diện.';$('copySystemLogs').disabled=true;$('downloadSystemLogs').disabled=true;}});
 
-uiInit();setSelected(state.selected,true);const today=vnParts(Date.now()/1000);$('deleteStart').value=today.date+'T00:00';$('deleteEnd').value=today.date+'T'+today.time.slice(0,5);renderLive();refreshStatus();setInterval(refreshStatus,10000);setInterval(()=>{if(state.tab==='playback')loadTimeline();},30000);
+uiInit();uiInitLanguage();setSelected(state.selected,true);const today=vnParts(Date.now()/1000);$('deleteStart').value=today.date+'T00:00';$('deleteEnd').value=today.date+'T'+today.time.slice(0,5);renderLive();refreshStatus();setInterval(refreshStatus,10000);setInterval(()=>{if(state.tab==='playback')loadTimeline();},30000);

@@ -70,3 +70,8 @@ button,.btn,select,input{background:var(--control);border-color:var(--line);bord
 .tilehead{grid-template-columns:minmax(0,1fr) auto auto}.tilehead>.stream-actions{grid-column:2;grid-row:1}.tilehead>button{grid-column:3;grid-row:1}.tilehead>.tile-status{grid-column:1/-1}
 
 .temperature-detail[data-tone=ok] strong{color:var(--green)}.temperature-detail[data-tone=warn] strong{color:var(--amber)}.temperature-detail[data-tone=bad] strong{color:var(--red)}.temperature-detail[data-tone=unknown] strong{color:var(--muted)}
+
+#uiLanguage{flex:none;min-height:34px;white-space:nowrap;padding:4px 7px}
+#uiLanguage [data-lang]{color:var(--muted)}
+#uiLanguage [data-lang].active{color:var(--text);font-weight:700}
+@media(max-width:420px){.app-header .headstatus{flex-wrap:wrap}.app-header #adminSession{max-width:100%}}

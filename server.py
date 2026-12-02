@@ -9,6 +9,13 @@ from urllib.request import Request, urlopen
 
 GIB=1024**3; MIB=1024**2
 TZ=dt.timezone(dt.timedelta(hours=7))
+RUNTIME=os.environ.get('MINI_NVR_RUNTIME','standalone')
+if RUNTIME not in {'standalone','docker','homeassistant'}:
+    raise RuntimeError('Unknown MINI_NVR_RUNTIME')
+if RUNTIME!='standalone':
+    from zoneinfo import ZoneInfo
+    from platform_runtime import log_sample, storage_safe, unlink_record
+    TZ=ZoneInfo(os.environ.get('TZ','Etc/UTC'))
 CAMS=[f'cam{i:02d}' for i in range(1,9)]
 PATHS=[p for c in CAMS for p in (c,c+'hd')]
 MODES={'OFF':(False,False),'SD':(True,False),'HD':(False,True),'BOTH':(True,True)}
@@ -140,10 +147,13 @@ def queue_service_restart(cfg,data):
         if old.get('state')=='unknown':
             raise Problem('Kết quả tác vụ cũ chưa rõ; kiểm tra qua SSH và xử lý log trạng thái trước.',409)
         now=time.time(); ident=secrets.token_hex(12)
-        j={'id':ident,'target':target,'state':'queued','created':now,'updated':now,'message':'Đã tiếp nhận; chờ systemd chạy tác vụ.'}
+        j={'id':ident,'target':target,'state':'queued','created':now,'updated':now,'message':'Đã tiếp nhận yêu cầu bảo trì.'}
         atomic_json(service_job_path(cfg),j)
         unit='mini-nvr-web-maintenance-'+ident
         try:
+            if RUNTIME!='standalone':
+                service_cmd(['/usr/bin/supervisorctl','-c','/opt/mini-nvr/supervisord.conf','start','maintenance'])
+                return j
             service_cmd(['/usr/bin/systemd-run','--unit='+unit,'--collect','--on-active=2s','--timer-property=AccuracySec=1s','--property=Type=oneshot','--property=TimeoutStartSec=150s','--property=UMask=0077','/usr/bin/python3',str(Path(__file__).resolve()),'--config',str(Path(cfg['_configFile']).resolve()),'--service-action',ident],8)
         except Exception as e:
             # Scheduling could have succeeded even if the response was lost. Leave
@@ -207,7 +217,12 @@ def execute_service_job(cfg,ident):
         if j.get('id')!=ident or j.get('state')!='queued' or j.get('target') not in SERVICE_TARGETS: return 2
         target=j['target']; j.update(state='running',updated=time.time(),message='Đang restart và kiểm tra phục hồi.'); atomic_json(service_job_path(cfg),j)
         try:
-            if target=='backend':
+            if RUNTIME!='standalone':
+                ctl=['/usr/bin/supervisorctl','-c','/opt/mini-nvr/supervisord.conf']
+                if target=='mediamtx' and not storage_safe(cfg): raise Problem('Storage Guard: unsafe mount',409)
+                old=service_cmd(ctl+['pid',target])
+                service_cmd(ctl+['restart',target],45)
+            elif target=='backend':
                 old=service_unit_identity(cfg)
                 service_cmd(['/usr/bin/systemctl','restart','mini-nvr.service'],45)
             else:
@@ -217,7 +232,10 @@ def execute_service_job(cfg,ident):
             deadline=time.monotonic()+75
             while time.monotonic()<deadline:
                 try:
-                    if target=='backend':
+                    if RUNTIME!='standalone':
+                        new=service_cmd(ctl+['pid',target])
+                        changed=new.isdigit() and int(new)>0 and new!=old
+                    elif target=='backend':
                         new=service_unit_identity(cfg)
                         changed=bool(new and new!=old and service_cmd(['/usr/bin/systemctl','is-active','mini-nvr.service'])=='active')
                     else:
@@ -1129,7 +1147,7 @@ class NVR:
                         raise Problem('Storage không đủ dung lượng an toàn.',409)
                     # The sandboxed backend cannot reliably inspect /proc/PID/root.
                     # No container restart or new bind occurs in this operation.
-                    if not service_inspect_mtx(self.cfg,verify_bound=False)['State']['Running']:
+                    if RUNTIME=='standalone' and not service_inspect_mtx(self.cfg,verify_bound=False)['State']['Running']:
                         raise Problem('MediaMTX không chạy.',409)
                 key='sourceOnDemandCloseAfter'; original=old.get(key)
                 if not isinstance(original,str) or not original:
@@ -1447,6 +1465,8 @@ class NVR:
         if isinstance(token,str):
             with self.lock: self.admin_sessions.pop(hashlib.sha256(token.encode()).hexdigest(),None)
     def storage_ok(self):
+        if RUNTIME!='standalone':
+            return storage_safe(self.cfg)
         return self.root.is_dir() and not self.root.is_symlink() and self.root.resolve()==self.root and (self.mount==Path('/') or self.mount.is_mount()) and (self.root==self.mount or self.mount in self.root.parents) and self.root.stat().st_dev==self.mount.stat().st_dev
     def guard(self):
         if not self.storage_ok(): raise Problem('Storage không được mount đúng; đã khóa ghi/xóa qua Web UI.',503)
@@ -1650,7 +1670,10 @@ class NVR:
         for i,x in enumerate(items):
             if i: out.append('#EXT-X-DISCONTINUITY')
             out.extend([f'#EXT-X-MAP:URI="/nvr/vod/{token}/{x["id"]}/init.mp4"',f'#EXT-X-PROGRAM-DATE-TIME:{iso(x["start"])}',f'#EXTINF:{x["duration"]:.6f},',f'/nvr/vod/{token}/{x["id"]}/media.m4s'])
-        return ('\n'.join(out+['#EXT-X-ENDLIST',''])).encode()
+        playlist='\n'.join(out+['#EXT-X-ENDLIST',''])
+        if RUNTIME=='homeassistant':
+            playlist=playlist.replace(f'/nvr/vod/{token}/','')
+        return playlist.encode()
     @staticmethod
     def split_mp4(f):
         f.seek(0,2); end=f.tell(); f.seek(0); pos=0; found=False
@@ -1729,7 +1752,10 @@ class NVR:
                 with self.open_record(r):
                     p=self.root/r['path']/r['file']; s=p.lstat()
                     if time.time()-s.st_mtime<180 or (s.st_ino,s.st_mtime_ns)!=(r['inode'],r['mtime_ns']): continue
-                    p.unlink(); count+=1; freed+=r['allocated']
+                    if RUNTIME!='standalone':
+                        if not unlink_record(self.cfg,p,s): continue
+                    else: p.unlink()
+                    count+=1; freed+=r['allocated']
             except (OSError,Problem): continue
         self.scan_at=0
         return {'count':count,'bytes':freed}
@@ -1929,6 +1955,22 @@ LOG_SOURCES=('backend','mediamtx','webui','cron','kernel','maintenance')
 LOG_LIMIT=96*1024
 LOG_LOCK=threading.Lock()
 DIAGNOSTICS_LOCK=threading.Lock()
+SNAPSHOT_LOCK=threading.Lock()
+
+def camera_snapshot(nvr,path):
+    if path not in nvr.paths or nvr.registry.get(path.removesuffix('hd'),{}).get('archived'):
+        raise Problem('Camera unavailable',404)
+    if not SNAPSHOT_LOCK.acquire(blocking=False): raise Problem('Snapshot busy',429)
+    try:
+        proc=subprocess.run(['ffmpeg','-nostdin','-loglevel','error','-rtsp_transport','tcp',
+            '-i','rtsp://127.0.0.1:8554/'+path,'-an','-frames:v','1','-vf','scale=640:-2',
+            '-threads','1','-c:v','mjpeg','-f','image2pipe','-fs','512K','pipe:1'],
+            stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=10)
+        if proc.returncode or len(proc.stdout)>524288 or not proc.stdout.endswith(b'\xff\xd9'):
+            raise Problem('Snapshot unavailable',503)
+        return proc.stdout
+    except (OSError,subprocess.TimeoutExpired): raise Problem('Snapshot unavailable',503)
+    finally: SNAPSHOT_LOCK.release()
 def log_command(source,minutes,lines):
     journal=['/usr/bin/journalctl','--no-pager','-o','short-iso','--since',f'{minutes} minutes ago','-n',str(lines)]
     if source in ('mediamtx','webui'):
@@ -1981,15 +2023,24 @@ def system_logs(data):
     if not LOG_LOCK.acquire(blocking=False):raise Problem('Đang đọc log; thử lại sau.',409)
     try:
         sources=LOG_SOURCES if source=='all' else (source,)
+        if RUNTIME!='standalone':
+            sections=[]
+            for key in sources:
+                item=log_sample(key,minutes,lines,LOG_LIMIT)
+                sections.append({'source':key,**item,'text':redact_log(item['text'])})
+            return {'time':time.time(),'minutes':minutes,'lines':lines,'sections':sections}
         return {'time':time.time(),'minutes':minutes,'lines':lines,'sections':[{'source':key,**read_log_command(log_command(key,minutes,lines))} for key in sources]}
     finally:LOG_LOCK.release()
 
-def quick_diagnostics(cfg, data):
+def quick_diagnostics(cfg, data, nvr=None):
     if data:
         raise Problem('Quick Diagnostics không nhận tham số.')
     if not DIAGNOSTICS_LOCK.acquire(blocking=False):
         raise Problem('Diagnostics đang chạy.',409)
     try:
+        if RUNTIME!='standalone':
+            from diagnostics import report
+            return report(nvr, mtx, cpu_temperature, redact_log)
         base=Path(cfg['_configFile']).resolve().parent.parent
         args=['/bin/bash',str(base/'status.sh'),'--project-dir',str(base),'--stdout-only']
         report=read_log_command(args,timeout=120,accepted_codes=(0,1,2))
@@ -2056,6 +2107,17 @@ class Handler(BaseHTTPRequestHandler):
     def run_route(self):
         u=urlsplit(self.path); p=u.path; q=parse_qs(u.query); val=lambda k,d=None:q.get(k,[d])[0]
         if self.command in ('GET','HEAD'):
+            if p=='/nvr/live-health': return self.send_data({'alive':True})
+            if p=='/nvr/storage-health': return self.send_data({'storageOK':self.n.storage_ok()})
+            if p=='/nvr/camera-health':
+                online={x['name'] for x in mtx('/paths/list?itemsPerPage=100').get('items',[]) if path_online(x)}
+                return self.send_data({'online':{name:name in online for name in self.n.paths}})
+            snap=re.fullmatch(r'/nvr/snapshot/(cam[0-9]{2}(?:hd)?)\.jpg',p)
+            if snap: return self.send_data(camera_snapshot(self.n,snap[1]),'image/jpeg')
+            if p=='/nvr/ready':
+                mtx('/paths/list?itemsPerPage=1')
+                ready=self.n.storage_ok()
+                return self.send_data({'ready':ready,'storageOK':ready},status=200 if ready else 503)
             if p=='/nvr/status': return self.send_data(self.n.status())
             if p=='/nvr/system/services': return self.send_data(service_job(self.n.cfg))
             if p=='/nvr/events/history':
@@ -2091,7 +2153,7 @@ class Handler(BaseHTTPRequestHandler):
             data=self.request_body()
             if p=='/nvr/system/diagnostics':
                 if not self.n.admin_session(self.admin_cookie(),True): raise Problem('Cần đăng nhập Admin để chạy Diagnostics.',403)
-                return self.send_data(quick_diagnostics(self.n.cfg,data))
+                return self.send_data(quick_diagnostics(self.n.cfg,data,self.n))
             if p=='/nvr/system/logs':
                 if not self.n.admin_session(self.admin_cookie(),True): raise Problem('Cần đăng nhập Admin để xem log.',403)
                 return self.send_data(system_logs(data))
