@@ -1,46 +1,38 @@
-"""Sign in as an owner on the disposable Core and return its user ID."""
+"""Prepare an owner in a stopped, disposable Home Assistant Core."""
 
 import asyncio
+import logging
 
-import aiohttp
+from homeassistant.auth import auth_manager_from_config
+from homeassistant.auth.const import GROUP_ID_ADMIN
+from homeassistant.components.onboarding import OnboardingStorage, STORAGE_KEY, STORAGE_VERSION
+from homeassistant.components.onboarding.const import STEPS
+from homeassistant.config_entries import ConfigEntries
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 
 
 async def main():
-    async with aiohttp.ClientSession(
-        base_url="http://127.0.0.1:8123", timeout=aiohttp.ClientTimeout(total=15)
-    ) as client:
-        for _ in range(60):
-            try:
-                async with client.get("/api/onboarding", allow_redirects=False) as response:
-                    if response.status == 200 and response.content_type == "application/json":
-                        steps = await response.json()
-                        if any(step["step"] == "user" and not step["done"] for step in steps):
-                            break
-            except (aiohttp.ClientError, TimeoutError):
-                pass
-            await asyncio.sleep(2)
-        else:
-            raise SystemExit("Core onboarding API did not become ready")
-        async with client.post("/api/onboarding/users", allow_redirects=False, json={
-            "client_id": CLIENT_ID, "name": "Mini NVR lab owner",
-            "username": "nvr_lab_owner", "language": "en", "password": LAB_PASSWORD,
-        }) as response:
-            if response.status != 200 or response.content_type != "application/json":
-                raise SystemExit(f"Core owner creation returned HTTP {response.status} / {response.content_type}")
-            code = (await response.json())["auth_code"]
-        async with client.post("/auth/token", allow_redirects=False, data={
-            "grant_type": "authorization_code", "code": code, "client_id": CLIENT_ID,
-        }) as response:
-            response.raise_for_status()
-            access_token = (await response.json())["access_token"]
-        async with client.ws_connect("/api/websocket") as socket:
-            assert (await socket.receive_json())["type"] == "auth_required"
-            await socket.send_json({"type": "auth", "access_token": access_token})
-            assert (await socket.receive_json())["type"] == "auth_ok"
-            await socket.send_json({"id": 1, "type": "auth/current_user"})
-            message = await socket.receive_json()
-            assert message["success"] and message["result"]["is_owner"]
-            print(message["result"]["id"])
+    hass = HomeAssistant("/config")
+    hass.config_entries = ConfigEntries(hass, {})
+    await hass.config_entries.async_initialize()
+    dr.async_setup(hass)
+    await asyncio.gather(dr.async_load(hass), er.async_load(hass))
+    hass.auth = await auth_manager_from_config(hass, [{"type": "homeassistant"}], [])
+    provider = hass.auth.auth_providers[0]
+    await provider.async_initialize()
+    provider.data.add_auth("nvr_lab_owner", LAB_PASSWORD)
+    await provider.data.async_save()
+    user = await hass.auth.async_create_user("Mini NVR lab owner", group_ids=[GROUP_ID_ADMIN])
+    credential = await provider.async_get_or_create_credentials({"username": "nvr_lab_owner"})
+    await hass.auth.async_link_user(user, credential)
+    assert user.is_owner
+    await OnboardingStorage(hass, STORAGE_VERSION, STORAGE_KEY, private=True).async_save(
+        {"done": list(STEPS)}
+    )
+    logging.getLogger("homeassistant.core").setLevel(logging.WARNING)
+    await hass.async_stop()
+    print(user.id)
 
 
 asyncio.run(main())

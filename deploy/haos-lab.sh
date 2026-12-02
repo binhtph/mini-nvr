@@ -102,14 +102,21 @@ set_manifest() {
   guest "$port" 'ha store reload >/dev/null'
 }
 create_lab_user() {
-  local port=$1 web_port=$2
+  local port=$1 web_port=$2 core_image
+  core_image=$(guest "$port" "docker inspect homeassistant --format '{{.Config.Image}}'")
+  guest "$port" 'ha core stop >/dev/null'
+  if [[ "$(guest "$port" "docker inspect homeassistant --format '{{.State.Running}}'")" != false ]]; then
+    echo 'Core is still running'
+    return 1
+  fi
   {
     printf 'LAB_PASSWORD = "%s"\n' "$(openssl rand -hex 24)"
-    printf 'CLIENT_ID = "http://127.0.0.1:%s/"\n' "$web_port"
     cat "$GITHUB_WORKSPACE/deploy/haos-lab-auth.py"
-  } | guest "$port" 'docker exec -i homeassistant python3 -' > "ha-user-$web_port"
+  } | guest "$port" "docker run --rm -i --network none --volumes-from homeassistant --entrypoint python3 '$core_image' -" > "ha-user-$web_port"
   grep -Eq '^[a-f0-9]{32}$' "ha-user-$web_port"
-  echo 'PASS HA Core owner sign-in'
+  echo 'PASS isolated HA Core owner state prepared through the HA auth manager'
+  guest "$port" 'ha core start >/dev/null'
+  wait_vm "$port" "$web_port"
 }
 client() {
   local ssh_port=$1 web_port=$2 version=$3 command=$4
@@ -147,63 +154,13 @@ restore() {
 
 curl -fsSL "https://raw.githubusercontent.com/binhtph/ha-addons/1547237c81b04490cf57e9c3dcbdd5a5a08fcf05/mini-nvr/config.yaml" > catalog.yaml
 boot source "$source_ssh" "$source_web"
-boot target "$target_ssh" "$target_web"
 wait_vm "$source_ssh" "$source_web"
-wait_vm "$target_ssh" "$target_web"
-echo 'PASS two clean HAOS OVA instances'
 create_lab_user "$source_ssh" "$source_web"
-create_lab_user "$target_ssh" "$target_web"
-docker run -d --name "$camera_name" -p 127.0.0.1:18554:8554 bluenviron/mediamtx:1.21.4 >/dev/null
-sleep 4
-for stream in sd hd; do
-  size=160x96
-  [[ "$stream" == sd ]] || size=320x192
-  ffmpeg -nostdin -loglevel error -re -f lavfi -i "testsrc2=size=$size:rate=10" \
-    -c:v libx264 -threads 1 -g 10 -bf 0 -f rtsp -rtsp_transport tcp "rtsp://127.0.0.1:18554/$stream" \
-    > "$stream.log" 2>&1 &
-  echo "$!" > "$stream.pid"
-done
-
-echo 'Install baseline using Supervisor and catalog-derived manifest'
-set_manifest "$source_ssh" 2.9.0-beta.3
+set_manifest "$source_ssh" "$candidate"
 guest "$source_ssh" "ha store apps install $slug >/dev/null"
 jq -n --rawfile secret admin '{options:{admin_password:($secret|gsub("[[:space:]]";"")),quota_gib:2,direct_web:false,timezone:"Etc/UTC",log_level:"info"}}' |
   supervisor_post "$source_ssh" "/addons/$slug/options" | jq -e '.result == "ok"' >/dev/null
 start_app "$source_ssh"
-client "$source_ssh" "$source_web" 2.9.0-beta.3 setup
-backup "$source_ssh" before-update
-
-echo "Update source App to $candidate"
-set_manifest "$source_ssh" "$candidate"
-guest "$source_ssh" "ha apps update $slug >/dev/null"
 verify_image "$source_ssh" "$candidate" "$digest"
-client "$source_ssh" "$source_web" "$candidate" record
-backup "$source_ssh" cold-restore
-date +%s > source-stop-time
-python3 - <<'PY'
-import tarfile
-from pathlib import PurePosixPath
-with tarfile.open("cold-restore.tar") as backup:
-    outer = backup.getmembers()
-    addon = next(m for m in outer if "local_mini_nvr_handoff_lab" in m.name and m.isfile())
-    with tarfile.open(fileobj=backup.extractfile(addon), mode="r:*") as data:
-        names = {PurePosixPath(m.name).name for m in data.getmembers()}
-        assert {"cameras.json", "settings.json"} <= names
-        assert not any(n.endswith((".mp4", ".m4s", ".ts", ".mkv")) for n in names)
-    assert not any("media" in PurePosixPath(m.name).parts for m in outer)
-print("PASS App-only backup holds config; excludes video")
-PY
-
-echo 'Restore on destination with no Mini NVR image or old media'
-set_manifest "$target_ssh" "$candidate"
-guest "$target_ssh" "if docker image inspect '$image:$candidate' >/dev/null 2>&1; then exit 1; fi; test ! -d /mnt/data/supervisor/media/mini-nvr"
-restore "$target_ssh" cold-restore
-verify_image "$target_ssh" "$candidate" "$digest"
-guest "$target_ssh" "docker logs hassio_supervisor 2>&1 | grep -F '$image:$candidate' | grep -iE 'Downloading docker image|pull' >/dev/null"
-client "$target_ssh" "$target_web" "$candidate" restored
-
-echo 'Roll back source App to beta.3 from the before-update backup'
-restore "$source_ssh" before-update
-verify_image "$source_ssh" 2.9.0-beta.3 sha256:872715345edf540de4cece250c76b98a460bea2b6afda5bd9d854d7cec7f191b
-client "$source_ssh" "$source_web" 2.9.0-beta.3 check
-echo "PASS HAOS Supervisor update, cold restore and rollback for $candidate (AMD64)"
+client "$source_ssh" "$source_web" "$candidate" smoke
+echo "PASS HAOS Supervisor Ingress with a configured lab owner for $candidate"

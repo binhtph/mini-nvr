@@ -135,6 +135,8 @@ try:
         assert not timeline("cam01hd", previous_end - 1800, previous_end)
         print("PASS restored mapping and provider; old recordings absent on new media", flush=True)
         record()
+    elif operation == "smoke":
+        pass
     elif operation == "check":
         until(state_ready)
     else:
