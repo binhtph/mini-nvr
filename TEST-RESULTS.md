@@ -1,5 +1,38 @@
 # Candidate 2.9.0-beta.3 — 02/12/2026
 
+### App trên HAOS VM — Ingress và hai camera test
+
+- **PASS Ingress.** Trong phiên Chrome đã đăng nhập trên HAOS VM do người dùng xác định, đường dẫn sidebar Mini NVR mở giao diện trong iframe Ingress qua HTTPS. Header và Footer hiển thị `2.9.0-beta.3`, nút VI/EN xuất hiện và mục Hệ thống hiển thị dữ liệu backend, MediaMTX API online và storage Mounted. Ổ root và storage hiện 4.68 GiB trống tại thời điểm quan sát.
+- **PASS live SD/HD.** Sau khi chủ dự án xác nhận hai camera test, Chrome hiển thị hình và `HLS OK` trên cả H8C (`cam01`) và C1C (`cam02`) ở hai chất lượng qua Ingress. MediaMTX online, camera sẵn sàng 2/2.
+- **PASS H8C ghi SD + EVENT HD.** Trước thử, H8C ở `SD_EVENT_HD`, `REC SD`, provider `EVT RDY`. Kích hoạt `MANUAL` 60 giây lúc 23:13:53 ngày 02/12/2026 theo giờ Việt Nam. H8C báo `REC SD+HD` trong lúc thử rồi trở về `REC SD`, `Event/Post 0`; C1C giữ `REC HD`. Các đoạn SD liền kề trên timeline bắt đầu lúc 23:13:07, 23:14:10 và 23:15:14, đều `Ready`. Đối chiếu liên tục dựa trên trạng thái ghi và timeline ước tính từ tệp.
+- **PASS playback qua MP4 Range.** H8C phát SD qua mốc sự kiện (23:13:52 đến 23:13:56). Đoạn EVENT HD bắt đầu lúc 23:13:54, dài khoảng 59,9 giây, chuyển từ `Pending` sang `Ready` rồi phát đến ít nhất 23:14:03. C1C phát bản ghi HD từ mốc chọn 23:13:53 và đồng hồ phát tiến đến ít nhất 23:13:58.
+- **Quan sát timeline.** Mốc `MANUAL` đứng trước thời điểm bắt đầu tệp HD khoảng một giây theo giờ hiển thị. Chọn tệp HD trong danh sách segment để xác nhận playback của chính sự kiện. Chỉ tạo một lần ghi sự kiện trên H8C, giữ cấu hình và dữ liệu hiện có.
+
+### Backup riêng App trên HAOS VM
+
+- **PASS kiểm kê backup Supervisor.** Bản backup Supervisor, tạo lúc 23:21 ngày 02/12/2026 theo giờ Việt Nam, có dung lượng 10.240 byte. Metadata ghi `partial`, một App `cad69782_mini_nvr` phiên bản `2.9.0-beta.3` và danh sách thư mục rỗng. Kiểm kê lớp ngoài cùng và hai gói lồng của App và Supervisor xác nhận không có mục Media, thư mục video hoặc tệp video.
+- **PASS đối chiếu cấu hình trong backup với Ingress đang truy cập.** Backup có `cameras.json`, `registry-recovery.json`, `settings.json`, cấu hình runtime và Event Provider. Cả H8C (`cam01`) và C1C (`cam02`) đều có khai báo SD/HD. Mode lần lượt là `SD_EVENT_HD` và `HD`. Provider software được bật với mapping `cam01=SD`. Quota tổng 2 GiB và cấu hình kho video trỏ `/media/mini-nvr`. Ingress trên VM hiện tại hiển thị hai camera online, H8C `REC SD` và `EVT RDY`, C1C `REC HD`, provider `SWM` và mapping `cam01=SD`. Đối chiếu chỉ đọc, không ghi lại cấu hình hay kích hoạt sự kiện mới.
+
+### Restore App trên ha2 — Home Assistant Supervised ARM64
+
+- **PASS đối chiếu cấu hình sau restore.** Chủ dự án đã thực hiện restore. Kiểm tra trực tiếp qua Ingress của App `cad69782_mini_nvr` xác nhận App `2.9.0-beta.3`. Bảng Configuration có H8C (`cam01`, kênh 1) và C1C (`cam02`, kênh 1), cả hai là `MANAGED` và có `SD + HD`. Live View báo `ONLINE / ONLINE` cho cả hai và MediaMTX online. Đối chiếu theo ID, kênh và loại luồng, không in URL RTSP.
+- **PASS mode ghi và Event Provider sau restore.** Bảng Recording báo H8C `SD_EVENT_HD · EVT RDY` và `REC SD`, C1C mode `HD` và `REC HD`. Provider `H8C · SWM` báo `Connected`, mapping `cam01=SD`, `1/1 sources connected · 1 cameras mapped` và các mode đã đồng bộ. Các kết quả khớp với cấu hình kiểm kê trong backup. Toàn bộ kiểm tra chỉ đọc.
+- **PASS H8C tiếp tục ghi SD khi kích hoạt EVENT HD sau restore.** Trên ha2, kích hoạt một sự kiện `MANUAL` 60 giây lúc 23:39:11 ngày 02/12/2026 theo giờ Việt Nam. H8C hiển thị `REC SD+HD`, `MANUAL`, `Event/Post 1` rồi tự trở về `REC SD`, `Event/Post 0`, `Fallback 0`. Timeline SD có hai đoạn `Ready` bắt đầu lúc 23:38:32 và 23:39:32, mỗi đoạn khoảng 60 giây, nối với đoạn SD mới bắt đầu lúc 23:40:32. MP4 Range phát đoạn SD qua mốc bắt đầu sự kiện. Kiểm tra tính liên tục dựa trên timeline ước tính và trạng thái ghi quan sát được.
+- **PASS playback clip EVENT HD mới sau restore.** Chọn đúng segment HD bắt đầu lúc 23:39:12, muộn hơn mốc `MANUAL` khoảng một giây theo giờ hiển thị. Segment dài 60,0 giây, chuyển từ `Pending` sang `Ready`. MP4 Range qua Ingress hiển thị hình H8C và thời gian phát tiến đến 23:39:22 (0:10/1:00). Giữ nguyên cấu hình và dữ liệu có sẵn.
+- **PASS tag và digest image sau restore.** SSH xác nhận host `ha2` (`aarch64`) và container `app_cad69782_mini_nvr` đang `running`, dùng `ghcr.io/binhtph/mini-nvr-ha:2.9.0-beta.3` trên `linux/arm64`. Đã đọc metadata bằng `docker container inspect` và `docker image inspect` theo image ID của chính container. GHCR trả OCI index có cả `linux/amd64` và `linux/arm64`. SHA-256 tính từ nội dung index và manifest ARM64 khớp digest do GHCR trả về.
+  - **OCI index của tag**, khớp `RepoDigests` trên ha2: `sha256:872715345edf540de4cece250c76b98a460bea2b6afda5bd9d854d7cec7f191b`.
+  - **Manifest `linux/arm64`** trong index: `sha256:4e5eadf5982a112fb15b871ad905654461717f00bd3f110b78b1113785082641`.
+  - **Config digest của manifest ARM64**, khớp image ID container đang chạy: `sha256:ed79e316e020563facb5928eb4c5c2e5c32eb2094afa462f38fcc19dcc942cec`.
+- **PASS đối chiếu log lúc restore. Supervisor dùng image beta.3 đã có trên ha2.** Theo giờ Việt Nam ngày 02/12/2026, Supervisor 2026.11.0 ghi `Downloading docker image` cho beta.3 lúc 22:12:59. App catalog đã chạy lúc 22:23:52 với cùng image ID ARM64. Lần restore bản backup này diễn ra từ 23:29:58 đến 23:30:47. Supervisor ghi `Attaching to` image beta.3 lúc 23:30:15 và khởi động App restore với cùng image ID. Log trong cửa sổ restore không có `Restore/Install of image` hay `Downloading docker image` cho App này. Docker events cũng không có sự kiện image beta.3 trong cửa sổ đó. Nhánh restore chỉ gọi import hoặc pull khi thiếu image local. [Mã restore của Supervisor 2026.11.0](https://github.com/home-assistant/supervisor/blob/2026.11.0/supervisor/apps/app.py#L1564-L1583)
+- App được xác minh sau restore có slug `cad69782_mini_nvr`. Kết quả lịch sử của App catalog `77be1eeb_mini_nvr` ghi riêng bên dưới. Đối chiếu image và log chỉ đọc. Chủ dự án quyết định bỏ qua bài restore beta.3 trên HAOS VM sạch, bao gồm phép thử pull khi máy đích chưa có image. Bài gắn lại kho video sau restore vẫn chưa chạy.
+
+### App từ catalog trên ha2 — Home Assistant Supervised ARM64
+
+- **PASS catalog và Ingress.** App `77be1eeb_mini_nvr` đã có trong Supervisor ở phiên bản `2.9.0-beta.3`. Image thực tế là `ghcr.io/binhtph/mini-nvr-ha:2.9.0-beta.3`, OCI index digest `sha256:872715345edf540de4cece250c76b98a460bea2b6afda5bd9d854d7cec7f191b`. Đã cấu hình và khởi động App chính thức với registry rỗng. Sau khi mở **Open Web UI** trong Chrome, Ingress hiển thị trang Live View, nút VI/EN và Header/Footer đúng beta.3.
+- **Recording readiness bị chặn.** Root còn 2.89 GiB. Storage Guard dừng MediaMTX theo ngưỡng 3 GiB, `/nvr/ready` trả HTTP 503 trong khi container healthy và Ingress vẫn mở được. Live camera, recording và playback thực tế **NOT RUN** trong lần thử này.
+- Kho video lồng của Mini NVR Lab đã tồn tại trước thử và vẫn hiện diện sau thử. Supervisor báo Lab `unknown` ngay từ đầu, với source local còn trong store. Không thay đổi App Lab hay cấu hình camera.
+- **Kiểm tra lại ha2.** Root còn 3.21 GiB và MediaMTX đã chạy trước khi thực hiện dọn cache hay restart. `/nvr/ready` trả HTTP 200 với `ready: true` và `storageOK: true`. Control API phản hồi, registry App chính thức vẫn rỗng và bốn chu kỳ Storage Guard gần nhất báo OK. Lần kiểm tra này chỉ đọc.
+
 | Hạng mục | Kết quả | Bằng chứng |
 | --- | --- | --- |
 | VI/EN desktop, mobile, bàn phím và theme | PASS | Chromium fixture trên Linux. Cả hai ngôn ngữ ở 360/390 px, toast động, tên camera fixture nguyên văn, giữ nguyên iframe live và giữ theme/ngôn ngữ qua reload. |
@@ -7,12 +40,21 @@
 | Standalone cài mới | PASS | Installer chạy trên Ubuntu 24.04 WSL lab với systemd và Docker riêng. Backend, JS, VERSION và storage health đạt. |
 | Standalone nâng cấp và rollback | PASS | Từ `52a7301cbcd8784e14087ee20c6f8a65c91cf43c` lên beta.3 và rollback. Registry fixture, admin hash, viewer hash và tệp kiểm tra được đối chiếu. |
 | Container App với media chỉ đọc | PASS | Docker Desktop AMD64. Backend liveness đạt, Storage Guard báo UNSAFE, Diagnostics ghi rõ mount bị chặn và không có video dưới `/data`. |
-| HAOS cài mới, Ingress, live/playback | NOT RUN | Bỏ qua theo phạm vi đợt này. |
-| Backup riêng App và backup hệ thống chọn Media qua Supervisor HAOS | NOT RUN | Chưa kiểm tra nội dung hai loại archive trên HAOS. |
-| Restore HAOS sạch và gắn lại kho video | NOT RUN | Chưa xác minh tag/digest trên HAOS sạch, provider READY, REC SD liên tục, event HD mới hoặc nhận diện clip cũ sau khi gắn lại. |
+| HAOS Ingress | PASS | Chrome đã đăng nhập tải được Web UI beta.3 và dữ liệu trạng thái backend trên HAOS VM. |
+| HAOS cài mới độc lập, nâng cấp và rollback | NOT RUN | Dùng App beta.3 đã được người dùng cài trên VM. |
+| HAOS live SD/HD, ghi và playback trên hai camera | PASS | H8C ghi SD và clip EVENT HD mới. C1C ghi HD. Playback hai camera qua MP4 Range. |
+| Backup riêng App qua Supervisor HAOS | PASS | Kiểm kê backup 10.240 byte và hai gói lồng. Có cấu hình khôi phục của hai camera và provider. Không có Media hoặc tệp video. |
+| Backup toàn hệ thống chọn Media qua Supervisor HAOS | NOT RUN | Chưa kiểm tra nội dung archive toàn hệ thống có chọn Media. |
+| Cấu hình sau restore riêng App trên ha2 Supervised | PASS | Đối chiếu trực tiếp qua Ingress của `cad69782_mini_nvr`. Hai camera có SD/HD, mode ghi khớp backup và provider software `Connected`, mapping `cam01=SD`. |
+| Restore riêng App trên HAOS sạch | NOT RUN | Chủ dự án quyết định bỏ qua đối với beta.3. Kết quả restore trên ha2 Supervised được ghi riêng. |
+| Ghi SD liên tục và playback EVENT HD mới sau restore trên ha2 Supervised | PASS | Kích hoạt một sự kiện H8C 60 giây, đối chiếu ba đoạn SD liền kề và phát clip HD mới qua MP4 Range. |
+| Tag và digest image đang chạy sau restore trên ha2 Supervised | PASS | Tag beta.3 và `RepoDigests` khớp OCI index trên GHCR. Image ID khớp config digest của manifest `linux/arm64`. |
+| Nguồn image khi restore trên ha2 Supervised | PASS | Supervisor dùng image beta.3 có sẵn. Log ghi lần pull trước restore, attach khi restore và image ID trùng App catalog. |
+| Pull trong restore khi máy đích chưa có image | NOT RUN | Thuộc bài restore HAOS VM sạch được bỏ qua đối với beta.3. Lần restore trên ha2 sử dụng cache. |
+| Kho video sau restore | NOT RUN | Chưa kiểm tra timeline khi thiếu kho cũ hoặc gắn lại kho. |
 | Media không ghi được trên HAOS | NOT RUN | Bài Docker media chỉ đọc được ghi ở hàng riêng. |
 
-Các bằng chứng ở trên dùng media và thông tin cấu hình fixture. Báo cáo không chứa mật khẩu, RTSP URL có xác thực, log hệ thống đầy đủ hoặc bản sao backup. Kết quả Supervised beta.1 dưới đây thuộc candidate trước.
+Kiểm thử HAOS VM dùng hai camera thật đã được chỉ định. Regression, browser smoke và kiểm thử media chỉ đọc trên Docker dùng fixture. Báo cáo không chứa mật khẩu, RTSP URL có xác thực, log hệ thống đầy đủ hoặc bản sao backup.
 
 ## HA1 production sau nâng cấp v2.9.0-beta.3 — 03/12/2026
 
