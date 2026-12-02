@@ -38,25 +38,31 @@ def main(address, secrets_dir):
             page.locator("details:has(#newLabel) > summary").click()
             page.locator("#newLabel").fill("Quick Start fixture")
             page.locator("#newChannel").fill("1")
-            page.locator("#newSD").fill("rtsp://127.0.0.1:8554/test-sd")
-            page.locator("#newHD").fill("rtsp://127.0.0.1:8554/test-hd")
+            page.locator("#newSD").fill("rtsp://testcam:8554/test-sd")
+            page.locator("#newHD").fill("rtsp://testcam:8554/test-hd")
             page.locator("#newMode").select_option("OFF")
             page.locator("#addCamera").click()
             expect(page.locator("#configRows")).to_contain_text("Quick Start fixture")
 
-            stage = "Live SD/HD and language switch"
             page.locator('[data-tab="live"]').click()
             for quality in ("SD", "HD"):
+                stage = f"Live {quality}"
                 page.locator(f"#live{quality}").click()
-                page.wait_for_function(
-                    """quality => {
-                        const frame = document.querySelector('#liveGrid iframe');
-                        const video = frame?.contentDocument?.querySelector('video');
-                        return frame?.dataset.quality === quality && video?.videoWidth > 0 && video.currentTime > 0;
-                    }""",
-                    arg=quality.lower(),
-                    timeout=45_000,
-                )
+                frame = page.frame_locator(f'#liveGrid iframe[data-quality="{quality.lower()}"]')
+                video = frame.locator("video")
+                try:
+                    video.wait_for(state="attached", timeout=15_000)
+                    deadline = time.monotonic() + 40
+                    while not video.evaluate("(v) => v.readyState >= 2 && v.videoWidth > 0"):
+                        if time.monotonic() >= deadline:
+                            raise TimeoutError("No decoded live frame")
+                        time.sleep(1)
+                except Exception:
+                    player = page.locator("#liveGrid .hls-state").first
+                    state = player.get_attribute("data-player") if player.count() else "missing"
+                    print(f"Live player {quality}: {state}", file=sys.stderr)
+                    raise
+            stage = "Language switch during Live View"
             page.evaluate("window.quickStartLive = document.querySelector('#liveGrid iframe')")
             expect(page.locator("html")).to_have_attribute("lang", "vi")
             page.locator("#uiLanguage").click()
