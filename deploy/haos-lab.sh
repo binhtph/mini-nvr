@@ -1,0 +1,175 @@
+#!/usr/bin/env bash
+set -euo pipefail
+work=$(mktemp -d "$RUNNER_TEMP/mini-nvr-haos-XXXXXX")
+camera_name="nvr-haos-camera-$GITHUB_RUN_ID"
+cleanup() {
+  for pidfile in "$work"/*.pid; do
+    if [[ -f "$pidfile" ]]; then kill "$(cat "$pidfile")" || true; fi
+  done
+  docker rm -f "$camera_name" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+candidate=2.9.0-rc.1
+digest=sha256:bbf2787da0dc6159160be3c91ae872ed910e5cf94b283faba67d984904c78cd3
+image=ghcr.io/binhtph/mini-nvr-ha
+source_ssh=22221
+target_ssh=22222
+source_web=18123
+target_web=18124
+app_name=mini_nvr_handoff_lab
+slug=local_mini_nvr_handoff_lab
+app_path=/mnt/data/supervisor/apps/local/$app_name
+backup_path=/mnt/data/supervisor/backup
+
+test -c /dev/kvm
+sudo chmod a+rw /dev/kvm
+sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=20 update -qq
+sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=20 install -y --no-install-recommends qemu-system-x86 ovmf dosfstools mtools ffmpeg >/dev/null
+cd "$work"
+ova=haos_ova-18.4.qcow2.xz
+curl -fsSL --retry 3 --max-time 240 -o "$ova" "https://github.com/home-assistant/operating-system/releases/download/18.4/$ova"
+echo "756ec485b1b153099ca53e88a5eebd63a801d56b791afe5c6d63ef94a35dc02d  $ova" | sha256sum -c
+xz -d "$ova"
+ssh-keygen -q -t ed25519 -N '' -f guest.key
+truncate -s 8M seed.img
+mkfs.vfat -n CONFIG seed.img
+mcopy -i seed.img guest.key.pub ::authorized_keys
+umask 077
+openssl rand -hex 24 > admin
+
+boot() {
+  local name=$1 ssh_port=$2 web_port=$3
+  qemu-img create -q -f qcow2 -F qcow2 -b "$work/haos_ova-18.4.qcow2" "$name.qcow2"
+  cp /usr/share/OVMF/OVMF_VARS_4M.fd "$name.fd"
+  qemu-system-x86_64 -machine q35,accel=kvm -cpu host -smp 2 -m 3072 \
+    -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
+    -drive "if=pflash,format=raw,file=$name.fd" \
+    -drive "if=virtio,format=qcow2,file=$name.qcow2" \
+    -device qemu-xhci -drive if=none,id=seed,format=raw,file=seed.img,readonly=on \
+    -device usb-storage,drive=seed \
+    -nic "user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:$ssh_port-:22222,hostfwd=tcp:127.0.0.1:$web_port-:8123" \
+    -display none -serial "file:$name-serial.log" -daemonize -pidfile "$name.pid"
+}
+guest() {
+  local port=$1
+  shift
+  ssh -o BatchMode=yes -o ConnectTimeout=5 -o LogLevel=ERROR -o StrictHostKeyChecking=accept-new \
+    -o UserKnownHostsFile="$work/known_hosts" -i "$work/guest.key" -p "$port" root@127.0.0.1 "$@"
+}
+wait_vm() {
+  local port=$1 web_port=$2
+  for attempt in {1..105}; do
+    if guest "$port" 'ha info --raw-json' > "ha-$port.json" 2>/dev/null &&
+       jq -e '.data.hassos == "18.4" and .data.state == "running"' "ha-$port.json" >/dev/null &&
+       curl -fsS --max-time 3 "http://127.0.0.1:$web_port/" >/dev/null 2>&1; then
+      jq -c '.data | {arch,hassos,supervisor,homeassistant,machine}' "ha-$port.json"
+      return
+    fi
+    sleep 3
+  done
+  return 1
+}
+supervisor_post() {
+  local port=$1 endpoint=$2
+  guest "$port" 'token=$(docker exec hassio_cli printenv SUPERVISOR_TOKEN); test -n "$token"; ' \
+    "curl -fsS -H \"Authorization: Bearer \$token\" -H 'Content-Type: application/json' -d @- http://172.30.32.2$endpoint"
+}
+set_manifest() {
+  local port=$1 version=$2
+  sed -E "s/^slug: .+/slug: $app_name/;s/^version: .+/version: \"$version\"/" catalog.yaml |
+    guest "$port" "mkdir -p $app_path; cat > $app_path/config.yaml"
+  guest "$port" 'ha store reload >/dev/null'
+}
+client() {
+  local ssh_port=$1 web_port=$2 version=$3 command=$4
+  guest "$ssh_port" "ha apps info $slug --raw-json" |
+    jq -er '.data.ingress_url' > "prefix-$web_port"
+  supervisor_post "$ssh_port" /ingress/session <<< '{}' |
+    jq -er '.data.session' > "session-$web_port"
+  python3 "$GITHUB_WORKSPACE/deploy/haos-lab-client.py" "$work" "$web_port" "$version" "$command"
+}
+verify_image() {
+  local port=$1 expected=$2 expected_digest=$3
+  guest "$port" "docker image inspect $image:$expected --format '{{json .RepoDigests}}'" |
+    jq -e --arg ref "$image@$expected_digest" 'index($ref) != null' >/dev/null
+  echo "PASS image $image:$expected $expected_digest"
+}
+backup() {
+  local port=$1 name=$2 backup_slug path
+  guest "$port" "ha backups new --name $name --filename $name --app $slug --raw-json" > "$name.json"
+  backup_slug=$(jq -er '.data.slug' "$name.json")
+  path=$(guest "$port" "find $backup_path -maxdepth 1 -type f \\( -name '$name.tar' -o -name '$backup_slug.tar' \\)")
+  [[ "$path" == "$backup_path/"*.tar ]]
+  guest "$port" "cat '$path'" > "$name.tar"
+  printf '%s' "$backup_slug" > "$name.slug"
+}
+restore() {
+  local port=$1 name=$2 backup_slug
+  backup_slug=$(cat "$name.slug")
+  guest "$port" "cat > $backup_path/$backup_slug.tar" < "$name.tar"
+  guest "$port" "ha backups reload >/dev/null; ha backups restore $backup_slug --app $slug >/dev/null"
+  if [[ "$(guest "$port" "ha apps info $slug --raw-json" | jq -r '.data.state')" != started ]]; then
+    guest "$port" "ha apps start $slug >/dev/null"
+  fi
+}
+
+curl -fsSL "https://raw.githubusercontent.com/binhtph/ha-addons/1547237c81b04490cf57e9c3dcbdd5a5a08fcf05/mini-nvr/config.yaml" > catalog.yaml
+boot source "$source_ssh" "$source_web"
+boot target "$target_ssh" "$target_web"
+wait_vm "$source_ssh" "$source_web"
+wait_vm "$target_ssh" "$target_web"
+echo 'PASS two clean HAOS OVA instances'
+docker run -d --name "$camera_name" -p 127.0.0.1:18554:8554 bluenviron/mediamtx:1.21.4 >/dev/null
+sleep 4
+for stream in sd hd; do
+  size=160x96
+  [[ "$stream" == sd ]] || size=320x192
+  ffmpeg -nostdin -loglevel error -re -f lavfi -i "testsrc2=size=$size:rate=10" \
+    -c:v libx264 -threads 1 -g 10 -bf 0 -f rtsp -rtsp_transport tcp "rtsp://127.0.0.1:18554/$stream" \
+    > "$stream.log" 2>&1 &
+  echo "$!" > "$stream.pid"
+done
+
+echo 'Install baseline using Supervisor and catalog-derived manifest'
+set_manifest "$source_ssh" 2.9.0-beta.3
+guest "$source_ssh" "ha store apps install $slug >/dev/null"
+jq -n --rawfile secret admin '{options:{admin_password:($secret|rtrimstr("\\n")),quota_gib:2,direct_web:false,timezone:"Etc/UTC",log_level:"info"}}' |
+  supervisor_post "$source_ssh" "/apps/$slug/options" | jq -e '.result == "ok"' >/dev/null
+guest "$source_ssh" "ha apps start $slug >/dev/null"
+client "$source_ssh" "$source_web" 2.9.0-beta.3 setup
+backup "$source_ssh" before-update
+
+echo "Update source App to $candidate"
+set_manifest "$source_ssh" "$candidate"
+guest "$source_ssh" "ha apps update $slug >/dev/null"
+verify_image "$source_ssh" "$candidate" "$digest"
+client "$source_ssh" "$source_web" "$candidate" record
+backup "$source_ssh" cold-restore
+date +%s > source-stop-time
+python3 - <<'PY'
+import tarfile
+from pathlib import PurePosixPath
+with tarfile.open("cold-restore.tar") as backup:
+    outer = backup.getmembers()
+    addon = next(m for m in outer if "local_mini_nvr_handoff_lab" in m.name and m.isfile())
+    with tarfile.open(fileobj=backup.extractfile(addon), mode="r:*") as data:
+        names = {PurePosixPath(m.name).name for m in data.getmembers()}
+        assert {"cameras.json", "settings.json"} <= names
+        assert not any(n.endswith((".mp4", ".m4s", ".ts", ".mkv")) for n in names)
+    assert not any("media" in PurePosixPath(m.name).parts for m in outer)
+print("PASS App-only backup holds config; excludes video")
+PY
+
+echo 'Restore on destination with no Mini NVR image or old media'
+set_manifest "$target_ssh" "$candidate"
+guest "$target_ssh" "if docker image inspect '$image:$candidate' >/dev/null 2>&1; then exit 1; fi; test ! -d /mnt/data/supervisor/media/mini-nvr"
+restore "$target_ssh" cold-restore
+verify_image "$target_ssh" "$candidate" "$digest"
+guest "$target_ssh" "docker logs hassio_supervisor 2>&1 | grep -F '$image:$candidate' | grep -iE 'Downloading docker image|pull' >/dev/null"
+client "$target_ssh" "$target_web" "$candidate" restored
+
+echo 'Roll back source App to beta.3 from the before-update backup'
+restore "$source_ssh" before-update
+verify_image "$source_ssh" 2.9.0-beta.3 sha256:872715345edf540de4cece250c76b98a460bea2b6afda5bd9d854d7cec7f191b
+client "$source_ssh" "$source_web" 2.9.0-beta.3 check
+echo "PASS HAOS Supervisor update, cold restore and rollback for $candidate (AMD64)"

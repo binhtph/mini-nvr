@@ -1,61 +1,12 @@
-name: Mini NVR HAOS lab probe
+name: Mini NVR HAOS cold restore lab
 on: workflow_dispatch
 permissions:
   contents: read
 jobs:
   haos:
     runs-on: ubuntu-24.04
-    timeout-minutes: 14
+    timeout-minutes: 20
     steps:
-      - name: Provision disposable HAOS OVA on loopback
-        shell: bash
-        run: |
-          set -euo pipefail
-          work=$(mktemp -d "$RUNNER_TEMP/mini-nvr-haos-XXXXXX")
-          trap 'if [[ -f "$work/qemu.pid" ]]; then kill "$(cat "$work/qemu.pid")" || true; fi' EXIT
-          test -c /dev/kvm
-          sudo chmod a+rw /dev/kvm
-          df -h "$RUNNER_TEMP"
-          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=20 update -qq
-          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=20 install -y --no-install-recommends qemu-system-x86 ovmf dosfstools mtools
-          cd "$work"
-          image=haos_ova-18.4.qcow2.xz
-          curl --fail --silent --show-error --location --retry 3 --max-time 240 -o "$image" "https://github.com/home-assistant/operating-system/releases/download/18.4/$image"
-          echo "756ec485b1b153099ca53e88a5eebd63a801d56b791afe5c6d63ef94a35dc02d  $image" | sha256sum -c
-          xz -d "$image"
-          ssh-keygen -q -t ed25519 -N '' -f guest.key
-          truncate -s 8M seed.img
-          mkfs.vfat -n CONFIG seed.img
-          mcopy -i seed.img guest.key.pub ::authorized_keys
-          cp /usr/share/OVMF/OVMF_VARS_4M.fd ./vars.fd
-          qemu-system-x86_64 -machine q35,accel=kvm -cpu host -smp 2 -m 3072 \
-            -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
-            -drive if=pflash,format=raw,file=vars.fd \
-            -drive if=virtio,format=qcow2,file=haos_ova-18.4.qcow2 \
-            -device qemu-xhci -drive if=none,id=seed,format=raw,file=seed.img,readonly=on \
-            -device usb-storage,drive=seed \
-            -nic user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:22221-:22222,hostfwd=tcp:127.0.0.1:18123-:8123 \
-            -display none -serial file:serial.log -daemonize -pidfile qemu.pid
-          ssh_guest() {
-            ssh -q -o BatchMode=yes -o ConnectTimeout=3 -o StrictHostKeyChecking=accept-new \
-              -o UserKnownHostsFile="$work/known_hosts" -i "$work/guest.key" -p 22221 root@127.0.0.1 "$@"
-          }
-          for i in {1..80}; do
-            if ssh_guest true; then break; fi
-            if [[ "$i" == 80 ]]; then tail -25 serial.log; exit 1; fi
-            sleep 3
-          done
-          for i in {1..65}; do
-            if ssh_guest 'ha info --raw-json' 2>/dev/null > info.json && jq -e '.data.hassos != null and .data.state == "running"' info.json >/dev/null; then
-              jq '.data | {hassos,supervisor,homeassistant,arch,machine,supported}' info.json
-              break
-            fi
-            if [[ "$i" == 65 ]]; then jq '.data | {hassos,supervisor,homeassistant,arch,machine,supported,state}' info.json; exit 1; fi
-            sleep 4
-          done
-          ssh_guest 'ha store --help | head -30; find /mnt/data/supervisor -maxdepth 3 -type d -name local'
-          for i in {1..50}; do
-            if curl --fail --max-time 3 --silent http://127.0.0.1:18123/ >/dev/null; then echo HAOS_CORE_HTTP_OK; exit 0; fi
-            sleep 4
-          done
-          exit 1
+      - uses: actions/checkout@v4
+      - name: Exercise Supervisor install, Ingress, update and cold restore
+        run: bash deploy/haos-lab.sh
