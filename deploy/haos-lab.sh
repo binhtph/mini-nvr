@@ -101,11 +101,22 @@ set_manifest() {
     guest "$port" "mkdir -p $app_path; cat > $app_path/config.yaml"
   guest "$port" 'ha store reload >/dev/null'
 }
+create_lab_user() {
+  local port=$1 web_port=$2
+  openssl rand -hex 24 > "ha-password-$web_port"
+  jq -n --rawfile pass "ha-password-$web_port" --arg client_id "http://127.0.0.1:$web_port/" \
+    '{client_id:$client_id,name:"Mini NVR lab owner",username:"nvr_lab_owner",language:"en",password:($pass|gsub("[[:space:]]";""))}' |
+    curl -fsS --max-time 20 -H 'Content-Type: application/json' -d @- "http://127.0.0.1:$web_port/api/onboarding/users" >/dev/null
+  guest "$port" "docker exec homeassistant python3 -c 'import json; from pathlib import Path; print(next(u[\"id\"] for u in json.loads(Path(\"/config/.storage/auth\").read_text())[\"data\"][\"users\"] if u[\"is_owner\"]))'" \
+    > "ha-user-$web_port"
+  grep -Eq '^[a-f0-9]{32}$' "ha-user-$web_port"
+}
 client() {
   local ssh_port=$1 web_port=$2 version=$3 command=$4
   guest "$ssh_port" "ha apps info $slug --raw-json" |
     jq -er '.data.ingress_url' > "prefix-$web_port"
-  supervisor_post "$ssh_port" /ingress/session homeassistant <<< '{}' |
+  jq -n --arg user_id "$(cat "ha-user-$web_port")" '{user_id:$user_id}' |
+    supervisor_post "$ssh_port" /ingress/session homeassistant |
     jq -er '.data.session' > "session-$web_port"
   python3 "$GITHUB_WORKSPACE/deploy/haos-lab-client.py" "$work" "$web_port" "$version" "$command"
 }
@@ -140,6 +151,8 @@ boot target "$target_ssh" "$target_web"
 wait_vm "$source_ssh" "$source_web"
 wait_vm "$target_ssh" "$target_web"
 echo 'PASS two clean HAOS OVA instances'
+create_lab_user "$source_ssh" "$source_web"
+create_lab_user "$target_ssh" "$target_web"
 docker run -d --name "$camera_name" -p 127.0.0.1:18554:8554 bluenviron/mediamtx:1.21.4 >/dev/null
 sleep 4
 for stream in sd hd; do
