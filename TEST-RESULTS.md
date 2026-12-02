@@ -14,6 +14,19 @@
 
 Các bằng chứng ở trên dùng media và thông tin cấu hình fixture. Báo cáo không chứa mật khẩu, RTSP URL có xác thực, log hệ thống đầy đủ hoặc bản sao backup. Kết quả Supervised beta.1 dưới đây thuộc candidate trước.
 
+## HA1 production sau nâng cấp v2.9.0-beta.3 — 03/12/2026
+
+Chủ dự án thực hiện backup ngoài HA1 và nâng cấp Standalone từ `2.8.3.1`. Kiểm tra sau nâng cấp lúc 00:38 theo giờ Việt Nam chỉ dùng SSH và Web UI để đọc trạng thái. Không kích hoạt sự kiện, restart hay rollback trong lượt kiểm tra.
+
+| Hạng mục production | Kết quả | Bằng chứng |
+| --- | --- | --- |
+| Runtime và phiên bản | PASS | `VERSION`, Header và Footer đều là `2.9.0-beta.3`. SHA-256 của backend, Storage Guard và JavaScript khớp ZIP phát hành. MediaMTX `1.21.4` đang chạy và giữ nguyên mốc khởi động so với trước nâng cấp. |
+| Mount và Storage Guard | PASS | `/mnt/sdcard/recordings` nằm trên ext4 đọc/ghi. Mount marker, cấu hình Storage Guard và device/inode của bind MediaMTX đều khớp. Backend báo `storageOK=true`. Root trống 5,03 GiB và kho video trống 9,95 GiB. Journal từ khi backend khởi động sau nâng cấp có 4 lượt `Safety guard OK` và 0 lượt `SAFETY STOP`. |
+| Trạng thái ghi và Event Provider | PASS | Web UI báo 10/10 camera sẵn sàng, 4 luồng `REC SD`, 2 luồng `REC HD`, 3/3 nguồn sự kiện kết nối và 0 fallback. CAM09 ở `SD_EVENT_HD`, `REC SD` và `EVT RDY`. CAM10 ở `EVENT_SD` và `EVT RDY`. `Event/Post` bằng 0 tại thời điểm quan sát. |
+| Kiểm tra snapshot rollback về v2.8.3.1 | PASS | `backups/latest` trỏ đến `backups/20261203-003433-VqDoZU`. Snapshot chứa `2.8.3.1`, manifest khớp installer, có registry, settings và dấu trạng thái dịch vụ. SHA-256 của backend trong snapshot khớp tag `v2.8.3.1`. |
+| Theo dõi HA1 trong 24 giờ | NOT RUN | Chủ dự án quyết định bỏ qua đợt theo dõi 24 giờ sau nâng cấp beta.3. |
+| EVENT HD tự nhiên của CAM09 | NOT RUN | Chủ dự án quyết định bỏ qua kiểm tra REC SD xuyên suốt sự kiện tự nhiên và playback clip EVENT HD mới trên HA1. |
+
 # Candidate 2.9.0-beta.1 — trạng thái lab
 
 ## Home Assistant Supervised trên ARM64 — 02/12/2026
