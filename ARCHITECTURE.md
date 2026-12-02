@@ -1,6 +1,6 @@
 # Kiến trúc Mini NVR v2.9.0
 
-Ba profile `standalone`, `docker` và `homeassistant` dùng chung backend Python, Recording Engine, Event Engine, Smart Playback, Storage Guard và Web UI. Engine nền là 2.7.3.1, MediaMTX là 1.21.4. [Release v2.9.0](https://github.com/binhtph/mini-nvr/releases/tag/v2.9.0)
+Ba profile `standalone`, `docker` và `homeassistant` dùng chung backend Python, Recording Engine, Event Engine, Smart Playback, Storage Guard và Web UI. Engine nền là 2.7.3.1, MediaMTX là 1.21.4.
 
 ## Profile và ranh giới lưu trữ
 
@@ -10,11 +10,11 @@ Ba profile `standalone`, `docker` và `homeassistant` dùng chung backend Python
 | Docker | Target `docker` từ Dockerfile chung. `tini` và `supervisord` quản lý backend, Nginx, MediaMTX và scheduler. Web UI mặc định dùng cổng 8088 qua Compose. | Volume cấu hình gắn tại `/data`. Kho video dùng bind mount riêng tại `/recordings`. |
 | Home Assistant App | Target `homeassistant` từ cùng Dockerfile chọn profile qua `MINI_NVR_RUNTIME`. Catalog ở mức `experimental`, dùng image App riêng. Supervisor đưa Web UI qua listener Ingress 8099. | `/data` lưu registry camera, mapping SD/HD, Event Provider, quota và trạng thái cần khôi phục. Kho video mặc định ở `/media/mini-nvr`. Cấu hình cũ trỏ `/media/mini-nvr/recordings` tiếp tục dùng kho đó. |
 
-Hai image `ghcr.io/binhtph/mini-nvr:2.9.0` và `ghcr.io/binhtph/mini-nvr-ha:2.9.0` có AMD64 và ARM64. Bootstrap xác minh mount bền vững `/data`, tạo hash Admin lần đầu và chuyển các đường dẫn cho backend qua cấu hình. Cache và log tiến trình có xoay vòng nằm dưới `/run/mini-nvr`. [Docker](docs/DOCKER.md) · [Home Assistant](docs/HOME-ASSISTANT.md)
+Hai image phát hành `ghcr.io/binhtph/mini-nvr` và `ghcr.io/binhtph/mini-nvr-ha` dùng tag phiên bản, với manifest cho AMD64 và ARM64. Bootstrap xác minh mount bền vững `/data`, tạo hash Admin lần đầu và chuyển các đường dẫn cho backend qua cấu hình. Cache và log tiến trình có xoay vòng nằm dưới `/run/mini-nvr`. [Docker](docs/DOCKER.md) · [Home Assistant](docs/HOME-ASSISTANT.md)
 
 Container Storage Guard kiểm tra mount ID, loại filesystem, quyền ghi, device và inode. Khi kho video thiếu, sai định danh hoặc chỉ đọc, cơ chế bảo vệ chặn recording và cleanup. Diagnostics vẫn có thể báo lỗi lưu trữ qua backend. `/data` chỉ dành cho dữ liệu khôi phục và cấu hình, còn video đi qua mount riêng. Scheduler dùng chung lock với engine. Các phép kiểm tra container tách `/nvr/live-health`, `/nvr/ready`, `/nvr/storage-health` và `/nvr/camera-health`.
 
-Ingress giới hạn listener theo peer Supervisor, xác thực prefix trước khi dùng cho cookie và đường dẫn Web UI/API/live. Playlist VOD của App dùng URL tương đối. Backup Supervisor chỉ chọn App lưu cấu hình trong `/data`; một backup toàn hệ thống có chọn Media có thể chứa video. Kiểm kê backup riêng App trên HAOS VM và restore trên ha2 Supervised thuộc beta.3. Nghiệm thu qua Supervisor trên HAOS cho RC và stable là **NOT RUN**. [Bảo mật](SECURITY.md) · [Báo cáo nghiệm thu](TEST-RESULTS.md)
+Ingress giới hạn listener theo peer Supervisor, xác thực prefix trước khi dùng cho cookie và đường dẫn Web UI/API/live. Playlist VOD của App dùng URL tương đối. Backup Supervisor chỉ chọn App lưu cấu hình trong `/data`. Một backup toàn hệ thống có chọn Media có thể chứa video. Kiểm kê backup riêng App trên HAOS VM và restore trên ha2 Supervised thuộc beta.3. Kết quả Supervisor được ghi theo phiên bản. [Bảo mật](SECURITY.md) · [Báo cáo nghiệm thu](TEST-RESULTS.md)
 
 ## HA1 production
 

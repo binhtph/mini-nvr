@@ -1,6 +1,6 @@
 # Vấn đề đang theo dõi — Mini NVR v2.9.0
 
-Nghiệm thu HAOS cho RC và stable ghi **NOT RUN** theo quyết định của chủ dự án vì thiếu VM sạch. Catalog ở mức `experimental`. Các quan sát production bên dưới đến từ lần kiểm tra HA1 chạy beta.3. [Release v2.9.0](https://github.com/binhtph/mini-nvr/releases/tag/v2.9.0) · [TEST-RESULTS.md](TEST-RESULTS.md)
+HAOS của RC ghi **NOT RUN**. Bộ bàn giao v2.9.0 theo dõi riêng cài mới và khôi phục qua Supervisor trên VM sạch. Catalog ở mức `experimental`. Các quan sát production bên dưới thuộc HA1 chạy beta.3. [TEST-RESULTS.md](TEST-RESULTS.md)
 
 ## HA1 production
 

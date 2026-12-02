@@ -21,7 +21,7 @@ Mỗi mốc sau A dùng nhánh riêng sau khi baseline mới đạt regression.
 | `v2.9.0-beta.2` | Phiên bản fixture trong lab dùng để diễn tập nâng cấp và rollback của beta.1. |
 | `v2.9.0-beta.3` | Prerelease đã phát hành ngày 03/12/2026 theo giờ Việt Nam. GHCR có image AMD64 và ARM64 cho Docker và Home Assistant. Catalog ở mức `experimental`. HA1 đã nâng cấp Standalone. [Release beta.3](https://github.com/binhtph/mini-nvr/releases/tag/v2.9.0-beta.3) |
 | `v2.9.0-rc.1` | Prerelease. Regression Standalone và Docker, hai target image AMD64/ARM64 và lab rollback Docker đạt. Nghiệm thu qua Supervisor trên HAOS ghi `NOT RUN`. [Release RC](https://github.com/binhtph/mini-nvr/releases/tag/v2.9.0-rc.1) |
-| `v2.9.0` | Stable sau khi hoàn tất nghiệm thu RC theo phạm vi đã duyệt. Catalog Home Assistant giữ mức `experimental`. [Release stable](https://github.com/binhtph/mini-nvr/releases/tag/v2.9.0) · [Kết quả](TEST-RESULTS.md#nghiệm-thu-v290) |
+| `v2.9.0` | Ứng viên bàn giao. Phát hành stable sau khi xác minh luồng cài và khôi phục quan trọng, gồm Supervisor trên HAOS sạch. Catalog giữ mức `experimental`. [Kết quả](TEST-RESULTS.md#nghiệm-thu-v290) |
 
 ## Nghiệm thu beta.3 và các bài còn mở
 

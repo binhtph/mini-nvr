@@ -1,6 +1,6 @@
 # Mini NVR on Home Assistant
 
-The experimental catalog entry uses `ghcr.io/binhtph/mini-nvr-ha:2.9.0` for AMD64 and ARM64. Supervisor testing on HAOS for RC and stable is **NOT RUN**. The image and fixture results are documented separately. [Catalog and installation](https://github.com/binhtph/ha-addons/tree/main/mini-nvr) · [Test results](../TEST-RESULTS.md#nghiệm-thu-v290)
+The experimental catalog uses `ghcr.io/binhtph/mini-nvr-ha` for AMD64 and ARM64. Check the published version in its manifest. The image, container fixtures and Supervisor test results are tracked separately. [Catalog and installation](https://github.com/binhtph/ha-addons/tree/main/mini-nvr) · [Test results](../TEST-RESULTS.md#nghiệm-thu-v290)
 
 The catalog entry is in the binhtph/ha-addons repository under mini-nvr. A dedicated image target selects the homeassistant profile. The same engine serves HTTP requests behind a Supervisor-only ingress port. `/data` holds restorable App configuration, including the camera registry, SD/HD and event mappings, credentials, quota, settings and event state. Fresh App installs store video under `/media/mini-nvr`. Existing App state that selects the nested `recordings` directory continues using it. An App-only Supervisor backup excludes the media mount. A system backup that selects Media may include recordings.
 

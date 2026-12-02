@@ -1,6 +1,6 @@
 # Triển khai và rollback Mini NVR v2.9.0
 
-Bản stable `v2.9.0` có ZIP, `SHA256SUMS` và image Docker/Home Assistant App qua GHCR cho AMD64 và ARM64. Catalog Home Assistant ở mức `experimental`. Khi thử container, dùng kho video riêng của lab và ghi phiên bản/digest trong báo cáo. Nghiệm thu qua Supervisor trên HAOS cho RC và stable là **NOT RUN**. [Release v2.9.0](https://github.com/binhtph/mini-nvr/releases/tag/v2.9.0) · [Docker](docs/DOCKER.md) · [Home Assistant](docs/HOME-ASSISTANT.md) · [Kết quả kiểm thử](TEST-RESULTS.md#nghiệm-thu-v290)
+Gói bàn giao có ZIP và `SHA256SUMS`. Image phát hành Docker và Home Assistant App có manifest cho AMD64 và ARM64. Catalog Home Assistant ở mức `experimental`. Khi thử container, dùng kho video riêng của lab và ghi phiên bản/digest trong báo cáo. [Releases](https://github.com/binhtph/mini-nvr/releases) · [Kết quả kiểm thử](TEST-RESULTS.md#nghiệm-thu-v290)
 
 ## HA1 production sau nâng cấp
 
@@ -10,7 +10,7 @@ HA1 là Armbian ARM64, 4 lõi, RAM khoảng 1,75 GiB, dùng MediaMTX 1.21.4 và 
 
 ## Đối chiếu release với runtime
 
-1. Dùng ZIP chính thức hoặc checkout tại đúng commit của tag phát hành. Với stable, chọn tag `v2.9.0`. Kiểm checksum bằng `sha256sum --strict -c SHA256SUMS` trong thư mục chứa ZIP trước khi giải nén. [Release v2.9.0](https://github.com/binhtph/mini-nvr/releases/tag/v2.9.0)
+1. Dùng ZIP và checksum của cùng bản hoặc checkout đúng commit của tag phát hành. Kiểm checksum bằng `sha256sum --strict -c SHA256SUMS` trong thư mục tải trước khi giải nén. Dùng ứng viên trong lab trước khi triển khai. [Releases](https://github.com/binhtph/mini-nvr/releases)
 2. Trên Linux với quyền đọc phù hợp, đặt `SOURCE_DIR` tới checkout hoặc bản giải nén đã xác minh và `RUNTIME_DIR` tới runtime. Xác minh `mini-nvr.service` trỏ tới `backend/server.py` và `config/mini-nvr.json` của đúng runtime. Xác minh mount MediaMTX và cron dùng `config/storage.json` của runtime. Chỉ xuất các giá trị/bằng chứng cần đối chiếu đã được lọc.
 3. Nếu dùng checkout Git, kiểm tra `git -C "$SOURCE_DIR" rev-parse HEAD` và `git -C "$SOURCE_DIR" status --short`. Đối chiếu artifact có thể so byte trực tiếp và HTML theo phép biến đổi của installer:
 

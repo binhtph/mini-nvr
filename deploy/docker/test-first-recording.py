@@ -1,0 +1,108 @@
+"""Walk the Web UI Quick Start against real Mini NVR services in a Docker lab."""
+
+from datetime import datetime, timezone
+import os
+from pathlib import Path
+import sys
+import time
+
+from playwright.sync_api import expect, sync_playwright
+
+
+def main(address, secrets_dir):
+    viewer = (secrets_dir / "viewer_password").read_text().strip()
+    admin = (secrets_dir / "admin_password").read_text().strip()
+    version = Path("VERSION").read_text().strip()
+    stage = "Viewer login"
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                executable_path=os.getenv("NVR_TEST_CHROME", "/usr/bin/google-chrome"),
+                args=["--autoplay-policy=no-user-gesture-required"],
+            )
+            page = browser.new_context(
+                http_credentials={"username": "viewer", "password": viewer},
+                accept_downloads=True,
+            ).new_page()
+            page.on("dialog", lambda dialog: dialog.accept())
+            page.goto(address, wait_until="domcontentloaded")
+            expect(page.locator("#releaseVersion")).to_have_text(version)
+            expect(page.locator("#footerVersion")).to_have_text(version)
+
+            stage = "Admin login and camera registration"
+            page.locator("#adminSession").click()
+            page.locator("#adminInput").fill(admin)
+            page.locator('#adminForm button[value="ok"]').click()
+            expect(page.locator("#adminSession")).to_have_attribute("data-active", "1")
+            page.locator('[data-tab="configuration"]').click()
+            page.locator("details:has(#newLabel) > summary").click()
+            page.locator("#newLabel").fill("Quick Start fixture")
+            page.locator("#newChannel").fill("1")
+            page.locator("#newSD").fill("rtsp://127.0.0.1:8554/test-sd")
+            page.locator("#newHD").fill("rtsp://127.0.0.1:8554/test-hd")
+            page.locator("#newMode").select_option("OFF")
+            page.locator("#addCamera").click()
+            expect(page.locator("#configRows")).to_contain_text("Quick Start fixture")
+
+            stage = "Live SD/HD and language switch"
+            page.locator('[data-tab="live"]').click()
+            for quality in ("SD", "HD"):
+                page.locator(f"#live{quality}").click()
+                page.wait_for_function(
+                    """quality => {
+                        const frame = document.querySelector('#liveGrid iframe');
+                        const video = frame?.contentDocument?.querySelector('video');
+                        return frame?.dataset.quality === quality && video?.videoWidth > 0 && video.currentTime > 0;
+                    }""",
+                    arg=quality.lower(),
+                    timeout=45_000,
+                )
+            page.evaluate("window.quickStartLive = document.querySelector('#liveGrid iframe')")
+            expect(page.locator("html")).to_have_attribute("lang", "vi")
+            page.locator("#uiLanguage").click()
+            expect(page.locator("html")).to_have_attribute("lang", "en")
+            assert page.evaluate("window.quickStartLive === document.querySelector('#liveGrid iframe')")
+
+            stage = "Continuous SD recording"
+            page.locator('[data-tab="settings"]').click()
+            row = page.locator("tr:has(#mode-cam01)")
+            page.locator("#mode-cam01").select_option("SD")
+            started = datetime.now(timezone.utc)
+            row.get_by_role("button", name="Apply", exact=True).click()
+            expect(page.locator("#actual-cam01")).to_contain_text("REC SD", timeout=25_000)
+
+            stage = "Playback of a closed segment"
+            page.locator('[data-tab="playback"]').click()
+            page.locator("#pbCam").select_option("cam01")
+            page.locator("#pbQuality").select_option("sd")
+            page.locator("#pbDate").fill(started.strftime("%Y-%m-%d"))
+            page.locator("#pbTime").fill(started.strftime("%H:%M:%S"))
+            page.locator("details:has(#segmentRows) > summary").click()
+            ready = page.locator("#segmentRows tr").filter(has_text="Ready").first
+            deadline = time.monotonic() + 115
+            while not ready.is_visible() and time.monotonic() < deadline:
+                page.locator("#refreshTimeline").click()
+                time.sleep(3)
+            expect(ready).to_be_visible()
+            ready.get_by_role("button").first.click()
+            page.locator("#playFile").click()
+            page.wait_for_function(
+                "() => { const video = document.querySelector('#player'); return video.videoWidth > 0 && video.currentTime > 0.25; }",
+                timeout=20_000,
+            )
+
+            stage = "Download the original recording"
+            with page.expect_download() as event:
+                page.locator("#downloadSegment").click()
+            recording = event.value.path()
+            assert recording.stat().st_size > 1024
+            with recording.open("rb") as clip:
+                assert b"ftyp" in clip.read(32)
+            browser.close()
+    except Exception as error:
+        raise SystemExit(f"Quick Start failed during {stage}: {type(error).__name__}") from None
+    print(f"PASS {version}: login, camera SD/HD, live, VI/EN, REC SD, playback and MP4 download")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1], Path(sys.argv[2]))

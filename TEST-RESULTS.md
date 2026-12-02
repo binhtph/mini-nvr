@@ -2,11 +2,20 @@
 
 | Hạng mục | Kết quả | Phạm vi |
 | --- | --- | --- |
-| Linux và Standalone | Chờ CI | Regression Linux. Cài mới, nâng cấp và rollback từ v2.8.3.1 và v2.9.0-beta.3 trên runner cô lập. Kiểm tra VERSION, Header/Footer, cấu hình và fixture kho video. |
-| Docker và Home Assistant App image | Chờ CI | Build trên AMD64/ARM64, Docker recreate, media chỉ đọc và Ingress mô phỏng. |
-| Docker Desktop AMD64 | Chờ kiểm tra | Nâng cấp từ beta.3, recreate và rollback bằng backup cấu hình trong lab cô lập. |
-| Supervisor trên HAOS | NOT RUN | Bỏ nghiệm thu đợt này vì thiếu VM sạch. Cài mới, Ingress, live/recording/playback, media chỉ đọc, nâng cấp, rollback và backup/restore qua Supervisor thuộc phạm vi bỏ qua. |
+| Linux và Standalone AMD64 | PASS trên bản trước bàn giao | Commit 9a54fb05567c8aad0c09299e241c742943664b35. Regression Linux, cài mới, nâng cấp và rollback từ v2.8.3.1 và v2.9.0-beta.3. Đã kiểm tra VERSION, Header/Footer, cấu hình và dữ liệu giả sau cài và rollback. |
+| Docker và Home Assistant App image AMD64/ARM64 | PASS trên bản trước bàn giao | Cùng commit. Build hai target, recreate, media chỉ đọc và Ingress mô phỏng. |
+| Quick Start trên Docker AMD64 | NOT RUN | Bài mới dùng Chrome và RTSP tổng hợp, chạy bằng `bash deploy/docker/test-first-recording.sh` với image `mini-nvr:docker` từ checkout cần kiểm tra. |
+| Docker Desktop AMD64 | NOT RUN | Nâng cấp từ beta.3, recreate và rollback bằng backup cấu hình đã đạt ở RC. Kết quả RC ghi bên dưới. |
+| Supervisor trên HAOS sạch | NOT RUN | Cần fixture HAOS độc lập. Cài App trong VM nguồn, chạy Ingress và ghi clip mẫu. Tạo backup chỉ chọn App. Trên VM đích chưa có image và video, restore backup qua Supervisor, kiểm tra pull đúng digest, camera/provider, live, ghi mới và Playback. [Hướng dẫn lab](docs/HOME-ASSISTANT.md#haos-acceptance-in-an-isolated-lab) |
 | HA1 production | NOT RUN | Lần triển khai HA1 gần nhất là beta.3. |
+
+Các lượt CI trước khi thêm bộ bàn giao chạy trên commit 9a54fb0. [Linux và Standalone](https://github.com/binhtph/mini-nvr/actions/runs/46953063272) · [Image AMD64/ARM64](https://github.com/binhtph/mini-nvr/actions/runs/46953063214)
+
+## Kiểm kê gói bàn giao
+
+- Giữ tests, fixture mã nguồn, kho mẫu trong tài liệu, workflow và changelog. Không có tệp LICENSE được Git theo dõi trong baseline để mang sang gói.
+- Không có tệp tạm, cache, log, bản ghi hay backup nào được Git theo dõi cần xóa. Các gói ZIP lab beta.1/beta.2 và gói v2.8.3.1 cục bộ, log chẩn đoán, thư mục backup và cache Python đứng ngoài ZIP vì là dữ liệu sinh tại máy. Giữ các tệp trên đĩa để phục hồi hoặc đối chiếu.
+- `python3 deploy/release/package.py --output-dir artifacts/package` kiểm kê ZIP theo Git tree, kiểm tra tín hiệu credential, đồng bộ VERSION/Header/Footer và đối chiếu SHA-256 Web UI. Khi thư mục đầu ra đã có gói, chọn thư mục mới. [Quy trình đóng gói](docs/RELEASE-PROCESS.md#build-an-auditable-zip)
 
 Kết quả RC, HAOS VM beta.3, ha2 Supervised và HA1 production bên dưới ghi theo bản đã kiểm tra.
 

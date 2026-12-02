@@ -1,16 +1,18 @@
-# Mini NVR v2.9.0 — stable
+# Mini NVR v2.9.0 — ứng viên bàn giao
 
-Mini NVR 2.9.0 gồm Standalone, Docker và image Home Assistant App. Web UI chuyển VI/EN tại chỗ, giữ phiên live và lưu ngôn ngữ riêng với theme. Bản phát hành có ZIP, SHA-256 và báo cáo nghiệm thu. [Release v2.9.0](https://github.com/binhtph/mini-nvr/releases/tag/v2.9.0)
+**Bắt đầu / Start here** · [Tiếng Việt](docs/USER-GUIDE.vi.md) · [English](docs/USER-GUIDE.en.md)
+
+Mini NVR gồm Standalone, Docker Compose và Home Assistant App. Hướng dẫn trên đưa người dùng từ cài đặt và đăng nhập đến phát và tải bản ghi đầu tiên. Web UI chuyển VI/EN tại chỗ, giữ phiên live và lưu ngôn ngữ riêng với theme. [Releases](https://github.com/binhtph/mini-nvr/releases)
 
 ## Triển khai
 
 - **Standalone.** Dùng `fresh-install.sh` cho cài mới và full installer `install.sh --project-dir` cho nâng cấp. Xác minh checksum, chuẩn bị backup ngoài máy và chọn snapshot đúng lần nâng cấp khi rollback. [Hướng dẫn triển khai](DEPLOYMENT.md)
-- **Docker.** Image `ghcr.io/binhtph/mini-nvr:2.9.0` có AMD64 và ARM64. [Compose và persistent volumes](docs/DOCKER.md)
-- **Home Assistant.** Image `ghcr.io/binhtph/mini-nvr-ha:2.9.0` hỗ trợ AMD64 và ARM64. Catalog Home Assistant giữ mức `experimental`. App dùng Ingress, lưu cấu hình khôi phục trong `/data` và mặc định ghi video vào `/media/mini-nvr` khi cài mới. [Hướng dẫn Home Assistant](docs/HOME-ASSISTANT.md)
+- **Docker.** Hai kiến trúc AMD64 và ARM64. Có thể build ứng viên từ checkout hoặc ZIP đã kiểm tra. Image công khai theo tag được ghi trong bản phát hành tương ứng. [Compose và persistent volumes](docs/DOCKER.md)
+- **Home Assistant.** Catalog ở mức `experimental` cho AMD64 và ARM64. App dùng Ingress, lưu cấu hình khôi phục trong `/data` và mặc định ghi video vào `/media/mini-nvr` khi cài mới. [Hướng dẫn Home Assistant](docs/HOME-ASSISTANT.md)
 
 ## Nghiệm thu v2.9.0
 
-Regression Standalone và Docker cùng các bài fixture Ingress và media chỉ đọc trên container được ghi theo nền tảng. Nghiệm thu thực tế qua Supervisor trên HAOS là **NOT RUN** cho RC và stable theo quyết định của chủ dự án vì thiếu VM sạch. [Kết quả stable](TEST-RESULTS.md#nghiệm-thu-v290) · [Kết quả RC](TEST-RESULTS.md#nghiệm-thu-v290-rc1)
+Regression Standalone, Docker và Ingress fixture được ghi theo môi trường. Bản stable cần xác minh cài và khôi phục qua Supervisor trên HAOS sạch. [Kết quả v2.9.0](TEST-RESULTS.md#nghiệm-thu-v290) · [Kết quả RC](TEST-RESULTS.md#nghiệm-thu-v290-rc1)
 
 ## Kết quả lịch sử của beta.3
 
