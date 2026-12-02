@@ -1,14 +1,18 @@
-# Mini NVR v2.9.0-beta.3 — prerelease
+# Mini NVR v2.9.0-rc.1 — ứng viên phát hành
 
-Beta.3 đã phát hành ngày 03/12/2026 theo giờ Việt Nam. Bản này thêm chuyển đổi VI/EN tại chỗ, lưu ngôn ngữ riêng với theme và giữ phiên live đang xem. Release có ZIP, `SHA256SUMS` và báo cáo nghiệm thu. [Release beta.3](https://github.com/binhtph/mini-nvr/releases/tag/v2.9.0-beta.3)
+RC giữ engine và định dạng dữ liệu của beta.3, gồm chuyển đổi VI/EN không gián đoạn phiên live và lưu ngôn ngữ độc lập với theme. Gói phát hành Standalone có ZIP, SHA-256 và báo cáo nghiệm thu. [Release v2.9.0-rc.1](https://github.com/binhtph/mini-nvr/releases/tag/v2.9.0-rc.1)
 
 ## Triển khai
 
 - **Standalone.** Dùng `fresh-install.sh` cho cài mới và full installer `install.sh --project-dir` cho nâng cấp. Xác minh checksum, chuẩn bị backup ngoài máy và chọn snapshot đúng lần nâng cấp khi rollback. [Hướng dẫn triển khai](DEPLOYMENT.md)
-- **Docker.** Image `ghcr.io/binhtph/mini-nvr:2.9.0-beta.3` có AMD64 và ARM64. [Compose và persistent volumes](docs/DOCKER.md)
-- **Home Assistant.** Catalog đang ở mức `experimental` và dùng image `ghcr.io/binhtph/mini-nvr-ha:2.9.0-beta.3` trên AMD64 và ARM64. App dùng Ingress, lưu cấu hình khôi phục trong `/data` và mặc định ghi video vào `/media/mini-nvr` khi cài mới. [Hướng dẫn Home Assistant](docs/HOME-ASSISTANT.md)
+- **Docker.** Image `ghcr.io/binhtph/mini-nvr:2.9.0-rc.1` có AMD64 và ARM64. [Compose và persistent volumes](docs/DOCKER.md)
+- **Home Assistant.** Image RC `ghcr.io/binhtph/mini-nvr-ha:2.9.0-rc.1` hỗ trợ AMD64 và ARM64. Catalog `experimental` tiếp tục trỏ beta.3 trong đợt RC. App dùng Ingress, lưu cấu hình khôi phục trong `/data` và mặc định ghi video vào `/media/mini-nvr` khi cài mới. [Hướng dẫn Home Assistant](docs/HOME-ASSISTANT.md)
 
-## Trạng thái nghiệm thu beta.3
+## Nghiệm thu RC
+
+Regression, cài mới, nâng cấp và rollback Standalone đã được kiểm tra trên Linux cô lập. Kiểm thử container bao gồm AMD64 và ARM64. Docker Desktop AMD64 đã diễn tập nâng cấp từ beta.3, recreate và rollback bằng backup cấu hình. Nghiệm thu qua Supervisor trên HAOS là **NOT RUN** theo quyết định của chủ dự án. [Kết quả RC](TEST-RESULTS.md#nghiệm-thu-v290-rc1)
+
+## Kết quả lịch sử của beta.3
 
 - **HA1 production.** Chủ dự án đã nâng cấp Standalone từ `2.8.3.1` lên `2.9.0-beta.3`. Kiểm tra sau cài xác nhận phiên bản, mount và bind kho video, Storage Guard, trạng thái ghi và Event Provider. Snapshot rollback chứa `2.8.3.1`. Theo dõi 24 giờ và EVENT HD tự nhiên của CAM09 là **NOT RUN** cho beta.3. [Kết quả HA1 production](TEST-RESULTS.md#ha1-production-sau-nâng-cấp-v290-beta3--03122026)
 - **HAOS VM và ha2 Supervised.** HAOS VM đã qua kiểm tra Ingress, live, ghi hình, playback trên hai camera thật và kiểm kê backup riêng App. Restore trên ha2 Supervised đã qua kiểm tra cấu hình, REC SD và playback EVENT HD, với image có sẵn trên ha2. Restore trên HAOS sạch và pull khi máy đích chưa có image là **NOT RUN**. [Kết quả từng môi trường](TEST-RESULTS.md) · [Các vấn đề đang theo dõi](KNOWN-ISSUES.md)

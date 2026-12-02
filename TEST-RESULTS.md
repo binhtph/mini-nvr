@@ -1,3 +1,14 @@
+# Nghiệm thu v2.9.0-rc.1
+
+| Môi trường | Kết quả | Bằng chứng |
+| --- | --- | --- |
+| Linux và Standalone | PASS | Regression engine, Diagnostics và Chromium. Cài mới RC, nâng cấp từ v2.8.3.1 và rollback snapshot, kiểm tra lại health, phiên bản và dữ liệu fixture. |
+| Docker và Home Assistant App image | PASS | Hai target build trên runner AMD64 và ARM64. Kiểm thử container gồm Docker recreate, media chỉ đọc và Ingress mô phỏng. |
+| Docker Desktop AMD64 | PASS | Nâng cấp từ image beta.3 trên GHCR sang RC build từ commit ứng viên, recreate và rollback về beta.3. Sau rollback, volume cấu hình mới được khôi phục từ tar trước nâng cấp. Readiness, fingerprint camera/settings/Admin và tệp mẫu trên volume video riêng được kiểm tra ở mỗi bước. |
+| Supervisor trên HAOS | NOT RUN | Chủ dự án bỏ nghiệm thu HAOS cho đợt phát hành vì thiếu VM sạch. Cài mới, Ingress trên HAOS, live, ghi REC SD trong EVENT HD, playback, media chỉ đọc, backup/restore, nâng cấp và rollback qua Supervisor nằm trong phạm vi bỏ qua. |
+
+Các lượt kiểm thử trước khi cập nhật báo cáo dùng commit ứng viên 4b2cdb4cc607f1c2a1cb1e9faf4dc32a07b233a5. Kết quả beta.3 bên dưới giữ nguyên môi trường và phiên bản. [CI Linux và Standalone](https://github.com/binhtph/mini-nvr/actions/runs/46948045732) · [CI AMD64 và ARM64](https://github.com/binhtph/mini-nvr/actions/runs/46948057632)
+
 # Candidate 2.9.0-beta.3 — 02/12/2026
 
 ### App trên HAOS VM — Ingress và hai camera test
