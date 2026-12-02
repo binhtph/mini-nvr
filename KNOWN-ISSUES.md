@@ -1,20 +1,21 @@
-# Candidate 2.9.0-beta.1
+# Vấn đề đang theo dõi — Mini NVR v2.9.0-beta.3
 
-Cần bằng chứng lab cho image AMD64/ARM64, khởi động lại dịch vụ, HAOS Ingress thực, Generic Camera, backup/restore, upgrade và rollback. Chưa kích hoạt catalog manifest. `/nvr/status` vẫn có thể scan recording; watchdog dùng `/nvr/live-health`. Kernel journal không khả dụng trong container. MediaMTX dùng RTSP unicast trên bridge; ONVIF multicast discovery nằm trong mốc D. Khi mount không an toàn, kiểm tra lại volume trước khi restart MediaMTX.
+Beta.3 đã phát hành dưới dạng prerelease. CI image trên AMD64 và ARM64 đã đạt, catalog Home Assistant ở mức `experimental`. HA1 production đã nâng cấp Standalone và qua kiểm tra chỉ đọc ngay sau cài. Kết quả HAOS VM, ha2 Supervised và HA1 được ghi theo từng môi trường. [Release beta.3](https://github.com/binhtph/mini-nvr/releases/tag/v2.9.0-beta.3) · [TEST-RESULTS.md](TEST-RESULTS.md)
 
-# Theo dõi Mini NVR v2.8.3.1
+## HA1 production
 
-Diagnostics 1.2 xử lý lựa chọn runtime từ checkout. Khi dịch vụ dừng và CLI chạy ngoài runtime, dùng --project-dir. Quyền của systemd sandbox có thể giới hạn kiểm tra bind của MediaMTX từ Web. Đối chiếu bằng CLI trên host. CAM09 HD, CAM10 timestamp, status timeout, nhiệt độ và soak vẫn cần bằng chứng thực tế.
-
-# Vấn đề đang theo dõi — Mini NVR v2.8.3
-
-| Vấn đề | Trạng thái và bằng chứng | Điều kiện để kết luận |
+| Hạng mục | Trạng thái và bằng chứng | Điều kiện để kết luận |
 | --- | --- | --- |
-| CAM10 EZVIZ, HLS timestamp | Đã thấy phục hồi sau tái kết nối RTSP theo bàn giao. Chat lúc 11:53 ngày 02/12/2026 ghi nhận mẫu 10 phút chưa xuất hiện lại lỗi. v2.8.3 có Reconnect thủ công và đếm lỗi trong mẫu log. Nguyên nhân gốc còn mở. | Khi lỗi tái diễn, ghi chính xác `cam10` hay `cam10hd`, thời điểm, trạng thái RTSP/HLS, timestamp lỗi và recorder. Nếu vận hành đã duyệt reconnect, xác minh HLS, Software Motion, clip mới và Playback sau thao tác. |
-| CAM09 HD, `path is closing` khi chuyển Event Recording | Log Quick 12:16 ngày 02/12/2026 ghi 4 lần `cam09hd` đóng path trong mẫu 10 phút. Cơ chế bật ghi HD có thể đổi `sourceOnDemand`. Mẫu hiện có chưa đủ để gắn từng lần đóng với event hoặc xác nhận mất clip. | Tương quan mode, event, cờ `record`/`sourceOnDemand`, thời điểm path đóng và segment thực tế. Kiểm tra Playback qua biên chuyển trạng thái. |
-| Diagnostics 1.1 báo FAIL từ checkout | Mặc định dùng thư mục chứa script. Log ở `/root/src/mini-nvr` ghi `FileNotFoundError` khi đọc storage và mismatch khi đối chiếu cron, trong khi health storage OK và cron báo `Safety guard OK`. Source giải thích được cơ chế báo sai hai mục này. | Chạy lại Quick với `--project-dir` trỏ runtime đã xác minh. So sánh bằng chứng cron/mount. Diagnostics 1.2 lập kế hoạch tự nhận diện runtime. |
-| `/nvr/status` timeout | Log Quick ghi `TimeoutError`, socket và `/nvr/health` vẫn PASS, phần camera bị SKIP. Status còn thực hiện scan, đọc tài nguyên và gọi MediaMTX. Nguyên nhân timeout chưa xác định. | Đo riêng latency của health/status từ runtime đúng và ghi kích thước dữ liệu, tải, storage, MediaMTX/journal theo thời điểm. |
-| Nhiệt độ HA1 | Chat lúc 11:53 ghi khoảng 74°C. Log Quick lúc 12:16 đọc `thermal_zone0` 75.0°C. Hai mẫu đo ở thời điểm khác nhau. | Lưu nhãn sensor CPU/SoC, nhiệt độ idle/peak, tải và dấu hiệu throttling trong soak. Mốc 70/80°C trên UI chỉ là ngưỡng hiển thị. |
-| Nghiệm thu 24 giờ | Đang chờ. Uptime của host và container trong mẫu Quick chỉ là quan sát tại thời điểm lấy log. | Ghi đủ khoảng thời gian, kết quả chức năng và sự cố theo [TEST-RESULTS.md](TEST-RESULTS.md). |
+| CAM10 EZVIZ, HLS timestamp | Trước beta.3, HLS đã phục hồi sau tái kết nối RTSP và lỗi chưa tái hiện trong một mẫu 10 phút ngày 02/12/2026. Sau nâng cấp, CAM10 ở `EVENT_SD` với `EVT RDY`. Nguyên nhân gốc còn mở. | Khi lỗi tái diễn, ghi `cam10` hoặc `cam10hd`, thời điểm, trạng thái RTSP/HLS, lỗi timestamp và trạng thái recorder. Nếu quản trị viên duyệt reconnect, đối chiếu HLS, Software Motion, clip mới và playback sau thao tác. |
+| CAM09 HD, `path is closing` khi chuyển Event Recording | Quick ngày 02/12/2026 ghi 4 lần `cam09hd` đóng path trong mẫu 10 phút. Mẫu chưa đủ để gắn từng lần đóng với event hoặc xác nhận mất clip. Sau nâng cấp, CAM09 ở `SD_EVENT_HD`, `REC SD` và `EVT RDY`. Bài EVENT HD tự nhiên của CAM09 trên beta.3 là **NOT RUN** theo quyết định của chủ dự án. | Khi có đợt kiểm thử được duyệt, đối chiếu mode, pha event, cờ `record` và `sourceOnDemand`, thời điểm path đóng và các đoạn SD/HD. Kiểm tra playback qua biên chuyển trạng thái. |
+| `/nvr/status` timeout | Quick trước beta.3 từng ghi `TimeoutError`. Socket và `/nvr/health` đạt trong cùng lượt kiểm tra. Lượt đọc status qua SSH sau nâng cấp chưa thu được kết quả. Web UI hiển thị trạng thái camera. Endpoint có thể scan kho video và gọi MediaMTX. Nguyên nhân timeout cũ còn mở. | Nếu lặp lại, đo riêng latency health/status và ghi tải máy, kích thước dữ liệu, trạng thái storage và MediaMTX cùng thời điểm. Trong container, watchdog dùng `/nvr/live-health`. |
+| Nhiệt độ HA1 | Hai mẫu trước nâng cấp khoảng 74–75°C. Web UI hiển thị 71°C khi kiểm tra sau nâng cấp. Các phép đo tại từng thời điểm chưa đủ để đánh giá xu hướng. | Khi có đợt theo dõi được duyệt, ghi sensor CPU/SoC, tải, mức idle/peak và dấu hiệu throttling. Mốc 70/80°C là ngưỡng hiển thị trên UI. |
+| Theo dõi 24 giờ sau nâng cấp | **NOT RUN** cho beta.3 theo quyết định của chủ dự án. Báo cáo production ghi kết quả tại thời điểm kiểm tra sau nâng cấp. | Nếu có đợt theo dõi mới, ghi thời gian bắt đầu/kết thúc, phiên bản, health, ghi hình và sự cố trong kỳ. [TEST-RESULTS.md](TEST-RESULTS.md) |
 
-Log Quick cũng báo failed systemd units ngoài Mini NVR. Phân loại riêng theo phạm vi host khi đánh giá dịch vụ NVR.
+Diagnostics 1.2 đã bổ sung nhận diện runtime khi chạy từ checkout, xử lý cảnh báo sai về storage và cron từng gặp ở 1.1. Dùng `--project-dir` đã xác minh nếu CLI chưa nhận diện được runtime. Quyền của systemd sandbox có thể giới hạn kiểm tra bind từ Web, khi đó cần đối chiếu với CLI trên host. Phân loại các systemd unit lỗi ngoài Mini NVR theo phạm vi host. [Báo cáo Diagnostics](TEST-RESULTS.md)
+
+## HAOS và Home Assistant Supervised
+
+- **HAOS VM.** Ingress, live, ghi hình, playback và kiểm kê backup chỉ chọn App đã đạt. Restore trên VM sạch và pull khi máy đích chưa có image là **NOT RUN** theo phạm vi beta.3. Cài mới độc lập, nâng cấp, rollback, backup có chọn Media, kiểm tra kho thiếu hoặc gắn lại và media chỉ đọc trên HAOS còn **NOT RUN**. Bài media chỉ đọc trên Docker có kết quả riêng. [TEST-RESULTS.md](TEST-RESULTS.md)
+- **ha2 Supervised.** Restore đã qua kiểm tra cấu hình và ghi hình, dùng image có sẵn. Lần cài App catalog từng gặp `/nvr/ready` HTTP 503 khi root còn 2,89 GiB. MediaMTX đã chạy lại khi root còn 3,21 GiB và Storage Guard báo OK. Khi ghi hình bị chặn, kiểm tra dung lượng, mount và bind trước khi cân nhắc restart. [TEST-RESULTS.md](TEST-RESULTS.md)
+- Generic Camera và restart dịch vụ trên HAOS vẫn thiếu bằng chứng nghiệm thu beta.3. Kernel journal của host không khả dụng từ container theo cấu hình hiện tại. MediaMTX dùng RTSP unicast trên bridge. ONVIF multicast discovery nằm trong mốc D. [ROADMAP.md](ROADMAP.md)

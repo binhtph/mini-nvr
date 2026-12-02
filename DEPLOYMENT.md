@@ -1,18 +1,16 @@
-# Triển khai candidate 2.9.0-beta.3 trong lab
+# Triển khai và rollback Mini NVR v2.9.0-beta.3
 
-[Docker](docs/DOCKER.md) · [HAOS](docs/HOME-ASSISTANT.md) · [Migration/rollback](docs/MIGRATION.md) · [CI](docs/GITHUB-ACTIONS.md). Chỉ sử dụng thư mục và volumes dành riêng cho lab. Thu thập kiến trúc, digest, kết quả health, recording, Ingress và restore theo từng môi trường.
+`v2.9.0-beta.3` đã phát hành dưới dạng prerelease. ZIP và `SHA256SUMS` được đính kèm. Các image Docker và Home Assistant App có AMD64 và ARM64 trên GHCR. Catalog Home Assistant ở mức `experimental`. Khi thử Docker hoặc HA App, dùng thư mục và volume riêng của lab, ghi kiến trúc, digest và kết quả theo từng môi trường. [Release beta.3](https://github.com/binhtph/mini-nvr/releases/tag/v2.9.0-beta.3) · [Docker](docs/DOCKER.md) · [HAOS](docs/HOME-ASSISTANT.md) · [CI](docs/GITHUB-ACTIONS.md)
 
-# Nâng cấp Mini NVR v2.8.3.1
+## HA1 production sau nâng cấp
 
-Dùng full installer như quy trình bên dưới. Sau nâng cấp, kiểm tra VERSION, Header/Footer 2.8.3.1, mở System → Diagnostics, xác thực Admin và chạy Quick. So với CLI trên cùng runtime và cửa sổ log. Nếu cần rollback, dùng snapshot của lần nâng cấp này rồi đối chiếu lại UI, backend và status.sh cũ.
+Chủ dự án đã backup ngoài máy và nâng cấp HA1 từ `2.8.3.1` lên `2.9.0-beta.3` theo mô hình Standalone ngày 03/12/2026. Kiểm tra chỉ đọc xác nhận runtime, mount và bind kho video, Storage Guard, trạng thái ghi và Event Provider. Snapshot đúng đợt nâng cấp chứa `2.8.3.1`. Theo dõi 24 giờ và EVENT HD tự nhiên của CAM09 được bỏ qua cho beta.3 và ghi **NOT RUN**. [Kết quả HA1 production](TEST-RESULTS.md#ha1-production-sau-nâng-cấp-v290-beta3--03122026)
 
-# Triển khai và rollback Mini NVR
-
-Baseline v2.8.3. Tài liệu này dành cho quản trị viên thực hiện thủ công sau khi duyệt thay đổi và cửa sổ bảo trì. HA1 được bàn giao là Armbian ARM64, 4 lõi, RAM khoảng 1.75 GiB, MediaMTX 1.21.4, 10 camera/20 stream SD/HD và recording quota 20 GiB. Checkout hiện tại là `/root/src/mini-nvr`, runtime là `/home/binh/mini-nvr`. Đây là thông tin của HA1. Các lệnh bên dưới dùng đường dẫn do người vận hành xác minh.
+HA1 là Armbian ARM64, 4 lõi, RAM khoảng 1,75 GiB, dùng MediaMTX 1.21.4 và quota ghi 20 GiB cho 10 camera. Runtime HA1 là `/home/binh/mini-nvr`. Quản trị viên xác nhận đường dẫn và thực hiện cài, restart hoặc rollback thủ công trong cửa sổ bảo trì đã duyệt. [Di chuyển và rollback theo nền tảng](docs/MIGRATION.md)
 
 ## Đối chiếu release với runtime
 
-1. Đối chiếu `HEAD`, `main` và tag trên GitHub, kiểm tra Git tree, kiểm tra checksum ZIP, và ghi nguồn của từng bằng chứng. Audit v2.8.3 đã xác nhận GitHub và ZIP theo [TEST-RESULTS.md](TEST-RESULTS.md).
+1. Dùng ZIP chính thức hoặc checkout tại đúng commit của tag phát hành. Với beta.3, tag `v2.9.0-beta.3` trỏ đến commit `3b816ca60f87003df20691a194b3134bb02b7b67`. Kiểm checksum bằng `sha256sum --strict -c SHA256SUMS` trong thư mục chứa ZIP trước khi giải nén. [Release beta.3](https://github.com/binhtph/mini-nvr/releases/tag/v2.9.0-beta.3)
 2. Trên Linux với quyền đọc phù hợp, đặt `SOURCE_DIR` tới checkout hoặc bản giải nén đã xác minh và `RUNTIME_DIR` tới runtime. Xác minh `mini-nvr.service` trỏ tới `backend/server.py` và `config/mini-nvr.json` của đúng runtime. Xác minh mount MediaMTX và cron dùng `config/storage.json` của runtime. Chỉ xuất các giá trị/bằng chứng cần đối chiếu đã được lọc.
 3. Nếu dùng checkout Git, kiểm tra `git -C "$SOURCE_DIR" rev-parse HEAD` và `git -C "$SOURCE_DIR" status --short`. Đối chiếu artifact có thể so byte trực tiếp và HTML theo phép biến đổi của installer:
 
@@ -31,7 +29,7 @@ Baseline v2.8.3. Tài liệu này dành cho quản trị viên thực hiện th�
   cmp "$SOURCE_DIR/web/nvr.js" "$RUNTIME_DIR/webui/html/nvr.js"
   cmp "$SOURCE_DIR/web/nvr.css" "$RUNTIME_DIR/webui/html/nvr.css"
   release=$(cat "$SOURCE_DIR/VERSION")
-  [[ "$release" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]]
+  [[ "$release" =~ ^[0-9]+(\.[0-9]+){1,3}(-(beta|rc)\.[0-9]+)?$ ]]
   sed -E "s/(id=\"(releaseVersion|footerVersion)\">)[^<]*/\1${release}/" \
     "$SOURCE_DIR/web/index.html" | cmp - "$RUNTIME_DIR/webui/html/index.html"
   printf 'Core release files match installed runtime\n'
@@ -40,18 +38,18 @@ Baseline v2.8.3. Tài liệu này dành cho quản trị viên thực hiện th�
 
 Systemd unit, cron, compose, MediaMTX YAML và JSON runtime được tạo hoặc cấu hình riêng. Đối chiếu đường dẫn, phiên bản, bind và health mà không xuất toàn bộ cấu hình. Giữ manifest checksum của release và kết quả so sánh tệp cài đặt ở nơi nội bộ phù hợp.
 
-## Release và nâng cấp thủ công
+## Chuẩn bị và nâng cấp Standalone
 
-1. Review diff, kiểm tra version, chạy regression Linux, diễn tập nâng cấp và rollback ở staging rồi đóng gói ZIP từ commit được duyệt. Lưu checksum, commit/tag và test report. Giải nén vào thư mục riêng, xác minh checksum và kiểm tra nội dung ZIP trước khi sao chép sang host.
-2. Xác nhận `.fresh-nvr`, root filesystem còn tối thiểu 3 GiB trống, recording filesystem giữ ít nhất 2 GiB dự phòng ngoài ngân sách ghi, mount đúng và bind đang trỏ tới cùng device/inode. Kiểm tra cron `camera-backup`, Control API, health và các dịch vụ hiện có. Nếu preflight không đạt, dừng trước khi thay đổi.
-3. Xuất bản backup cấu hình mã hóa từ Web UI và sao lưu video quan trọng riêng. Nếu cần full backup cấu hình/code qua `backup-project.sh`, lên lịch trước vì script tạm dừng backend, cần `age` và không chứa recording. Giữ backup ngoài web root/recording root.
-4. Với v2.8.3, chạy `sudo bash "$SOURCE_DIR/install.sh" --project-dir "$RUNTIME_DIR"`. Reconnect có API mới nên dùng full installer. Installer giữ maintenance lock, tạo snapshot, restart backend và recreate Web UI. MediaMTX được giữ chạy trong quy trình nâng cấp. Phiên Admin và event đang active có thể bị gián đoạn. Lưu đường dẫn snapshot được installer in ra.
-5. Đối chiếu `VERSION` và UI sau khi làm mới trang, kiểm tra `/nvr/health`, `storageOK`, `/nvr/status`, Basic Auth, dịch vụ và cron. Với Diagnostics 1.1 chạy `sudo bash "$RUNTIME_DIR/status.sh" --project-dir "$RUNTIME_DIR" --since 10`. Quick không kích hoạt stream. Chỉ chạy thêm `--deep` khi chấp nhận kích hoạt OnDemand. Test Live View SD/HD, event, file mới, Web Playback và Storage Guard theo [TEST-RESULTS.md](TEST-RESULTS.md).
+1. Chốt phiên bản đích và kiểm tra kết quả regression, nâng cấp và rollback ở staging. Dùng gói đã xác minh ở mục trên và giải nén vào thư mục staging riêng. Ghi rõ phiên bản đang chạy trước khi cài.
+2. Xác nhận `.fresh-nvr`, root filesystem còn tối thiểu 3 GiB trống, ổ ghi còn tối thiểu 2 GiB trống, mount đúng và bind đang trỏ tới cùng device/inode. Kiểm tra cron `camera-backup`, Control API, health và các dịch vụ hiện có. Nếu preflight không đạt, dừng trước khi thay đổi.
+3. Xuất bản backup cấu hình mã hóa từ Web UI và lưu ngoài máy. Sao lưu video quan trọng riêng và kiểm tra bản sao. Nếu cần sao lưu cả cấu hình host và mã bằng `backup-project.sh`, kiểm tra `age` và lên lịch trước vì script tạm dừng backend và loại trừ video.
+4. Trong cửa sổ bảo trì, chạy full installer bằng `sudo bash "$SOURCE_DIR/install.sh" --project-dir "$RUNTIME_DIR"`. Installer giữ maintenance lock, tạo snapshot, restart backend và recreate Web UI. MediaMTX được giữ chạy. Phiên Admin và event đang active có thể gián đoạn. Ghi lại đúng đường dẫn `Backup:` do installer in ra.
+5. Đối chiếu `VERSION`, Header/Footer, `/nvr/health`, `storageOK`, `/nvr/status`, Basic Auth, dịch vụ và cron. So mốc `StartedAt` của MediaMTX trước và sau cài. Chạy Diagnostics 1.2 Quick qua System → Diagnostics với Admin hoặc dùng `sudo bash "$RUNTIME_DIR/status.sh" --project-dir "$RUNTIME_DIR" --since 10`. Quick thụ động với stream. Chỉ dùng `--deep` khi đã duyệt việc kích hoạt OnDemand. Nghiệm thu live SD/HD, REC SD, clip EVENT HD và playback theo phạm vi đã duyệt rồi ghi riêng kết quả production. [TEST-RESULTS.md](TEST-RESULTS.md)
 
 `fresh-install.sh` dành cho host/thư mục mới. `resume-install.sh` chạy từ bundle release khi cài bị gián đoạn và bộ tệp runtime đã đủ. `restore-project.sh` giải mã vào staging mới để xem xét trước khi phục hồi riêng. Xem README để biết yêu cầu của từng chế độ.
 
 ## Rollback
 
-1. Dừng nghiệm thu khi version lệch, health/storage guard lỗi, mất recording hoặc có hồi quy nghiêm trọng. Lưu bằng chứng đã lọc và xác định snapshot tương ứng lần nâng cấp. Kiểm tra `paths`, marker `was-active`/`was-enabled` và trạng thái mount trước khi phục hồi.
+1. Dừng nghiệm thu khi version lệch, health/Storage Guard lỗi, mất ghi hình hoặc có hồi quy nghiêm trọng. Lưu bằng chứng đã lọc rồi xác định snapshot từ đúng lần nâng cấp. Kiểm tra `paths`, marker `was-active`/`was-enabled`, trạng thái mount và `VERSION` bên trong snapshot. Điểm quay về của HA1 sau lần cài beta.3 là `2.8.3.1`. [Bằng chứng snapshot HA1](TEST-RESULTS.md#ha1-production-sau-nâng-cấp-v290-beta3--03122026)
 2. Nếu installer báo đã thử phục hồi khi lỗi, kiểm tra kết quả trước. Khi cần chạy tay, đặt `SNAPSHOT_DIR` tới snapshot đã xác minh dưới `$RUNTIME_DIR/backups/`, rồi chạy `sudo bash "$RUNTIME_DIR/backend/rollback.sh" "$SNAPSHOT_DIR"`. Ưu tiên snapshot chính xác. `backups/latest` chỉ dùng khi đã kiểm tra symlink trỏ đúng lần nâng cấp.
 3. Đối chiếu lại tệp, version, backend/UI, mount, cron, live, recording và Playback sau rollback. Snapshot phục hồi cấu hình/artefact được liệt kê và giữ bản sao cấu hình sau nâng cấp. Video đã xóa và các thay đổi qua MediaMTX runtime API cần xử lý riêng.
