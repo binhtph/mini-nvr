@@ -103,12 +103,8 @@ set_manifest() {
 }
 create_lab_user() {
   local port=$1 web_port=$2
-  openssl rand -hex 24 > "ha-password-$web_port"
-  jq -n --rawfile pass "ha-password-$web_port" --arg client_id "http://127.0.0.1:$web_port/" \
-    '{client_id:$client_id,name:"Mini NVR lab owner",username:"nvr_lab_owner",language:"en",password:($pass|gsub("[[:space:]]";""))}' |
-    curl -fsS --max-time 20 -H 'Content-Type: application/json' -d @- "http://127.0.0.1:$web_port/api/onboarding/users" > "ha-code-$web_port.json"
   {
-    printf 'ONBOARDING = "%s"\n' "$(base64 -w0 "ha-code-$web_port.json")"
+    printf 'LAB_PASSWORD = "%s"\n' "$(openssl rand -hex 24)"
     printf 'CLIENT_ID = "http://127.0.0.1:%s/"\n' "$web_port"
     cat "$GITHUB_WORKSPACE/deploy/haos-lab-auth.py"
   } | guest "$port" 'docker exec -i homeassistant python3 -' > "ha-user-$web_port"

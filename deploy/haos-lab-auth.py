@@ -1,18 +1,34 @@
-"""Resolve a disposable HA owner through the public sign-in API."""
+"""Sign in as an owner on the disposable Core and return its user ID."""
 
 import asyncio
-import base64
-import json
 
 import aiohttp
 
 
 async def main():
-    code = json.loads(base64.b64decode(ONBOARDING))["auth_code"]
     async with aiohttp.ClientSession(
-        base_url="http://127.0.0.1:8123", timeout=aiohttp.ClientTimeout(total=25)
+        base_url="http://127.0.0.1:8123", timeout=aiohttp.ClientTimeout(total=15)
     ) as client:
-        async with client.post("/auth/token", data={
+        for _ in range(60):
+            try:
+                async with client.get("/api/onboarding", allow_redirects=False) as response:
+                    if response.status == 200 and response.content_type == "application/json":
+                        steps = await response.json()
+                        if any(step["step"] == "user" and not step["done"] for step in steps):
+                            break
+            except (aiohttp.ClientError, TimeoutError):
+                pass
+            await asyncio.sleep(2)
+        else:
+            raise SystemExit("Core onboarding API did not become ready")
+        async with client.post("/api/onboarding/users", allow_redirects=False, json={
+            "client_id": CLIENT_ID, "name": "Mini NVR lab owner",
+            "username": "nvr_lab_owner", "language": "en", "password": LAB_PASSWORD,
+        }) as response:
+            if response.status != 200 or response.content_type != "application/json":
+                raise SystemExit(f"Core owner creation returned HTTP {response.status} / {response.content_type}")
+            code = (await response.json())["auth_code"]
+        async with client.post("/auth/token", allow_redirects=False, data={
             "grant_type": "authorization_code", "code": code, "client_id": CLIENT_ID,
         }) as response:
             response.raise_for_status()
