@@ -70,8 +70,8 @@ wait_vm() {
   return 1
 }
 supervisor_post() {
-  local port=$1 endpoint=$2
-  guest "$port" 'token=$(docker exec hassio_cli printenv SUPERVISOR_TOKEN); test -n "$token"; ' \
+  local port=$1 endpoint=$2 caller=${3:-hassio_cli}
+  guest "$port" "token=\$(docker exec '$caller' printenv SUPERVISOR_TOKEN); test -n \"\$token\"; " \
     "curl -fsS --max-time 180 -H \"Authorization: Bearer \$token\" -H 'Content-Type: application/json' -d @- http://172.30.32.2$endpoint"
 }
 start_app() {
@@ -105,7 +105,7 @@ client() {
   local ssh_port=$1 web_port=$2 version=$3 command=$4
   guest "$ssh_port" "ha apps info $slug --raw-json" |
     jq -er '.data.ingress_url' > "prefix-$web_port"
-  supervisor_post "$ssh_port" /ingress/session <<< '{}' |
+  supervisor_post "$ssh_port" /ingress/session homeassistant <<< '{}' |
     jq -er '.data.session' > "session-$web_port"
   python3 "$GITHUB_WORKSPACE/deploy/haos-lab-client.py" "$work" "$web_port" "$version" "$command"
 }
