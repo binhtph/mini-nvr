@@ -132,11 +132,15 @@ verify_image() {
 }
 backup() {
   local port=$1 name=$2 backup_slug path
-  guest "$port" "ha backups new --name $name --filename $name --app $slug --raw-json" > "$name.json"
+  if ! guest "$port" "ha backups new --name $name --filename $name.tar --app $slug --raw-json" > "$name.json"; then
+    jq -r '.message // .error // "Supervisor backup creation failed"' "$name.json" || true
+    return 1
+  fi
   backup_slug=$(jq -er '.data.slug' "$name.json")
   path=$(guest "$port" "find $backup_path -maxdepth 1 -type f \\( -name '$name.tar' -o -name '$backup_slug.tar' \\)")
   [[ "$path" == "$backup_path/"*.tar ]]
   guest "$port" "cat '$path'" > "$name.tar"
+  echo "PASS Supervisor created App-only archive"
   printf '%s' "$backup_slug" > "$name.slug"
 }
 restore() {
