@@ -13,7 +13,7 @@ if [[ ${NVR_INSTALL_DEPS:-0} == 1 ]]; then
   fi
   if (( ${#packages[@]} )); then apt-get update; apt-get install -y --no-install-recommends "${packages[@]}"; fi
 fi
-for cmd in python3 ffmpeg ffprobe curl docker systemctl systemd-tmpfiles findmnt flock realpath ss mountpoint; do
+for cmd in python3 ffmpeg ffprobe curl docker systemctl systemd-run systemd-tmpfiles findmnt flock realpath ss mountpoint; do
   command -v "$cmd" >/dev/null || { echo "Missing $cmd"; exit 1; }
 done
 source "$SRC/project-path.sh"

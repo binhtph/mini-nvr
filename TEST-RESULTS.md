@@ -1,3 +1,25 @@
+# Mini NVR v2.8.1 — development test report
+
+Source: extracted Mini NVR 2.8 ZIP plus exact standalone Diagnostics 1.1 `status.sh`. New maintenance API/helper and UI only; recording/event/playback implementation retained.
+
+| Executed test | Result and scope |
+|---|---|
+| selftest-v281.py | PASS — real loopback HTTP, Admin-only session, CSRF/Origin, allowlist/confirmation, 202 and persisted 0600 state, duplicate/cooldown, mocked systemd/Docker restart and health, unsafe storage rejection, maintenance lock, stale/ambiguous requests fail closed |
+| selftest-ui-v281.py | PASS — Chromium mock API: confirmation, both buttons blocked, duplicate POST prevented, temporary backend 502 and recovery, Admin session reset, external job and mobile layout |
+| selftest-ui-v28.py | PASS — UI/theme/drafts/mobile/double-click regression, mock API |
+| selftest-ui-v273.py | PASS — Smart Playback mock browser regression |
+| selftest-v2731.py | PASS — CAM10 software input lifecycle, mock MediaMTX |
+| selftest-v25.py | PASS — Admin auth and audio/delete security regression |
+| selftest-v272.py | PASS — provider tests, local SOAP/HA/webhook, actual synthetic FFmpeg, MQTT mock |
+| selftest-v273.py | PASS — generated actual video, HLS, HD/SD transitions and cleanup fallback |
+| Syntax / ZIP / unchanged manifest | PASS — see package checks |
+
+**Not tested:** actual systemd transient job dispatch from HA1 unit sandbox, real Docker restart, storage bind after real restart, production installer/rollback on HA1, Safari/iPhone and 24h operation. Host commands mocked, no production service changed. Diagnostics exact source retained, local CLI syntax tested; previous Diagnostics test report is not a new HA1 run. No guarantee zero gap on restart. The old v2.8 UI-only deploy test is not included as that procedure is no longer supported for 2.8.1.
+
+---
+
+# Historical test results (v2.8 and previous engines)
+
 # Mini NVR v2.8 — UI/UX Release Candidate test report
 
 Baseline: `mini-nvr-2.7.3.1.zip`. Actual checks executed in development container:

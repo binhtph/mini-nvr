@@ -51,3 +51,6 @@ button,.btn,select,input{background:var(--control);border-color:var(--line);bord
 /* Fit multi-camera desktop layouts into a typical viewport; mobile keeps scrollable full-width tiles. */
 @media(min-width:901px) and (min-height:650px){.livegrid[data-layout="4"] iframe,.livegrid[data-layout="8"] iframe{max-height:max(130px,calc((100vh - 405px)/2))}}
 @media(min-width:901px) and (min-height:650px){.livegrid[data-layout="4"] iframe,.livegrid[data-layout="8"] iframe{max-height:max(115px,calc((100vh - 505px)/2))}}
+
+/* v2.8.1 compact service maintenance */
+.service-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--line);}.service-row p{margin:3px 0 0;font-size:12px;}.service-restart{white-space:nowrap;}.service-result{margin-top:8px;padding:10px 12px;background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow-wrap:anywhere;font-size:13px;}.service-result[data-state="failed"],.service-result[data-state="unknown"]{border-color:#c18a34;}.service-hint{font-size:12px;margin:8px 0 0;overflow-wrap:anywhere;}@media(max-width:680px){.service-row{grid-template-columns:minmax(0,1fr) auto;gap:6px;}.service-row .service-restart{grid-column:1/-1;justify-self:start;}.service-row p{overflow-wrap:anywhere;}}

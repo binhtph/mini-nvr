@@ -1,0 +1,19 @@
+#!/usr/bin/env python3
+"""Chromium test: mocked API, delayed restart and transport failure, no actual service restart."""
+import json,time,os
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+# Reuse the original fixture only (no execution of its browser block).
+exec(Path('selftest-ui-v28.py').read_text().split('with sync_playwright() as p:')[0])
+with sync_playwright() as p:
+    b=p.chromium.launch(executable_path=os.environ.get('CHROMIUM','/usr/bin/chromium'),headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
+    page=b.new_page(viewport={'width':1440,'height':900});page.set_default_timeout(10000);errs=[];page.on('pageerror',lambda e:errs.append(str(e)))
+    html=Path('web/index.html').read_text().replace('<script defer src="/nvr.js"></script>','').replace('<link rel="stylesheet" href="/nvr.css">','')
+    page.set_content(html);page.add_style_tag(content=Path('web/nvr.css').read_text());page.evaluate('''data=>{window.fixture=data;window.job={state:'idle'};window.calls=[];window.down=0;window.jobReads=0;window.session=true;window.rejectAction=false;window.fetch=async(url,opts={})=>{
+        const reply=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json'}});
+        if(url==='/nvr/status')return reply(window.fixture);
+        if(url==='/nvr/auth/status')return reply({active:window.session});
+        if(url==='/nvr/system/services'){if(window.down>0){window.down--;return reply({},502);}if(window.job.state==='queued'&&++window.jobReads>=2)window.job={...window.job,state:'succeeded',updated:Date.now()/1000-20,message:'Mock recovery confirmed'};return reply(window.job);}
+        if(url==='/nvr/system/restart'){const body=JSON.parse(opts.body);window.calls.push(body);await new Promise(r=>setTimeout(r,300));if(window.rejectAction)return reply({error:'Denied by mock'},403);window.job={id:'a'.repeat(24),target:body.target,state:'queued',created:Date.now()/1000,updated:Date.now()/1000,message:'Queued'};window.down=1;window.jobReads=0;if(body.target==='backend')window.session=false;return reply(window.job,202);}
+        return reply({active:true});};}''',fixture);page.add_script_tag(content=Path('web/nvr.js').read_text());page.wait_for_selector('.tile-status .tile-flag');page.locator('button[data-tab="system"]').click();page.wait_for_function('!document.getElementById("restartBackend").disabled');page.on('dialog',lambda d:d.accept());page.locator('#restartBackend').click();page.wait_for_function('window.calls.length===1');assert page.locator('#restartMediaMTX').is_disabled();page.evaluate('document.getElementById("restartBackend").click();document.getElementById("restartMediaMTX").click()');page.wait_for_function('document.getElementById("serviceJobStatus").dataset.state==="succeeded"',timeout=20000);page.wait_for_function('!document.getElementById("restartBackend").disabled');assert page.evaluate('calls.length')==1;assert page.locator('#adminSession').inner_text()=='Admin Login';assert page.evaluate('calls[0].confirm')=='RESTART BACKEND';assert 'Mock recovery confirmed' in page.locator('#serviceJobStatus').inner_text();print('PASS mock Chromium: backend restart confirmation, both buttons disabled, no duplicate POST, temporary 502 recovery, Admin session reset')
+    page.evaluate('window.job={state:"running",id:"b".repeat(24),target:"mediamtx",message:"Running"};refreshServiceJob()');page.wait_for_function('document.getElementById("serviceJobStatus").dataset.state==="running"');assert page.locator('#restartBackend').is_disabled() and page.locator('#restartMediaMTX').is_disabled();page.set_viewport_size({'width':390,'height':844});page.evaluate('uiNav(true)');assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1');assert not errs,errs;print('PASS mock Chromium: external pending job blocks actions, compact mobile layout');b.close()

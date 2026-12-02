@@ -1,3 +1,74 @@
+# Mini NVR v2.8.1 — Service Management + Diagnostics (Release Candidate)
+
+## Phạm vi / scope
+
+UI v2.8 giữ nguyên. Bổ sung `status.sh` Diagnostics 1.1 (đúng file đã phát hành riêng) và hai thao tác Admin trong System → Service Management: Restart Backend, Restart MediaMTX. Recording/Playback/Event Engine và các API cũ giữ nguyên logic v2.7.3.1. Không thêm container, package hay Docker socket mount cho Nginx. Backend có thêm API quản trị và systemd transient job chạy trên host, không nhận shell command tùy ý từ Web.
+
+## Nâng cấp từ 2.7.3.1 hoặc 2.8
+
+Export encrypted configuration và sao lưu video quan trọng. Kiểm tra storage mount, `./status.sh` và API health. Tải ZIP, giải nén vào thư mục riêng:
+
+```bash
+mkdir -p /tmp/mini-nvr-281
+unzip -o /tmp/mini-nvr-2.8.1.zip -d /tmp/mini-nvr-281
+cd /tmp/mini-nvr-281/mini-nvr
+bash install.sh --project-dir /home/binh/mini-nvr
+```
+
+**Không dùng upgrade-ui.sh cho 2.8.1**: API restart cần backend mới. Installer hiện có tạo snapshot gồm status.sh, backend, UI, config và VERSION, restart backend/recreate Web UI. MediaMTX không chủ động restart khi cài. Event đang active và phiên Admin có thể reset. Bản này thay thế status.sh đang cài bằng Diagnostics 1.1; bản cũ nằm trong snapshot. `systemd-run` là dependency host có sẵn trên hệ thống systemd thông thường; preflight kiểm tra trước khi thay đổi.
+
+```bash
+cd /home/binh/mini-nvr
+cat VERSION
+curl -fsS http://127.0.0.1:8091/nvr/health
+systemctl is-active mini-nvr cron
+./status.sh --deep --since 60
+```
+
+Ctrl+F5 trên Web UI. Kiểm tra VERSION=2.8.1 và API health. `status.sh` tự tạo báo cáo `/tmp/mini-nvr-status-<host>-<timestamp>-<id>.log` quyền 0600. Quick check mặc định, `--deep` probe từng stream tuần tự, `--since MINUTES` mặc định 10, 1..1440. Không xóa log tự động; báo cáo có redaction nhưng nên xem lại trước khi chia sẻ. Script là CLI, không có chức năng tải/chạy diagnostics từ Web trong bản này.
+
+## Service Management
+
+Mở System → Service Management. Chọn Restart Backend hoặc Restart MediaMTX, đọc cảnh báo, xác nhận, đăng nhập Admin nếu cần. Hai nút bị khóa đồng thời khi có tác vụ đang chạy, chưa xác định hoặc trong cooldown 15 giây. Poll trạng thái không gửi lại POST. Chờ trạng thái Thành công/Chưa thành công/Chưa xác định; HTTP 202 chỉ là tiếp nhận, không phải thành công. Nếu backend restart, Admin session cũ mất và cần đăng nhập lại. Nếu backend đã offline từ trước, Web không thể nhận lệnh restart: dùng SSH.
+
+- Backend restart: `systemctl restart mini-nvr.service` qua transient job độc lập; verify InvocationID thay đổi, service active, API health trả ok. Có thể mất event active, phiên playback và detector process; không chủ động restart MediaMTX. Storage health hiển thị riêng.
+- MediaMTX restart: tất cả camera có thể mất Live View/Recording một thời gian; có thể mất phần segment đang ghi. Helper kiểm tra storage mount, path, container bind/inode đang chạy và project; restart theo container ID đã inspect; verify StartedAt mới, container running, backend health/storage OK và các camera path được registry reconcile. Không chứng nhận từng camera đã online hoặc đang ghi: chạy deep diagnostics và kiểm tra recording/motion riêng. Không tự restart backend hoặc dịch vụ khác.
+- Chỉ POST `/nvr/system/restart` với cookie Admin hợp lệ, CSRF header, JSON, Origin check, target allowlist backend/mediamtx, explicit confirmation. `GET /nvr/system/services` trả metadata an toàn của tác vụ gần nhất; Nginx Basic Auth vẫn áp dụng. Root-only file `config/web-service-job.json` lưu trạng thái qua restart, không chứa credential. Helper dùng transient timer/service `mini-nvr-web-maintenance-<id>`, chạy độc lập sau khoảng 2 giây và khóa cùng `/run/mini-nvr-maintenance.lock` với installer/rollback. No shell, no arbitrary target, no Docker socket mount into Web container. Chỉ chạy qua LAN/VPN tin cậy; không expose API loopback hoặc Docker socket.
+
+### Troubleshooting / chưa xác định
+
+```bash
+curl -fsS http://127.0.0.1:8091/nvr/system/services
+systemctl status mini-nvr --no-pager
+systemctl list-timers --all 'mini-nvr-web-maintenance-*'
+systemctl list-units --all 'mini-nvr-web-maintenance-*'
+journalctl -u 'mini-nvr-web-maintenance-*' --since '15 min ago' --no-pager
+docker ps -a --filter name=mediamtx
+./status.sh --since 60
+```
+
+Nếu backend chết trước khi gửi lệnh, dùng `systemctl restart mini-nvr.service` qua SSH. Trạng thái unknown khóa thao tác mới để tránh restart trùng. Chỉ khi đã xác minh tất cả transient job/timer cũ không còn chạy, dịch vụ ổn định và không có bảo trì khác, Admin hệ điều hành mới được lưu bản sao và di chuyển file trạng thái `config/web-service-job.json` ra khỏi config để mở khóa. Không xóa file khi job còn hoạt động.
+
+### Rollback
+
+Dùng đường dẫn backup chính xác do installer in (hoặc `backups/latest` nếu chắc chắn là snapshot trước 2.8.1):
+
+```bash
+bash /home/binh/mini-nvr/backend/rollback.sh
+```
+
+Không dùng rollback UI riêng cho bản này. Chờ maintenance job hoàn tất trước rollback. Rollback khôi phục config snapshot, status.sh, backend, UI và VERSION; không chủ động xóa video, không đảo ngược các thay đổi API trực tiếp. Các thay đổi config sau upgrade có thể mất; export config trước rollback.
+
+## Nghiệm thu
+
+1. Chạy Diagnostics Quick/Deep, xác nhận log `/tmp`, 20 stream và storage guard. 2. Viewer không có Admin không được restart. 3. Admin Cancel không gửi request. 4. Restart Backend: một POST, chờ API phục hồi, đăng nhập lại; MediaMTX StartedAt giữ nguyên. 5. Restart MediaMTX trong maintenance window: xác nhận container restart, 20 stream và recording phục hồi, CAM10 Software Motion reconnect, Event Sources connected. 6. Kiểm tra theme, Playback, Event modes và Download. Không cố tình unmount thẻ đang ghi để test. 7. Theo dõi log và tài nguyên 24h. 
+
+Tests: `selftest-v281.py`, `selftest-ui-v281.py` plus historical regressions. Actual systemd/Docker restart and HA1 production acceptance are **not tested in development**. No claim of zero recording interruption. `UNCHANGED-FROM-V28-SHA256SUMS` identifies unchanged files. Historical v2.8 baseline manifest below is archived as `V28-BASELINE-SHA256SUMS` and is not a current integrity manifest.
+
+---
+
+# Historical v2.8 UI-only documentation (do not use its upgrade-ui.sh instructions for 2.8.1)
+
 # Mini NVR v2.8 — Modern UI/UX Edition (Release Candidate)
 
 **UI release 2.8 / Engine 2.7.3.1.** Only the Web UI changes. Original backend, installer, MediaMTX, Nginx routing, recording, event providers, cleanup, authentication and API are byte-identical to the baseline. No extra dependency, CDN or runtime. Original `status.sh` in the full source archive is unchanged; the UI-only upgrade preserves the already installed Diagnostics 1.1 (or any local status script).

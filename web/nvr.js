@@ -1,5 +1,5 @@
 'use strict';
-// v2.8 UI-only helpers. No new endpoints, retries or recording policy.
+// UI helpers; recording policy remains unchanged.
 const uiPending=new Map();
 function uiPref(key,value){try{if(value!==undefined)localStorage.setItem('mini-nvr-ui-'+key,value);return localStorage.getItem('mini-nvr-ui-'+key);}catch{return null;}}
 function uiTheme(){const selected=$('uiTheme').value;document.documentElement.dataset.theme=selected==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):selected;}
@@ -106,7 +106,7 @@ for(const c of cams){const quality=state.quality==='hd'&&cameraInfo(c)?.hasHD?'h
 for(const b of document.querySelectorAll('button[data-layout]'))b.onclick=()=>{state.layout=Number(b.dataset.layout);state.live=true;renderLive();};
 $('liveSD').onclick=()=>{state.quality='sd';state.live=true;renderLive();};$('liveHD').onclick=()=>{state.quality='hd';state.live=true;renderLive();};$('stopLive').onclick=stopLive;
 $('liveAudio').onclick=async()=>{if(audioRelay){renderLive();return;}if(audioBusy||state.layout!==1||!state.live)return;const f=$('liveGrid').querySelector('iframe');if(!f)return;const gen=++audioGeneration;audioBusy=true;updateAudioButton();try{const r=await api('audio/start',{camera:f.dataset.camera,quality:f.dataset.quality});if(gen!==audioGeneration||!f.isConnected){if(r.token)api('audio/stop',{token:r.token}).catch(()=>{});return;}if(r.native){f.src=`/live/${r.path}/?autoplay=true&muted=false`;$('liveHint').textContent='AAC gốc · Nếu chưa có tiếng, nhấn biểu tượng loa trên player.';return;}audioRelay={token:r.token,timer:setInterval(async()=>{try{await api('audio/keepalive',{token:r.token});}catch(e){if(audioRelay?.token===r.token){notice(e.message,true);renderLive();}}},15000)};f.src=`/live/${r.path}/?autoplay=true&muted=false`;$('liveHint').textContent='AAC relay · Bấm biểu tượng loa trên video để nghe. Chỉ chuyển mã audio; hình và bản ghi gốc không đổi.';}catch(e){if(gen===audioGeneration)notice(e.message,true);}finally{if(gen===audioGeneration){audioBusy=false;updateAudioButton();}}};
-function switchTab(tab){if(tab===state.tab)return;if(state.tab==='live'){stopAudioRelay();$('liveGrid').replaceChildren();}if(state.tab==='playback'){stopPlayback();closeCalendar();}state.tab=tab;document.querySelectorAll('.tab').forEach(x=>x.hidden=x.id!==tab);document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));if(tab==='live')renderLive();if(tab==='playback')loadTimeline();if(tab==='storage'||tab==='settings'||tab==='system'||tab==='configuration')refreshStatus();}
+function switchTab(tab){if(tab===state.tab)return;if(state.tab==='live'){stopAudioRelay();$('liveGrid').replaceChildren();}if(state.tab==='playback'){stopPlayback();closeCalendar();}state.tab=tab;document.querySelectorAll('.tab').forEach(x=>x.hidden=x.id!==tab);document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));if(tab==='live')renderLive();if(tab==='playback')loadTimeline();if(tab==='storage'||tab==='settings'||tab==='system'||tab==='configuration')refreshStatus();if(tab==='system')refreshServiceJob();}
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{switchTab(b.dataset.tab);if(matchMedia('(max-width:680px)').matches)uiNav(true);});
 function streamState(s){return pill(s.state,s.state==='ONLINE'?'ok':s.state==='OFFLINE'?'bad':s.state==='UNKNOWN'?'warn':'');}
 function recState(s){return s.record===null||s.record===undefined?pill('UNKNOWN','warn'):!s.record?pill('OFF'):s.online&&s.recent&&state.status?.storageOK?pill('REC','ok'):pill('WAIT','warn');}
@@ -213,5 +213,50 @@ async function testSaved(c,quality){const password=await adminPassword();if(!pas
 $('exportConfig').onclick=async()=>{const pass=$('backupPassword').value;if(pass.length<12){notice('Mật khẩu backup tối thiểu 12 ký tự.',true);return;}const admin=await adminPassword();if(!admin)return;try{const r=await api('config/export',{backupPassword:pass,adminPassword:admin});const url=URL.createObjectURL(new Blob([JSON.stringify(r,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='mini-nvr-'+new Date().toISOString().slice(0,10)+'.nvrbackup';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);$('backupPassword').value='';notice('Backup đã được mã hóa. Lưu file và mật khẩu ở hai nơi an toàn.');}catch(e){notice(e.message,true);}};
 $('importConfig').onclick=async()=>{const file=$('importFile').files[0],pass=$('backupPassword').value;if(!file||file.size>500000||pass.length<12){notice('Chọn backup hợp lệ (<500 KB) và mật khẩu.',true);return;}if(!confirm('RESTORE cấu hình? Có thể bật ghi HD, thay đổi mode và quota. Chỉ merge ID cùng nguồn; dùng registry trống cho host mới.'))return;const admin=await adminPassword();if(!admin)return;try{const backup=JSON.parse(await file.text());const r=await api('config/import',{backup,backupPassword:pass,confirm:'RESTORE',adminPassword:admin});$('backupPassword').value='';$('importFile').value='';quotaInitialized=false;modeInitialized=false;$('quotaRows').replaceChildren();$('modeRows').replaceChildren();notice('Đã import '+r.count+' camera · '+(r.eventSourcesRestored||0)+' nguồn ISAPI (disabled), '+(r.eventSourcesSkipped||0)+' nguồn bỏ qua vì host đã có cấu hình'+(r.pending?' · Chờ đồng bộ.':'.'));await refreshStatus();}catch(e){notice(e.message,true);}};
 $('changeAdmin').onclick=async()=>{const p=$('newAdminPassword').value;if(p.length<10||p!==$('confirmAdminPassword').value){notice('Mật khẩu mới tối thiểu 10 ký tự và phải trùng.',true);return;}const old=await adminPassword();if(!old)return;try{await api('config/password',{newPassword:p,confirm:'CHANGE',adminPassword:old});await sessionStatus();notice('Đã đổi mật khẩu quản trị. Các phiên Admin cũ đã bị khóa.');}catch(e){notice(e.message,true);}finally{$('newAdminPassword').value='';$('confirmAdminPassword').value='';}};
+
+
+// Service maintenance: one request, no automatic retry; poll safe persistent job
+// status even when backend restarts and loses the Admin session.
+let serviceJobData=null,serviceBusy=false,serviceReading=false,serviceReachable=false;
+const servicePending=j=>['queued','running','unknown'].includes(j?.state);
+async function serviceApi(path,body){const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),12000);try{return await api(path,body,controller.signal);}finally{clearTimeout(timer);}}
+function drawServiceJob(){
+ const j=serviceJobData,blocked=serviceBusy||!serviceReachable||servicePending(j)||(j?.updated&&Date.now()/1000-j.updated<15);
+ $('restartBackend').disabled=!!blocked;$('restartMediaMTX').disabled=!!blocked;
+ const backend=$('serviceBackendState'),mtx=$('serviceMtxState');backend.textContent=serviceReachable?'Online':'Chưa phản hồi';backend.className='pill '+(serviceReachable?'ok':'bad');
+ const m=state.status?.api;mtx.textContent=m===true?'API online':m===false?'API offline':'Chưa xác định';mtx.className='pill '+(m===true?'ok':m===false?'bad':'');
+ const names={backend:'Backend',mediamtx:'MediaMTX'},states={queued:'Đã tiếp nhận',running:'Đang xử lý',succeeded:'Thành công',failed:'Chưa thành công',unknown:'Chưa xác định',idle:'Sẵn sàng'};
+ const message=j&&j.state!=='idle'?`${names[j.target]||'Dịch vụ'} · ${states[j.state]||'Chưa xác định'} — ${j.message||''}`:'Sẵn sàng. Chọn dịch vụ cần khởi động lại.';
+ $('serviceJobStatus').textContent=(!serviceReachable?'Backend chưa phản hồi; đang chờ kiểm tra. ':'')+message;
+ $('serviceJobStatus').dataset.state=j?.state||'idle';
+}
+async function refreshServiceJob(){if(serviceReading)return;serviceReading=true;try{const j=await serviceApi('system/services');if(!['idle','queued','running','succeeded','failed','unknown'].includes(j.state))throw Error('API bảo trì không hỗ trợ');serviceJobData=j;serviceReachable=true;}catch{serviceReachable=false;}finally{serviceReading=false;drawServiceJob();}}
+async function restartService(target){
+ if(serviceBusy||!serviceReachable||servicePending(serviceJobData))return;
+ serviceBusy=true;drawServiceJob();
+ try{
+  const label=target==='backend'?'Backend':'MediaMTX';
+  if(!confirm(target==='backend'?'Restart Backend? Event Engine, Playback và phiên Admin sẽ gián đoạn. Video đã lưu không bị chủ động xóa.':'Restart MediaMTX? TẤT CẢ camera Live View và Recording sẽ gián đoạn. Kiểm tra mount trước khi restart.'))return;
+  const admin=await adminPassword();if(!admin)return;
+  const previousId=serviceJobData?.id;let acceptedId=null;
+  try{const j=await serviceApi('system/restart',{target,confirm:'RESTART '+target.toUpperCase()});if(!j.id||j.target!==target)throw Error('Không xác nhận được yêu cầu');serviceJobData=j;acceptedId=j.id;drawServiceJob();notice('Đã tiếp nhận restart '+label+'; đang chờ dịch vụ phục hồi.');}
+  catch(e){notice(e.message+' · Không gửi lại tự động; kiểm tra trạng thái tác vụ.',true);}
+  const until=Date.now()+240000;
+  // No repeated POST even if transport dropped. In the ambiguous response case,
+  // adopt only a new job of the requested target, never a previous success.
+  while(Date.now()<until){await refreshServiceJob();const j=serviceJobData;
+   if(!acceptedId&&j?.id&&j.id!==previousId&&j.target===target)acceptedId=j.id;
+   if(acceptedId&&j?.id===acceptedId&&!['queued','running'].includes(j.state)){
+    notice(label+' · '+(j.message||j.state),j.state!=='succeeded');if(target==='backend'&&j.state==='succeeded')await sessionStatus();await refreshStatus();return;
+   }
+   if(!acceptedId&&serviceReachable&&Date.now()>=until-225000&&!servicePending(j)){notice('Không xác nhận được restart '+label+'; kiểm tra qua SSH trước khi thử lại.',true);return;}
+   await new Promise(resolve=>setTimeout(resolve,3000));
+  }
+  notice('Hết thời gian theo dõi restart '+label+'; kiểm tra qua SSH. Không tự gửi lại.',true);
+ }finally{serviceBusy=false;drawServiceJob();}
+}
+$('restartBackend').onclick=()=>restartService('backend');$('restartMediaMTX').onclick=()=>restartService('mediamtx');
+uiWrap($('restartBackend'),'service:backend');uiWrap($('restartMediaMTX'),'service:mediamtx');
+setInterval(()=>{if(state.tab==='system'&&!serviceBusy)refreshServiceJob();},3000);
 
 uiInit();setSelected(state.selected,true);const today=vnParts(Date.now()/1000);$('deleteStart').value=today.date+'T00:00';$('deleteEnd').value=today.date+'T'+today.time.slice(0,5);renderLive();refreshStatus();setInterval(refreshStatus,10000);setInterval(()=>{if(state.tab==='playback')loadTimeline();},30000);

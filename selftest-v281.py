@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""Real local HTTP auth, mocked host commands, temp job persistence; no host restart."""
+import hashlib,json,tempfile,time,threading,urllib.request,urllib.error,fcntl,subprocess
+from pathlib import Path
+from unittest.mock import patch
+import server
+with tempfile.TemporaryDirectory() as tmp:
+    d=Path(tmp);(d/'rec').mkdir();(d/'lock').touch()
+    cfg=dict(fresh=True,recordings=str(d/'rec'),mount='/',hardGiB=20,state=str(d/'state'),cache=str(d/'cache'),lock=str(d/'lock'),adminHash='00'*16+':'+hashlib.pbkdf2_hmac('sha256',b'test-password',bytes(16),300000).hex(),_configFile=str(d/'state/mini-nvr.json'))
+    app=server.NVR(cfg);srv=server.Server(('127.0.0.1',0),server.Handler);srv.nvr=app;threading.Thread(target=srv.serve_forever,daemon=True).start();url='http://127.0.0.1:'+str(srv.server_port)+'/nvr/'
+    def req(route,body=None,cookie='',origin=None,csrf=True):
+        h={'Content-Type':'application/json'}
+        if csrf:h['X-NVR-Action']='1'
+        if cookie:h['Cookie']=cookie
+        if origin:h['Origin']=origin
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url+route,data=None if body is None else json.dumps(body).encode(),headers=h),timeout=8) as r:return r.status,json.load(r),dict(r.headers)
+        except urllib.error.HTTPError as e:return e.code,json.load(e),dict(e.headers)
+    calls=[]
+    def schedule(args,timeout=8):calls.append(args);assert args[0]=='/usr/bin/systemd-run';assert '--on-active=2s' in args and args[-2]=='--service-action';return ''
+    action={'target':'backend','confirm':'RESTART BACKEND'}
+    try:
+        assert req('system/services')[1]=={'state':'idle'}
+        assert req('system/restart',action)[0]==403
+        assert req('system/restart',{**action,'adminPassword':'test-password'})[0]==403
+        _,_,h=req('auth/login',{'adminPassword':'test-password'});cookie=h['Set-Cookie'].split(';')[0]
+        assert req('system/restart',action,cookie,csrf=False)[0]==403
+        assert req('system/restart',action,cookie,origin='http://evil.invalid')[0]==403
+        assert req('system/restart',{'target':'docker;reboot','confirm':'RESTART DOCKER;REBOOT'},cookie)[0]==400
+        assert req('system/restart',{'target':'mediamtx','confirm':'RESTART BACKEND'},cookie)[0]==400
+        with patch.object(server,'service_cmd',schedule):
+            code,j,_=req('system/restart',action,cookie);assert code==202 and j['state']=='queued'
+            assert req('system/restart',action,cookie)[0]==409
+        assert len(calls)==1 and calls[0][-1]==j['id']
+        assert req('system/services')[1]==j
+        assert server.service_job(cfg)==j and server.service_job_path(cfg).stat().st_mode&0o777==0o600
+        print('PASS real loopback auth, CSRF, allowlist/confirmation, single-flight, 202 and persistent safe status')
+        def cmd(args,timeout=8):calls.append(args);return 'active' if 'is-active' in args else ''
+        with patch.object(server,'SERVICE_MAINT_LOCK',str(d/'maint.lock')),patch.object(server,'service_unit_identity',side_effect=['old','new']),patch.object(server,'service_cmd',cmd),patch.object(server,'service_health',return_value=True):
+            assert server.execute_service_job(cfg,j['id'])==0
+        assert server.service_job(cfg)['state']=='succeeded';assert ['/usr/bin/systemctl','restart','mini-nvr.service'] in calls
+        assert req('system/restart',action,cookie)[0]==409
+        print('PASS mock backend restart helper, invocation change, health, cooldown')
+        def newjob(target):
+            old=server.service_job(cfg);old['updated']=time.time()-20;server.atomic_json(server.service_job_path(cfg),old)
+            with patch.object(server,'service_cmd',schedule):return req('system/restart',{'target':target,'confirm':'RESTART '+target.upper()},cookie)[1]
+        j=newjob('mediamtx');container='a'*64
+        old={'Id':container,'State':{'StartedAt':'old','Running':True}};new={'Id':container,'State':{'StartedAt':'new','Running':True}}
+        with patch.object(server,'SERVICE_MAINT_LOCK',str(d/'maint.lock')),patch.object(server,'service_inspect_mtx',side_effect=[old,new]),patch.object(server,'service_cmd',cmd),patch.object(server,'service_health',return_value=True):
+            assert server.execute_service_job(cfg,j['id'])==0
+        assert ['/usr/bin/docker','restart','--time','10',container] in calls
+        assert server.service_job(cfg)['state']=='succeeded'
+        print('PASS mock MediaMTX restart exact inspected container ID and recovery')
+        j=newjob('mediamtx');n=len(calls)
+        with patch.object(server,'SERVICE_MAINT_LOCK',str(d/'maint.lock')),patch.object(server,'service_inspect_mtx',side_effect=server.Problem('Storage mount không an toàn.',409)),patch.object(server,'service_cmd',cmd):
+            assert server.execute_service_job(cfg,j['id'])==1
+        assert len(calls)==n and server.service_job(cfg)['state']=='failed'
+        try:server.service_inspect_mtx({**cfg,'mount':str(d/'missing')});raise AssertionError('unsafe mount accepted')
+        except server.Problem:pass
+        print('PASS unsafe storage rejected before restart')
+        j=newjob('backend')
+        with open(d/'maint.lock','a') as f:
+            fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            with patch.object(server,'SERVICE_MAINT_LOCK',str(d/'maint.lock')),patch.object(server,'service_cmd',side_effect=AssertionError('must not execute')):assert server.execute_service_job(cfg,j['id'])==1
+        assert server.service_job(cfg)['state']=='failed'
+        j=newjob('backend');j['created']=time.time()-300;server.atomic_json(server.service_job_path(cfg),j);assert server.service_job(cfg)['state']=='unknown';assert req('system/restart',action,cookie)[0]==409
+        print('PASS maintenance lock conflict and stale unknown fail closed')
+        j['state']='failed';j['updated']=time.time()-20;server.atomic_json(server.service_job_path(cfg),j)
+        with patch.object(server,'service_cmd',side_effect=subprocess.TimeoutExpired('systemd-run',8)):
+            assert req('system/restart',action,cookie)[0]==503
+        assert server.service_job(cfg)['state']=='queued' and req('system/restart',action,cookie)[0]==409
+        print('PASS ambiguous scheduling does not retry')
+    finally:srv.shutdown();srv.server_close()

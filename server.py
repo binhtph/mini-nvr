@@ -74,6 +74,138 @@ def atomic_json(path,value):
     with os.fdopen(fd,'w') as f: json.dump(value,f,indent=2); f.flush(); os.fsync(f.fileno())
     os.replace(tmp,path)
 
+# Web maintenance is deliberately separate from recording/event policy. Only two
+# fixed targets; systemd owns the transient job so backend self-restart cannot kill it.
+SERVICE_TARGETS={'backend':'mini-nvr.service','mediamtx':'mediamtx'}
+SERVICE_JOB_MAX=240
+SERVICE_JOB_COOLDOWN=15
+SERVICE_MAINT_LOCK='/run/mini-nvr-maintenance.lock'
+_service_job_lock=threading.Lock()
+
+def service_job_path(cfg):
+    return Path(cfg['state'])/'web-service-job.json'
+
+def service_job(cfg):
+    path=service_job_path(cfg)
+    try: j=json.loads(path.read_text())
+    except FileNotFoundError: return {'state':'idle'}
+    # Whitelist output; never return commands, paths or credentials.
+    j={k:j[k] for k in ('id','target','state','created','updated','message') if k in j}
+    if j.get('state') in ('queued','running') and time.time()-j.get('created',0)>SERVICE_JOB_MAX:
+        j.update(state='unknown',message='Hết thời gian theo dõi; kiểm tra systemctl / Docker trước khi thử lại.')
+    return j
+
+def service_cmd(args,timeout=8):
+    # Do not use a shell or expose command output to the browser.
+    return subprocess.run(args,capture_output=True,text=True,timeout=timeout,check=True).stdout.strip()
+
+def queue_service_restart(cfg,data):
+    target=data.get('target')
+    if not isinstance(target,str) or target not in SERVICE_TARGETS or data.get('confirm')!='RESTART '+target.upper():
+        raise Problem('Chỉ hỗ trợ restart backend hoặc mediamtx; cần xác nhận chính xác.')
+    with _service_job_lock:
+        old=service_job(cfg)
+        if old.get('state') in ('queued','running') or time.time()-old.get('updated',0)<SERVICE_JOB_COOLDOWN:
+            raise Problem('Đang có tác vụ bảo trì hoặc đang trong thời gian chờ; kiểm tra trạng thái trước.',409)
+        # A timed-out job must not be silently superseded while it could still run.
+        if old.get('state')=='unknown':
+            raise Problem('Kết quả tác vụ cũ chưa rõ; kiểm tra qua SSH và xử lý log trạng thái trước.',409)
+        now=time.time(); ident=secrets.token_hex(12)
+        j={'id':ident,'target':target,'state':'queued','created':now,'updated':now,'message':'Đã tiếp nhận; chờ systemd chạy tác vụ.'}
+        atomic_json(service_job_path(cfg),j)
+        unit='mini-nvr-web-maintenance-'+ident
+        try:
+            service_cmd(['/usr/bin/systemd-run','--unit='+unit,'--collect','--on-active=2s','--timer-property=AccuracySec=1s','--property=Type=oneshot','--property=TimeoutStartSec=150s','--property=UMask=0077','/usr/bin/python3',str(Path(__file__).resolve()),'--config',str(Path(cfg['_configFile']).resolve()),'--service-action',ident],8)
+        except Exception as e:
+            # Scheduling could have succeeded even if the response was lost. Leave
+            # queued, not failed/retryable; helper or timeout will resolve it.
+            print('Web maintenance scheduling uncertain:',target,ident,type(e).__name__,flush=True)
+            raise Problem('Chưa xác nhận được systemd đã nhận yêu cầu; xem trạng thái tác vụ, không gửi lại ngay.',503)
+        print('Web maintenance queued:',target,ident,flush=True)
+        return j
+
+def service_inspect_mtx(cfg):
+    base=Path(cfg['state']).parent; root=Path(cfg['recordings']); mount=Path(cfg['mount'])
+    # Validate the original project/storage, not merely a container name. Fail
+    # closed if the SD card or bind has vanished. No repair or data deletion.
+    if not (root.is_dir() and root.resolve()==root and (mount==Path('/') or mount.is_mount()) and (root==mount or mount in root.parents) and root.stat().st_dev==mount.stat().st_dev):
+        raise Problem('Storage mount không an toàn; từ chối restart MediaMTX.',409)
+    d=json.loads(service_cmd(['/usr/bin/docker','inspect','--type','container','mediamtx']))[0]
+    m={x['Destination']:x['Source'] for x in d['Mounts']}
+    if m.get('/recordings')!=str(root) or m.get('/mediamtx.yml')!=str(base/'mediamtx.yml'):
+        raise Problem('MediaMTX không thuộc project hoặc bind mount không khớp.',409)
+    if d['State']['Running']:
+        bound=Path('/proc')/str(d['State']['Pid'])/'root/recordings'
+        a,b=root.stat(),bound.stat()
+        if (a.st_dev,a.st_ino)!=(b.st_dev,b.st_ino): raise Problem('MediaMTX đang dùng bind cũ; từ chối restart.',409)
+    return d
+
+def service_unit_identity(cfg):
+    # Verify the installed unit points to this exact backend/config.
+    unit=service_cmd(['/usr/bin/systemctl','show','mini-nvr.service','-p','ExecStart','--value'])
+    if str(Path(__file__).resolve()) not in unit or str(Path(cfg['_configFile']).resolve()) not in unit:
+        raise Problem('Backend service không thuộc project này.',409)
+    return service_cmd(['/usr/bin/systemctl','show','mini-nvr.service','-p','InvocationID','--value'])
+
+def service_health(cfg,target):
+    try:
+        with urlopen(f"http://127.0.0.1:{int(cfg.get('port',8091))}/nvr/health",timeout=3) as r: h=json.load(r)
+        if not h.get('ok'): return False
+        if target=='mediamtx':
+            if not h.get('storageOK'): return False
+            # Require all configured active camera paths to be reconciled after
+            # MediaMTX loses its in-memory API configuration on restart.
+            registry=json.loads((Path(cfg['state'])/'cameras.json').read_text())
+            expected={p for c,e in registry.items() if not e.get('archived') for p in ([c,c+'hd'] if e.get('hd') else [c])}
+            if not cfg.get('fresh'): expected.update(PATHS)
+            actual={x['name'] for x in mtx('/config/paths/list?itemsPerPage=100').get('items',[])}
+            return expected<=actual
+        return True
+    except Exception: return False
+
+def execute_service_job(cfg,ident):
+    if not re.fullmatch(r'[a-f0-9]{24}',ident): return 2
+    # Serialize with installer, rollback and other host maintenance. Independent
+    # transient unit survives backend stop and uses no new privileged web socket.
+    with open(SERVICE_MAINT_LOCK,'a') as lock:
+        try: fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError:
+            j=service_job(cfg)
+            if j.get('id')==ident and j.get('state')=='queued':
+                j.update(state='failed',updated=time.time(),message='Đang có bảo trì khác; không restart.'); atomic_json(service_job_path(cfg),j)
+            return 1
+        j=service_job(cfg)
+        if j.get('id')!=ident or j.get('state')!='queued' or j.get('target') not in SERVICE_TARGETS: return 2
+        target=j['target']; j.update(state='running',updated=time.time(),message='Đang restart và kiểm tra phục hồi.'); atomic_json(service_job_path(cfg),j)
+        try:
+            if target=='backend':
+                old=service_unit_identity(cfg)
+                service_cmd(['/usr/bin/systemctl','restart','mini-nvr.service'],45)
+            else:
+                d=service_inspect_mtx(cfg); old=d['State']['StartedAt']; container=d['Id']
+                if not re.fullmatch(r'[a-f0-9]{64}',container): raise Problem('Container ID không hợp lệ.',409)
+                service_cmd(['/usr/bin/docker','restart','--time','10',container],45)
+            deadline=time.monotonic()+75
+            while time.monotonic()<deadline:
+                try:
+                    if target=='backend':
+                        new=service_unit_identity(cfg)
+                        changed=bool(new and new!=old and service_cmd(['/usr/bin/systemctl','is-active','mini-nvr.service'])=='active')
+                    else:
+                        d=service_inspect_mtx(cfg); changed=d['Id']==container and d['State']['Running'] and d['State']['StartedAt']!=old
+                    if changed and service_health(cfg,target):
+                        j.update(state='succeeded',message='Restart thành công; dịch vụ và API đã phục hồi. Kiểm tra camera/recording riêng.'); break
+                except Exception: pass
+                time.sleep(2)
+            else: j.update(state='unknown',message='Chưa xác nhận dịch vụ/API phục hồi trong thời gian kiểm tra; xem journal/Docker qua SSH.')
+        except Problem as e: j.update(state='failed',message=str(e))
+        except Exception as e:
+            j.update(state='unknown',message='Restart không được xác nhận; xem journal/Docker qua SSH.')
+            print('Web maintenance error:',target,ident,type(e).__name__,flush=True)
+        j['updated']=time.time(); atomic_json(service_job_path(cfg),j)
+        print('Web maintenance result:',target,ident,j['state'],flush=True)
+        return 0 if j['state']=='succeeded' else 1
+
 EVENT_MODES={'EVENT_SD','EVENT_HD','SD_EVENT_HD'}
 ALL_MODES=set(MODES)|EVENT_MODES
 HD_MODES={'HD','BOTH','EVENT_HD','SD_EVENT_HD'}
@@ -1746,6 +1878,7 @@ class Handler(BaseHTTPRequestHandler):
         u=urlsplit(self.path); p=u.path; q=parse_qs(u.query); val=lambda k,d=None:q.get(k,[d])[0]
         if self.command in ('GET','HEAD'):
             if p=='/nvr/status': return self.send_data(self.n.status())
+            if p=='/nvr/system/services': return self.send_data(service_job(self.n.cfg))
             if p=='/nvr/events/history':
                 path=val('path'); a=epoch(val('start')); b=epoch(val('end'))
                 if path not in self.n.paths or not 0<b-a<=86401: raise Problem('Camera hoặc khoảng thời gian không hợp lệ.')
@@ -1777,6 +1910,9 @@ class Handler(BaseHTTPRequestHandler):
                 except (ValueError,AssertionError,TypeError):raise Problem('Invalid webhook body')
                 return self.send_data(self.n.events.webhook(match[1],token,data))
             data=self.request_body()
+            if p=='/nvr/system/restart':
+                if not self.n.admin_session(self.admin_cookie(),True): raise Problem('Cần đăng nhập Admin để restart dịch vụ.',403)
+                return self.send_data(queue_service_restart(self.n.cfg,data),status=202)
             if p=='/nvr/auth/login': return self.send_data({'ok':True},headers=[self.cookie_header(self.n.admin_login(data))])
             if p=='/nvr/auth/status': return self.send_data({'active':self.n.admin_session(self.admin_cookie())})
             if p=='/nvr/auth/logout':
@@ -1834,8 +1970,10 @@ class Server(ThreadingHTTPServer):
         s,a=super().get_request(); s.settimeout(40); return s,a
 
 if __name__=='__main__':
-    parser=argparse.ArgumentParser(); parser.add_argument('--config',default=str(Path(__file__).resolve().parent.parent/'config/mini-nvr.json')); parser.add_argument('--no-worker',action='store_true'); args=parser.parse_args()
-    cfg=json.loads(Path(args.config).read_text()); cfg['_configFile']=args.config; app=NVR(cfg); server=Server(('127.0.0.1',int(cfg.get('port',8091))),Handler); server.nvr=app
+    parser=argparse.ArgumentParser(); parser.add_argument('--config',default=str(Path(__file__).resolve().parent.parent/'config/mini-nvr.json')); parser.add_argument('--no-worker',action='store_true'); parser.add_argument('--service-action'); args=parser.parse_args()
+    cfg=json.loads(Path(args.config).read_text()); cfg['_configFile']=args.config
+    if args.service_action: raise SystemExit(execute_service_job(cfg,args.service_action))
+    app=NVR(cfg); server=Server(('127.0.0.1',int(cfg.get('port',8091))),Handler); server.nvr=app
     if not args.no_worker:
         threading.Thread(target=app.worker,daemon=True).start()
         threading.Thread(target=app.audio_worker,daemon=True).start()
