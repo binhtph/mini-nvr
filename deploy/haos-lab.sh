@@ -24,7 +24,7 @@ backup_path=/mnt/data/supervisor/backup
 test -c /dev/kvm
 sudo chmod a+rw /dev/kvm
 sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=20 update -qq
-sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=20 install -y --no-install-recommends qemu-system-x86 ovmf dosfstools mtools ffmpeg >/dev/null
+sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=20 install -y --no-install-recommends qemu-system-x86 qemu-utils ovmf dosfstools mtools ffmpeg >/dev/null
 cd "$work"
 ova=haos_ova-18.4.qcow2.xz
 curl -fsSL --retry 3 --max-time 240 -o "$ova" "https://github.com/home-assistant/operating-system/releases/download/18.4/$ova"
@@ -133,7 +133,7 @@ done
 echo 'Install baseline using Supervisor and catalog-derived manifest'
 set_manifest "$source_ssh" 2.9.0-beta.3
 guest "$source_ssh" "ha store apps install $slug >/dev/null"
-jq -n --rawfile secret admin '{options:{admin_password:($secret|rtrimstr("\\n")),quota_gib:2,direct_web:false,timezone:"Etc/UTC",log_level:"info"}}' |
+jq -n --rawfile secret admin '{options:{admin_password:($secret|gsub("[[:space:]]";"")),quota_gib:2,direct_web:false,timezone:"Etc/UTC",log_level:"info"}}' |
   supervisor_post "$source_ssh" "/apps/$slug/options" | jq -e '.result == "ok"' >/dev/null
 guest "$source_ssh" "ha apps start $slug >/dev/null"
 client "$source_ssh" "$source_web" 2.9.0-beta.3 setup
