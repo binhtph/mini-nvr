@@ -58,9 +58,9 @@ guest() {
 }
 wait_vm() {
   local port=$1 web_port=$2
-  for attempt in {1..105}; do
+  for attempt in {1..145}; do
     if guest "$port" 'ha info --raw-json' > "ha-$port.json" 2>/dev/null &&
-       jq -e '.data.hassos == "18.4" and .data.state == "running"' "ha-$port.json" >/dev/null &&
+       jq -e '.data.hassos == "18.4" and .data.state == "running" and (.data.homeassistant | test("^[0-9]"))' "ha-$port.json" >/dev/null &&
        curl -fsS --max-time 3 "http://127.0.0.1:$web_port/" >/dev/null 2>&1; then
       jq -c '.data | {arch,hassos,supervisor,homeassistant,machine}' "ha-$port.json"
       return
@@ -134,7 +134,7 @@ echo 'Install baseline using Supervisor and catalog-derived manifest'
 set_manifest "$source_ssh" 2.9.0-beta.3
 guest "$source_ssh" "ha store apps install $slug >/dev/null"
 jq -n --rawfile secret admin '{options:{admin_password:($secret|gsub("[[:space:]]";"")),quota_gib:2,direct_web:false,timezone:"Etc/UTC",log_level:"info"}}' |
-  supervisor_post "$source_ssh" "/apps/$slug/options" | jq -e '.result == "ok"' >/dev/null
+  supervisor_post "$source_ssh" "/addons/$slug/options" | jq -e '.result == "ok"' >/dev/null
 guest "$source_ssh" "ha apps start $slug >/dev/null"
 client "$source_ssh" "$source_web" 2.9.0-beta.3 setup
 backup "$source_ssh" before-update
