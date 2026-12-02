@@ -5,8 +5,15 @@ permissions:
 jobs:
   haos:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 23
     steps:
-      - uses: actions/checkout@v4
+      - name: Download the pinned lab scripts
+        run: |
+          set -euo pipefail
+          mkdir -p deploy
+          for file in haos-lab.sh haos-lab-client.py; do
+            curl -fsSL --connect-timeout 5 --max-time 30 --retry 2 --retry-all-errors \
+              "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/deploy/$file" -o "deploy/$file"
+          done
       - name: Exercise Supervisor install, Ingress, update and cold restore
         run: bash deploy/haos-lab.sh
