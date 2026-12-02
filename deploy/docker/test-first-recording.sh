@@ -4,20 +4,42 @@ set -euo pipefail
 work=$(mktemp -d)
 name=nvr-first-recording-${RANDOM}-$$
 network="$name-net"
-trap 'docker rm -f "$name" "$name-camera" "$name-sd" "$name-hd" >/dev/null 2>&1 || true; docker network rm "$network" >/dev/null 2>&1 || true; docker volume rm "$name-data" >/dev/null 2>&1 || true; sudo rm -rf -- "$work"' EXIT
 mkdir "$work/media" "$work/secrets"
 for role in viewer admin; do openssl rand -hex 24 > "$work/secrets/${role}_password"; done
+export RECORDINGS_DIR="$work/media" ADMIN_PASSWORD_FILE="$work/secrets/admin_password"
+export VIEWER_PASSWORD_FILE="$work/secrets/viewer_password" TZ=Etc/UTC
+cat > "$work/compose.test.yaml" <<EOF
+services:
+  nvr:
+    image: mini-nvr:docker
+    ports: !override
+      - "127.0.0.1::8088"
+    networks: [fixture]
+networks:
+  fixture:
+    external: true
+    name: $network
+EOF
+compose=(docker compose -p "$name" -f deploy/docker/compose.yaml -f "$work/compose.test.yaml")
+cleanup() {
+  "${compose[@]}" down >/dev/null 2>&1 || true
+  docker rm -f "$name-camera" "$name-sd" "$name-hd" >/dev/null 2>&1 || true
+  docker network rm "$network" >/dev/null 2>&1 || true
+  docker volume rm "${name}_config" >/dev/null 2>&1 || true
+  sudo rm -rf -- "$work"
+}
+trap cleanup EXIT
 docker network create "$network" >/dev/null
 docker run -d --name "$name-camera" --network "$network" --network-alias testcam \
   -e MTX_API=yes bluenviron/mediamtx:1.21.4 >/dev/null
-docker run -d --name "$name" --network "$network" -p 127.0.0.1::8088 \
-  -v "$name-data:/data" -v "$work/media:/recordings" \
-  -v "$work/secrets:/run/secrets:ro" mini-nvr:docker >/dev/null
+"${compose[@]}" config --quiet
+"${compose[@]}" up -d --no-build
+nvr=$("${compose[@]}" ps -q nvr)
 for attempt in {1..45}; do
-  if docker exec "$name" curl -fsS http://127.0.0.1:8091/nvr/ready >/dev/null 2>&1; then break; fi
+  if docker exec "$nvr" curl -fsS http://127.0.0.1:8091/nvr/ready >/dev/null 2>&1; then break; fi
   sleep 2
 done
-docker exec "$name" curl -fsS http://127.0.0.1:8091/nvr/ready >/dev/null
+docker exec "$nvr" curl -fsS http://127.0.0.1:8091/nvr/ready >/dev/null
 for profile in sd hd; do
   size=160x96
   if [[ "$profile" == hd ]]; then size=320x192; fi
@@ -45,5 +67,5 @@ else:
   docker logs --tail 6 "$name-hd"
   exit 1
 fi
-address=$(docker port "$name" 8088/tcp)
+address=$(docker port "$nvr" 8088/tcp)
 "${NVR_TEST_PYTHON:-python3}" deploy/docker/test-first-recording.py "http://$address" "$work/secrets"

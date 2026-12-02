@@ -2,14 +2,14 @@
 
 | Hạng mục | Kết quả | Phạm vi |
 | --- | --- | --- |
-| Linux và Standalone AMD64 | PASS trên bản trước bàn giao | Commit 9a54fb05567c8aad0c09299e241c742943664b35. Regression Linux, cài mới, nâng cấp và rollback từ v2.8.3.1 và v2.9.0-beta.3. Đã kiểm tra VERSION, Header/Footer, cấu hình và dữ liệu giả sau cài và rollback. |
-| Docker và Home Assistant App image AMD64/ARM64 | PASS trên bản trước bàn giao | Cùng commit. Build hai target, recreate, media chỉ đọc và Ingress mô phỏng. |
-| Quick Start trên Docker AMD64 | NOT RUN | Bài mới dùng Chrome và RTSP tổng hợp, chạy bằng `bash deploy/docker/test-first-recording.sh` với image `mini-nvr:docker` từ checkout cần kiểm tra. |
-| Docker Desktop AMD64 | NOT RUN | Nâng cấp từ beta.3, recreate và rollback bằng backup cấu hình đã đạt ở RC. Kết quả RC ghi bên dưới. |
+| Linux và Standalone AMD64 | PASS | Commit 68f2885b9bdb229b544642ad5ac543cb8c6e4daa. Regression Linux, cài mới, nâng cấp và rollback từ v2.8.3.1 và v2.9.0-beta.3. Đối chiếu VERSION, Header/Footer, cấu hình và dữ liệu giả sau cài và rollback. |
+| Docker và Home Assistant App image AMD64/ARM64 | PASS | Cùng commit. Build hai target trên runner native, recreate, media chỉ đọc và Ingress mô phỏng. |
+| Quick Start trên Docker AMD64 | PASS | Chrome dùng hai RTSP tổng hợp riêng. Đăng nhập, thêm camera SD/HD, xem live, đổi VI/EN trong lúc xem, bật REC SD, phát qua MP4 Range và tải bản ghi đầu tiên. Bản trước sửa tái hiện redirect HLS qua cổng nội bộ. Bản sửa giữ đúng origin khi ánh xạ cổng. |
+| Docker Desktop AMD64 | PASS | Build từ ZIP tại commit 011c32f4892d1cea3884772d913ed7449d01b4f1, nâng cấp beta.3 → 2.9.0, recreate, rồi rollback beta.3 với volume cấu hình mới khôi phục từ tar. Đối chiếu trạng thái sẵn sàng, mapping fixture, settings, hash Admin và tệp đánh dấu kho video. |
 | Supervisor trên HAOS sạch | NOT RUN | Cần fixture HAOS độc lập. Cài App trong VM nguồn, chạy Ingress và ghi clip mẫu. Tạo backup chỉ chọn App. Trên VM đích chưa có image và video, restore backup qua Supervisor, kiểm tra pull đúng digest, camera/provider, live, ghi mới và Playback. [Hướng dẫn lab](docs/HOME-ASSISTANT.md#haos-acceptance-in-an-isolated-lab) |
 | HA1 production | NOT RUN | Lần triển khai HA1 gần nhất là beta.3. |
 
-Các lượt CI trước khi thêm bộ bàn giao chạy trên commit 9a54fb0. [Linux và Standalone](https://github.com/binhtph/mini-nvr/actions/runs/46953063272) · [Image AMD64/ARM64](https://github.com/binhtph/mini-nvr/actions/runs/46953063214)
+Các lượt CI của bản sửa HLS chạy trên commit 68f2885. Bài Quick Start có thể chạy bằng `bash deploy/docker/test-first-recording.sh` từ checkout với image `mini-nvr:docker` đã build. [Linux và Standalone](https://github.com/binhtph/mini-nvr/actions/runs/46962224538) · [Image AMD64/ARM64 và Quick Start](https://github.com/binhtph/mini-nvr/actions/runs/46962224556)
 
 ## Kiểm kê gói bàn giao
 
