@@ -247,7 +247,8 @@ def logs(r,minutes):
     else:
         resets=collections.Counter(); errors=collections.Counter(); warnings=collections.Counter(); interesting=[]
         timestamps=collections.defaultdict(collections.Counter)
-        for line in out.splitlines():
+        lines=out.splitlines()
+        for line in lines:
             m=re.search(r'\[(?:path|muxer) (cam\d{2}(?:hd)?)\]',line); p=m.group(1) if m else '(global)'
             message=line.lower()
             if 'sample timestamp is impossible to handle' in message:
@@ -259,7 +260,10 @@ def logs(r,minutes):
             if 'stopped: path is closing' in line: resets[p]+=1; interesting.append(line)
             elif ' ERR ' in line: errors[p]+=1; interesting.append(line)
             elif ' WAR ' in line: warnings[p]+=1; interesting.append(line)
-        r.say(f'Path | closing | ERR | WAR | HLS timestamp | recorder late | other timestamp ({len(out.splitlines())} lines, limit 1500)')
+        dates=[match.group() for line in lines if (match:=re.match(r'\d{4}[-/]\d{2}[-/]\d{2}[ T]\d{2}:\d{2}:\d{2}',line))]
+        if dates:
+            r.say(f'Sample timestamps: {dates[0]} to {dates[-1]}')
+        r.say(f'Path | closing | ERR | WAR | HLS timestamp | recorder late | other timestamp ({len(lines)} lines, limit 1500)')
         for p in sorted(set(resets)|set(errors)|set(warnings)|set(timestamps)):
             counts=timestamps[p]
             r.say(f'{p:12} {resets[p]:5} {errors[p]:5} {warnings[p]:5} {counts["HLS"]:5} {counts["late"]:5} {counts["other"]:5}')
@@ -301,7 +305,7 @@ def runtime_dir(explicit, script_dir):
     return None, 'unresolved'
 
 def main():
-    parser=argparse.ArgumentParser(description='Mini NVR detailed read-only health report; log always saved in /tmp')
+    parser=argparse.ArgumentParser(description='Mini NVR Diagnostics 1.2; report saved in /tmp by default')
     parser.add_argument('--deep',action='store_true',help='probe every configured SD/HD stream sequentially (can activate on-demand connections)')
     parser.add_argument('--since',type=int,default=10,metavar='MINUTES',help='log lookback, 1..1440 (default 10)')
     parser.add_argument('--project-dir',help='installed runtime directory')

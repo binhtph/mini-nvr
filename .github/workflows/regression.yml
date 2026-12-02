@@ -26,6 +26,17 @@ jobs:
           node --check web/nvr.js
           sha256sum -c UI-SHA256SUMS
           bash selftest-paths.sh
+      - name: Check Quick CLI on the isolated runner
+        run: |
+          runtime=$(mktemp -d)
+          touch "$runtime/.fresh-nvr"
+          cp VERSION "$runtime/"
+          rc=0
+          bash status.sh --project-dir "$runtime" --stdout-only > "$RUNNER_TEMP/quick.txt" || rc=$?
+          test "$rc" = 2
+          grep -Fq 'Diagnostics 1.2' "$RUNNER_TEMP/quick.txt"
+          grep -Fq 'OVERALL: FAIL' "$RUNNER_TEMP/quick.txt"
+          grep -Fq "Mini NVR VERSION: $(cat VERSION)" "$RUNNER_TEMP/quick.txt"
       - name: Run regression suites
         run: |
           failures=0
