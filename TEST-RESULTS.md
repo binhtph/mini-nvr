@@ -1,3 +1,24 @@
+# Mini NVR v2.8.3 — Test report
+
+Baseline: exact mini-nvr-2.8.2.zip. Reconnect API, CPU/SoC sysfs metric, per-stream actions, timestamp summary, version synchronization, installer lock lifecycle. No change to existing recording, event, playback, quota or cleanup algorithms. Diagnostic status.sh identical to standalone 1.1.
+
+| Executed on final source | Result |
+|---|---|
+| selftest-temperature.py | PASS — temporary simulated sysfs; ARM CPU/SoC, x86 hwmon, missing/invalid sensors, hottest CPU, unrelated sensors excluded |
+| selftest-v283.py | PASS — real loopback HTTP Admin/CSRF; mock MediaMTX; path allowlist, locks, storage guard, cooldown, restoration, ambiguous response, failed restore, OnDemand |
+| selftest-ui-v283.py | PASS — Chromium mock, temperature values/thresholds/SoC label, version, confirmation, one-flight, selected iframe only, camera log exact match, timestamp count, errors, mobile |
+| selftest-ui-v282.py | PASS — Chromium theme, status, log filter, mobile |
+| selftest-v272.py | PASS — real synthetic FFmpeg and provider regression |
+| selftest-v273.py | PASS — real synthetic media and smart playback |
+| selftest-v2731.py | PASS — mock hotfix and recording/motion policy regression |
+| selftest-v281.py | PASS — service maintenance mock and real loopback auth |
+| selftest-v282.py | PASS — bounded subprocess, redaction, real loopback auth/CSRF |
+| py_compile / node --check / bash -n | PASS |
+
+Test scope: no live HA1, real MediaMTX reconnect, real Docker/systemd integration, actual CPU sensor values, Safari/iPhone or 24h soak. Reconnect uses two PATCH changes (temporary close timeout and restoration) based on MediaMTX v1.21.4 source; may interrupt target twice. If restoration cannot be verified, reports failure, no retry; temporary close timeout may remain. Does not automatically remediate timestamp errors. Logs count only loaded bounded samples; no new background collector. No thermal throttling control or notification. No change to status.sh. Historical reports below refer to earlier releases.
+
+---
+
 # Mini NVR v2.8.2 — Test report
 
 Baseline: exact mini-nvr-2.8.1.zip. Changes: three UI files, new read-only system logs functions/route in server.py, version/docs, update message and tests. No changes to existing recording/event/playback policy, installer, status.sh or nginx. Old SHA manifests are historical; new unchanged manifest compares actual files against 2.8.1.

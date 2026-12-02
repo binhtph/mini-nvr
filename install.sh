@@ -140,6 +140,7 @@ for dest,value in ((target,p),(config/'storage.json',{'recordings':p['recordings
 PY
 cat > /etc/tmpfiles.d/mini-nvr.conf <<'EOF'
 f /run/camera-backup.lock 0600 root root -
+f /run/mini-nvr-maintenance.lock 0600 root root -
 EOF
 chmod 644 /etc/tmpfiles.d/mini-nvr.conf
 systemd-tmpfiles --create /etc/tmpfiles.d/mini-nvr.conf
@@ -196,6 +197,11 @@ done
 curl -fsS --max-time 5 http://127.0.0.1:8091/nvr/health | grep -q '"storageOK": true'
 # Copy the new UI, retain existing compose and .htpasswd. File bind mounts need recreate.
 install -m 644 "$SRC/web/index.html" "$WEB/html/index.html"
+release="$(cat "$SRC/VERSION")"
+[[ "$release" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]] || { echo 'Invalid VERSION'; false; }
+sed -i -E "s/(id=\"(releaseVersion|footerVersion)\">)[^<]*/\\1${release}/" "$WEB/html/index.html"
+grep -Fq "id=\"releaseVersion\">${release}</span>" "$WEB/html/index.html"
+grep -Fq "id=\"footerVersion\">${release}</span>" "$WEB/html/index.html"
 install -m 644 "$SRC/web/nvr.css" "$WEB/html/nvr.css"
 install -m 644 "$SRC/web/nvr.js" "$WEB/html/nvr.js"
 install -m 644 "$SRC/nginx.conf" "$WEB/nginx.conf"

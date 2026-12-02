@@ -69,6 +69,35 @@ def mtx(endpoint, payload=None):
 def disk(p):
     d=shutil.disk_usage(p); return {'total':d.total,'used':d.used,'free':d.free}
 
+def cpu_temperature(thermal_root=Path('/sys/class/thermal'),hwmon_root=Path('/sys/class/hwmon')):
+    """Linux sysfs millidegree Celsius; only identified CPU/SoC sensors.
+    Missing/invalid sensors are unavailable, not 0 C. No subprocess or writes.
+    """
+    readings=[]
+    def read(p):
+        try: return p.read_text().strip()
+        except (OSError,UnicodeError): return ''
+    def add(p,label,kind):
+        try: value=float(read(p))/1000
+        except ValueError: return
+        if math.isfinite(value) and -20<=value<=150:
+            readings.append({'celsius':round(value,1),'sensor':label[:100],'kind':kind})
+    for zone in sorted(thermal_root.glob('thermal_zone*')):
+        label=read(zone/'type'); name=label.lower()
+        if re.search(r'cpu|coretemp|x86_pkg_temp|k10temp|zenpower',name):
+            add(zone/'temp',label,'cpu')
+        elif re.search(r'(^|[-_])soc($|[-_])',name):
+            add(zone/'temp',label,'soc')
+    for hw in sorted(hwmon_root.glob('hwmon*')):
+        name=read(hw/'name').lower()
+        for inp in sorted(hw.glob('temp[0-9]*_input')):
+            label=read(inp.with_name(inp.name.replace('_input','_label')))
+            if name in ('coretemp','k10temp','zenpower','cpu_thermal','cpu-thermal') or re.search(r'cpu|^package id|^core [0-9]+$',label.lower()):
+                add(inp,name+(' / '+label if label else ''),'cpu')
+    cpu=[r for r in readings if r['kind']=='cpu']
+    selected=cpu or readings
+    return max(selected,key=lambda r:r['celsius']) if selected else None
+
 def atomic_json(path,value):
     tmp=path.with_suffix('.tmp'); fd=os.open(tmp,os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o600)
     with os.fdopen(fd,'w') as f: json.dump(value,f,indent=2); f.flush(); os.fsync(f.fileno())
@@ -124,7 +153,7 @@ def queue_service_restart(cfg,data):
         print('Web maintenance queued:',target,ident,flush=True)
         return j
 
-def service_inspect_mtx(cfg):
+def service_inspect_mtx(cfg,verify_bound=True):
     base=Path(cfg['state']).parent; root=Path(cfg['recordings']); mount=Path(cfg['mount'])
     # Validate the original project/storage, not merely a container name. Fail
     # closed if the SD card or bind has vanished. No repair or data deletion.
@@ -134,7 +163,7 @@ def service_inspect_mtx(cfg):
     m={x['Destination']:x['Source'] for x in d['Mounts']}
     if m.get('/recordings')!=str(root) or m.get('/mediamtx.yml')!=str(base/'mediamtx.yml'):
         raise Problem('MediaMTX không thuộc project hoặc bind mount không khớp.',409)
-    if d['State']['Running']:
+    if verify_bound and d['State']['Running']:
         bound=Path('/proc')/str(d['State']['Pid'])/'root/recordings'
         a,b=root.stat(),bound.stat()
         if (a.st_dev,a.st_ino)!=(b.st_dev,b.st_ino): raise Problem('MediaMTX đang dùng bind cũ; từ chối restart.',409)
@@ -1070,6 +1099,81 @@ class NVR:
                 else:
                     patch={k:v for k,v in desired.items() if k not in ('sourceOnDemandStartTimeout','sourceOnDemandCloseAfter') and actual[p].get(k)!=v}
                     if patch: mtx('/config/paths/patch/'+p,patch)
+    def reconnect_stream(self,data):
+        # Only existing named RTSP camera paths; never accept a URL or command.
+        path=data.get('path')
+        if not isinstance(path,str) or not re.fullmatch(r'cam[0-9]{2}(?:hd)?',path) or data.get('confirm')!='RECONNECT '+path:
+            raise Problem('Path hoặc xác nhận reconnect không hợp lệ.')
+        camera=path.removesuffix('hd')
+        with open(SERVICE_MAINT_LOCK,'r') as lock:
+            try: fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            except BlockingIOError: raise Problem('Đang có bảo trì khác.',409)
+            if service_job(self.cfg).get('state') in ('queued','running','unknown'):
+                raise Problem('Đang có tác vụ bảo trì hoặc chưa rõ kết quả.',409)
+            if not self.mode_lock.acquire(blocking=False): raise Problem('Đang đồng bộ chế độ ghi; thử lại sau.',409)
+            try:
+                if path not in self.paths or self.registry.get(camera,{}).get('archived'):
+                    raise Problem('Camera hoặc stream không tồn tại / đã archive.',404)
+                if time.monotonic()-getattr(self,'last_reconnect_at',-1000)<20:
+                    raise Problem('Chờ ít nhất 20 giây giữa các lần reconnect.',409)
+                endpoint='/config/paths/get/'+path
+                patch='/config/paths/patch/'+path
+                old=mtx(endpoint)
+                if old.get('name')!=path or not str(old.get('source','')).startswith(('rtsp://','rtsps://')):
+                    raise Problem('Chỉ hỗ trợ path RTSP tĩnh, tên chính xác.',409)
+                if type(old.get('record')) is not bool or type(old.get('sourceOnDemand')) is not bool:
+                    raise Problem('Không xác định được cấu hình ghi hình.',409)
+                if old['record']:
+                    self.guard()
+                    if disk('/')['free']<3*GIB or disk(self.root)['free']<2*GIB:
+                        raise Problem('Storage không đủ dung lượng an toàn.',409)
+                    # The sandboxed backend cannot reliably inspect /proc/PID/root.
+                    # No container restart or new bind occurs in this operation.
+                    if not service_inspect_mtx(self.cfg,verify_bound=False)['State']['Running']:
+                        raise Problem('MediaMTX không chạy.',409)
+                key='sourceOnDemandCloseAfter'; original=old.get(key)
+                if not isinstance(original,str) or not original:
+                    raise Problem('MediaMTX không trả về thời gian đóng nguồn.',409)
+                # v1.21.4 pathConfCanBeUpdated excludes this field: changing it
+                # recreates ONLY this path. Keep source, record, sourceOnDemand
+                # intact even if process exits before restoration. Two reloads.
+                alternate='11s' if original in ('10s','10.0s') else '10s'
+                self.last_reconnect_at=time.monotonic()
+                print('Web stream reconnect requested:',path,flush=True)
+                first_ok=False; restored=False
+                try:
+                    mtx(patch,{key:alternate})
+                    first_ok=mtx(endpoint).get(key)==alternate
+                    if first_ok: time.sleep(1.0)
+                except Problem: pass
+                finally:
+                    restore_at=time.time()
+                    try:
+                        mtx(patch,{key:original})
+                        after=mtx(endpoint)
+                        restored=all(after.get(k)==old.get(k) for k in (key,'source','record','sourceOnDemand','name'))
+                    except Problem: pass
+                if not restored:
+                    print('Web stream reconnect result:',path,'restore-unverified',flush=True)
+                    raise Problem('Chưa xác nhận cấu hình đã phục hồi; kiểm tra MediaMTX qua SSH. Không tự retry.',503)
+                if not first_ok:
+                    print('Web stream reconnect result:',path,'reset-unverified',flush=True)
+                    raise Problem('Cấu hình đã khôi phục nhưng chưa xác nhận lần reset; kiểm tra log, không tự retry.',503)
+            finally: self.mode_lock.release()
+            # Do not hold the recording policy lock during camera network wait.
+            # On-demand paths may legitimately stay idle until a reader returns.
+            deadline=time.monotonic()+(3 if old['sourceOnDemand'] else 15)
+            while time.monotonic()<deadline:
+                try:
+                    st=mtx('/paths/get/'+path)
+                    if path_online(st) and epoch(st.get('onlineTime') or st.get('readyTime'))>=restore_at:
+                        print('Web stream reconnect result:',path,'online',flush=True)
+                        return {'path':path,'state':'online','message':'Đã khôi phục cấu hình và xác nhận phiên RTSP mới online. Kiểm tra HLS/Recording riêng.'}
+                except Problem: pass
+                time.sleep(.5)
+            state='ondemand' if old['sourceOnDemand'] else 'unverified'
+            print('Web stream reconnect result:',path,state,flush=True)
+            return {'path':path,'state':state,'message':('Cấu hình đã khôi phục; mở Live View để kết nối OnDemand.' if state=='ondemand' else 'Cấu hình đã khôi phục nhưng chưa xác nhận RTSP online; xem log, không tự retry.')}
     def add_camera(self,data):
         if data.get('confirm')!='ADD': raise Problem('Cần xác nhận ADD.')
         label=str(data.get('label','')).strip(); channel=str(data.get('channel','')).strip()
@@ -1430,7 +1534,7 @@ class NVR:
             mode=next((m for m,pair in MODES.items() if tuple(x['record'] for x in streams)==pair and all(x['record'] is not None for x in streams)),None)
             cameras.append({'name':c,'channel':self.registry.get(c,{}).get('channel',9 if i==7 else i+1),'label':self.registry.get(c,{}).get('label',c.upper()),'dynamic':c in self.registry,'archived':bool(self.registry.get(c,{}).get('archived')),'hasHD':self.has_hd(c),**display_fields(self.registry.get(c,{})),'streams':streams,'mode':mode,'managed':settings['modes'].get(c),'bytes':sum(x['bytes'] for x in streams),'quotaGiB':settings['cameraGiB'].get(c,0)})
         forecast=self.forecast(rows,conf,cameras,settings,valid) if api and valid else {}
-        return {'forecast':forecast,'time':time.time(),'host':socket.gethostname(),'cpu':cpu,'cores':os.cpu_count(),'ram':{'total':mem['MemTotal'],'available':mem['MemAvailable'],'used':mem['MemTotal']-mem['MemAvailable']},'swap':{'total':mem['SwapTotal'],'used':mem['SwapTotal']-mem['SwapFree']},'load':os.getloadavg(),'uptime':float(Path('/proc/uptime').read_text().split()[0]),'rootDisk':disk('/'),'storageDisk':disk(self.root) if valid else None,'storageOK':valid,'storagePath':str(self.root),'hardGiB':self.hard,'settings':settings,'totalBytes':sum(r['allocated'] for r in rows),'fileCount':len(rows),'protectedCount':sum(r['protected'] for r in rows),'api':api,'cameras':cameras,'lastQuota':self.last_quota,'lastMode':self.last_mode,'events':self.events.status()}
+        return {'forecast':forecast,'time':time.time(),'host':socket.gethostname(),'cpu':cpu,'cpuTemperature':cpu_temperature(),'cores':os.cpu_count(),'ram':{'total':mem['MemTotal'],'available':mem['MemAvailable'],'used':mem['MemTotal']-mem['MemAvailable']},'swap':{'total':mem['SwapTotal'],'used':mem['SwapTotal']-mem['SwapFree']},'load':os.getloadavg(),'uptime':float(Path('/proc/uptime').read_text().split()[0]),'rootDisk':disk('/'),'storageDisk':disk(self.root) if valid else None,'storageOK':valid,'storagePath':str(self.root),'hardGiB':self.hard,'settings':settings,'totalBytes':sum(r['allocated'] for r in rows),'fileCount':len(rows),'protectedCount':sum(r['protected'] for r in rows),'api':api,'cameras':cameras,'lastQuota':self.last_quota,'lastMode':self.last_mode,'events':self.events.status()}
     def timeline(self,path,start,end):
         if path not in self.paths or not 0<end-start<=86401: raise Problem('Khoảng thời gian hoặc camera không hợp lệ.')
         rows=[r for r in self.scan() if r['path']==path and r['start']<end and r['start']+max(r['duration'],1)>start]
@@ -1972,6 +2076,9 @@ class Handler(BaseHTTPRequestHandler):
             if p=='/nvr/system/logs':
                 if not self.n.admin_session(self.admin_cookie(),True): raise Problem('Cần đăng nhập Admin để xem log.',403)
                 return self.send_data(system_logs(data))
+            if p=='/nvr/cameras/reconnect':
+                if not self.n.admin_session(self.admin_cookie(),True): raise Problem('Cần đăng nhập Admin để reconnect stream.',403)
+                return self.send_data(self.n.reconnect_stream(data))
             if p=='/nvr/system/restart':
                 if not self.n.admin_session(self.admin_cookie(),True): raise Problem('Cần đăng nhập Admin để restart dịch vụ.',403)
                 return self.send_data(queue_service_restart(self.n.cfg,data),status=202)

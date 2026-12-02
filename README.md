@@ -1,3 +1,46 @@
+# Mini NVR v2.8.3 — Stream Recovery & CPU Temperature (Release Candidate)
+
+## Upgrade từ v2.8.2 (ưu tiên phần này)
+
+- Reconnect SD/HD thủ công từ Live View (↻) hoặc System → Overview → Camera status (Reconnect). Chỉ stream RTSP được chọn; Admin + xác nhận, không tự reconnect hoặc tự retry. Mở Logs (≡) cạnh stream để lọc chính xác tên path, không gộp `cam10` với `cam10hd`.
+- System → Logs: bảng tổng hợp timestamp errors, recorder late sample, lỗi khác trên mẫu log MediaMTX đã tải (không phải tổng toàn bộ journal). Cảnh báo nếu HLS timestamp error, ≥10 late sample hoặc lỗi timestamp khác; không tự sửa/khởi động lại. Xem Backend logs cho các dòng `Web stream reconnect requested/result`.
+- CPU temperature xuất hiện cạnh CPU trên thanh summary, cùng System → Overview. Đọc Linux sysfs `/sys/class/thermal` và `/sys/class/hwmon`; ưu tiên sensor CPU được nhận diện, lấy giá trị cao nhất; fallback sensor SoC có nhãn riêng, không lấy GPU/SSD làm CPU. Giá trị °C cập nhật theo status 10s, không thêm polling, không cần lm-sensors. Không có cảm biến đọc được: N/A/—; màu xám. Xanh dưới 70°C, cam từ 70°C, đỏ từ 80°C (ngưỡng tham khảo UI, không phải giới hạn nhiệt của mọi CPU). Không tự shutdown/throttle; chưa lưu lịch sử nhiệt độ hoặc gửi cảnh báo ra ngoài.
+- Version footer và header dùng chung VERSION (installer điền cả hai, JS đồng bộ từ header); engine 2.7.3.1 là nhãn nền tảng giữ nguyên. status.sh Diagnostics 1.1 byte-identical.
+
+Sao lưu cấu hình và video quan trọng; chọn thời điểm cho phép gián đoạn backend/event. Upload ZIP vào /tmp/:
+
+```bash
+mkdir -p /tmp/mini-nvr-283
+unzip -o /tmp/mini-nvr-2.8.3.zip -d /tmp/mini-nvr-283
+cd /tmp/mini-nvr-283/mini-nvr
+sudo bash install.sh --project-dir /home/binh/mini-nvr
+```
+
+Không dùng upgrade-ui.sh: có API mới. Installer restart backend và tạo lại Web UI, không chủ động restart MediaMTX. Ctrl+F5; kiểm tra:
+
+```bash
+cd /home/binh/mini-nvr
+cat VERSION
+curl -fsS http://127.0.0.1:8091/nvr/health
+curl -fsS http://127.0.0.1:8091/nvr/status | python3 -c 'import json,sys; print(json.load(sys.stdin).get("cpuTemperature"))'
+systemctl is-active mini-nvr cron
+./status.sh --deep --since 10
+```
+
+Installed HTML: `$BASE/webui/html/index.html` (source: `web/index.html`). Nếu không có sensor, kiểm tra `for z in /sys/class/thermal/thermal_zone*; do echo "$z"; cat "$z/type" "$z/temp" 2>/dev/null; done`. Giá trị sysfs thường là milli°C. Không đổi quyền /sys hoặc ghi vào sensor. Rollback: `sudo bash /home/binh/mini-nvr/backend/rollback.sh` (xem snapshot thực tế).
+
+## Cơ chế Reconnect (MediaMTX 1.21.4)
+
+POST `/nvr/cameras/reconnect` với Admin cookie, X-NVR-Action và Origin check hiện có, path allowlist `camNN`/`camNNhd` tồn tại và không archive, confirm `RECONNECT <path>`. Dùng maintenance lock và mode lock; cooldown 20s, kiểm tra storage/mount cho path đang ghi. Không chạy shell tùy ý, không sửa URL hoặc codec. Dựa trên source MediaMTX 1.21.4 `internal/core/path_manager.go` (`pathConfCanBeUpdated`, `doReloadConf`): đổi `sourceOnDemandCloseAfter` tạm thời rồi khôi phục giá trị gốc bằng hai PATCH đúng path. Không thay đổi `record`, `sourceOnDemand` hoặc settings/mode của Mini NVR. Hai lần reload cấu hình có thể làm stream được chọn ngắt/reconnect hai lần; live, audio relay hoặc bản ghi event có thể gián đoạn ngắn. Các camera khác không chủ động reset; nghiệm thu trên HA1 để xác minh. Không dùng khi đang có upgrade/restart; không tự reconnect định kỳ. Mode lock được nhả trước khi chờ online. FFmpeg detector hiện có tự reconnect theo logic cũ; không thêm worker. Không đảm bảo mọi lỗi HLS được sửa bằng reconnect.
+
+UI chỉ thông báo `online` khi API cho thấy phiên mới online; `ondemand` khi cấu hình đã khôi phục nhưng chưa thấy phiên mới trên path OnDemand (mở Live View); `unverified` khi chưa xác nhận phiên mới. Không đồng nghĩa HLS/recorder đã hoạt động. Nếu PATCH/restore mất phản hồi, không tự retry; xem Backend log và kiểm tra path qua SSH. Có thể còn giá trị close timeout tạm thời nếu restore thất bại; `record`/`sourceOnDemand` không bị thao tác này sửa. Không xóa bản ghi. Không đổi MediaMTX image/firmware. Thiết kế dựa trên 1.21.4; chưa kiểm thử hành vi trên phiên bản MediaMTX khác.
+
+Nghiệm thu: khi CAM10 đang hoạt động, lưu ý khoảng gián đoạn; chọn Reconnect SD, xác minh `cam10` mới online, HLS xem được, Recording Mode vẫn EVENT_SD, software motion worker reconnect, tạo motion và kiểm tra file Playback. Sau đó thử HD; xác minh các camera còn lại không có path reset. Nếu lỗi timestamp quay lại, dùng Logs shortcut và lưu báo cáo, không restart hàng loạt. Kiểm tra nhiệt độ thực tế và không nhầm sensor SoC với CPU. Kiểm tra Safari/iPhone riêng.
+
+Kiểm thử xem TEST-RESULTS.md; manifest UNCHANGED-FROM-V282-SHA256SUMS dùng so sánh byte-for-byte với ZIP v2.8.2. Các manifest cũ chỉ để tham chiếu lịch sử. Chưa nghiệm thu HA1 thật; không khẳng định đã sửa nguyên nhân gốc timestamp. Tài liệu lịch sử bên dưới không thay thế hướng dẫn v2.8.3 ở trên.
+
+---
+
 # Mini NVR v2.8.2 — UI Polish + System Logs (Release Candidate)
 
 ## Nâng cấp v2.8.2 (ưu tiên hướng dẫn này)
