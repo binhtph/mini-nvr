@@ -1,5 +1,6 @@
 """Sign in as the disposable owner and watch the configured Generic Camera card."""
 import sys
+import time
 from playwright.sync_api import sync_playwright
 
 
@@ -17,21 +18,20 @@ def check(origin, executable):
         video = page.locator("hui-picture-entity-card video").first
         video.wait_for(state="attached",timeout=90000)
         print("Dashboard card has a video element",flush=True)
-        try:
-            video.evaluate("""v => new Promise((resolve,reject)=>{
-            const start=v.currentTime;
-            const timeout=setTimeout(()=>reject(Error('no frames')),65000);
-            function check(){if(v.videoWidth>0 && v.currentTime>start+0.2){
-                clearTimeout(timeout);v.removeEventListener('timeupdate',check);resolve();}}
-            v.addEventListener('timeupdate',check);check();
-            })""")
-        except Exception:
-            print("Dashboard video state", video.evaluate("""v=>({
-                ready:v.readyState, network:v.networkState, code:v.error?.code,
-                width:v.videoWidth, paused:v.paused, rtc:!!v.srcObject,
-                avc:v.canPlayType('video/mp4; codecs="avc1.42E01E"')
-            })"""),flush=True)
-            raise
+        # The HA card can replace its first video element when transport negotiation ends.
+        # Sample the current element and keep each baseline on that element itself.
+        deadline=time.monotonic()+75
+        while time.monotonic()<deadline:
+            if video.evaluate("""v=>{
+                const frames=v.getVideoPlaybackQuality().totalVideoFrames;
+                if (!v.videoWidth || !Number.isFinite(v.currentTime)) return false;
+                const baseline=v._labBaseline ??= {frames, time:v.currentTime};
+                return v.videoWidth>0 && frames>baseline.frames+1 && v.currentTime>baseline.time+0.2;
+            }"""):
+                break
+            time.sleep(0.4)
+        else:
+            raise TimeoutError("No advancing decoded frames in the current camera card")
         browser.close()
 
 
