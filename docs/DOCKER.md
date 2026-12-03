@@ -1,6 +1,6 @@
 # Docker lab
 
-The v2.9.2 integrations are opt-in. Take a snapshot before upgrading. [Home Assistant](INTEGRATIONS.md) · [Smart Live](SMART-LIVE.md) · [Camera, retention and video archives](OPERATIONS.md)
+The v2.9.2.1 integrations are opt-in. Take a snapshot before upgrading. [Home Assistant](INTEGRATIONS.md) · [Smart Live](SMART-LIVE.md) · [Camera, retention and video archives](OPERATIONS.md)
 
 Use Debian/Ubuntu with Docker Engine and Compose v2. Create a dedicated recording directory on a mounted writable filesystem and two private files containing separate viewer and administrator passwords (10–256 characters). Assign their absolute paths to RECORDINGS_DIR, VIEWER_PASSWORD_FILE and ADMIN_PASSWORD_FILE. Use an IANA timezone in TZ. Run from the repository root:
 

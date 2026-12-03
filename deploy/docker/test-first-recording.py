@@ -78,17 +78,60 @@ def main(address, secrets_dir):
                     print(f"Live player {quality}: {state}", file=sys.stderr)
                     print(f"Live responses: {live_responses[-16:]}", file=sys.stderr)
                     raise
+            stage = "G.711 must not show AUD green in the default HLS player"
+            audible = page.locator('#liveGrid .tile-flag.ok:text-is("AUD")')
+            page.wait_for_function("""() => state.status?.cameras[0]?.streams[1]?.tracks.includes('G711')""",
+                                   timeout=15000)
+            expect(audible).to_have_count(0)
+            video.evaluate("v => { v.muted = false; }")
+            expect(audible).to_have_count(0)
+            assert video.evaluate("v => v.webkitAudioDecodedByteCount === 0")
+
+            stage = "Smart Audio badge follows decoded AAC and mute"
+            page.locator("#liveAudio").click()
+            relay = page.frame_locator('#liveGrid iframe[src*="mini_nvr_audio"]').locator("video")
+            relay.wait_for(timeout=35000)
+            relay.evaluate("v => { v.muted = false; }")
+            expect(audible).to_be_visible(timeout=30000)
+            assert relay.evaluate("v => v.webkitAudioDecodedByteCount > 0")
+            relay.evaluate("v => { v.volume = 0; }")
+            expect(audible).to_have_count(0)
+            relay.evaluate("v => { v.volume = 1; }")
+            expect(audible).to_be_visible()
+            stage = "Smart Audio recovery after a real source reconnect"
+            relay.evaluate("v => { v.volume = 0.5; }")
+            with page.expect_response(lambda r: r.url.endswith("/nvr/audio/start") and r.status == 200, timeout=60000):
+                subprocess.run(["docker", "exec", os.environ["NVR_TEST_CONTAINER"], "curl", "-fsS",
+                    "-X", "PATCH", "-H", "Content-Type: application/json", "-d", '{"sourceOnDemand":false}',
+                    "http://127.0.0.1:9997/v3/config/paths/patch/cam01hd"], check=True, stdout=subprocess.DEVNULL)
+            expect(audible).to_be_visible(timeout=30000)
+            assert relay.evaluate("v => v.volume === 0.5 && v.webkitAudioDecodedByteCount > 0")
+            page.locator("#liveAudio").click()
+            expect(audible).to_have_count(0)
+            expect(page.locator('#liveGrid iframe[src*="/live/cam01hd/"]')).to_be_visible()
+
+            stage = "Smart Live explicitly reports a disabled WebRTC server"
+            page.route("**/nvr/live-options", lambda route: route.fulfill(json={"webrtcEnabled": False}))
+            page.locator("#liveProtocol").select_option("auto")
+            expect(page.locator("#liveGrid .hls-state").last).to_have_text("WebRTC chưa bật trên máy chủ")
+            expect(page.locator("#liveGrid .hls-state").first).to_have_text("HLS OK", timeout=30000)
+            page.unroute("**/nvr/live-options")
+
             stage = "WHEP with advancing decoded frames"
             page.locator("#liveProtocol").select_option("rtc")
             expect(page.locator("#liveGrid .hls-state").first).to_have_text("WebRTC OK", timeout=18000)
             rtc_video = page.frame_locator("#liveGrid iframe").locator("video")
             assert rtc_video.evaluate("(v) => v.videoWidth > 0 && v.currentTime > 0")
+            expect(audible).to_have_count(0)
+            rtc_video.evaluate("v => { v.muted = false; }")
+            expect(audible).to_be_visible()
             stage = "Language switch during Live View"
             page.evaluate("window.quickStartLive = document.querySelector('#liveGrid iframe')")
             expect(page.locator("html")).to_have_attribute("lang", "vi")
             page.locator("#uiLanguage").click()
             expect(page.locator("html")).to_have_attribute("lang", "en")
             assert page.evaluate("window.quickStartLive === document.querySelector('#liveGrid iframe')")
+            expect(audible).to_have_attribute("title", "Audio playing")
 
             stage = "One HLS fallback on WHEP signaling failure"
             attempts = []
@@ -104,6 +147,7 @@ def main(address, secrets_dir):
                     video?.videoWidth>0 && video.currentTime>0;
             }""", timeout=45000)
             assert attempts.count("POST") == 1
+            expect(audible).to_have_count(0)
             page.unroute("**/rtc/**")
             stage = "ICE media blocked after successful WHEP signaling"
             address_ip = ipaddress.IPv4Address(os.environ["NVR_TEST_ICE_IP"])

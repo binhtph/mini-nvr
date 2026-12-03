@@ -2,6 +2,12 @@
 
 Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiểm thử và phạm vi nghiệm thu được ghi riêng theo môi trường. [TEST-RESULTS.md](TEST-RESULTS.md)
 
+## v2.9.2.1
+
+- Badge AUD theo âm thanh của trình phát Live View. HLS bỏ track G.711 sẽ không báo AUD xanh.
+- Smart Audio thử phục hồi phiên AAC của đúng luồng sau khi MediaMTX đóng và mở lại đường camera. Journal ghi lý do relay dừng, gồm trường hợp FFmpeg thoát với mã 0.
+- Smart Live hiển thị WebRTC đang tắt hoặc mã HTTP WHEP. Standalone có lệnh chuẩn bị override để bật WebRTC trên IP LAN/VPN do quản trị viên chọn. [Smart Live](docs/SMART-LIVE.md)
+
 ## v2.9.2
 
 - Home Assistant nhận các entity chỉ đọc qua MQTT TLS. REC SD/HD dùng thời điểm cập nhật segment. Generic Camera dùng endpoint ảnh và video đã xác thực. [Thiết lập HA](docs/INTEGRATIONS.md)

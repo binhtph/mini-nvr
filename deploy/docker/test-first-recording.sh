@@ -42,10 +42,16 @@ done
 docker exec "$nvr" curl -fsS http://127.0.0.1:8091/nvr/ready >/dev/null
 for profile in sd hd; do
   size=160x96
-  if [[ "$profile" == hd ]]; then size=320x192; fi
+  audio_input=()
+  audio_codec=()
+  if [[ "$profile" == hd ]]; then
+    size=320x192
+    audio_input=(-re -f lavfi -i sine=frequency=440:sample_rate=8000)
+    audio_codec=(-c:a pcm_mulaw)
+  fi
   docker run -d --name "$name-$profile" --network "$network" --entrypoint ffmpeg mini-nvr:docker \
     -nostdin -v error -re -f lavfi -i "testsrc2=size=$size:rate=10" \
-    -t 300 -c:v libx264 -threads 1 -g 10 -bf 0 -f rtsp -rtsp_transport tcp \
+    "${audio_input[@]}" -t 600 -c:v libx264 -threads 1 -g 10 -bf 0 "${audio_codec[@]}" -f rtsp -rtsp_transport tcp \
     "rtsp://testcam:8554/test-$profile" >/dev/null
 done
 if ! docker run --rm --network "container:$name-camera" --entrypoint python3 mini-nvr:docker -c '
@@ -68,6 +74,7 @@ else:
   exit 1
 fi
 address=$(docker port "$nvr" 8088/tcp)
+export NVR_TEST_CONTAINER="$nvr"
 export NVR_TEST_ICE_IP
 NVR_TEST_ICE_IP=$(docker inspect "$nvr" --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}')
 "${NVR_TEST_PYTHON:-python3}" deploy/docker/test-first-recording.py "http://$address" "$work/secrets"

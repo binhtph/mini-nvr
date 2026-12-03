@@ -1,10 +1,10 @@
-# Mini NVR v2.9.2 — từ cài đặt đến bản ghi đầu tiên
+# Mini NVR v2.9.2.1 — từ cài đặt đến bản ghi đầu tiên
 
-Các tích hợp của v2.9.2 cần được quản trị viên bật. Tạo snapshot trước khi nâng cấp. [Home Assistant](INTEGRATIONS.md) · [Smart Live](SMART-LIVE.md) · [Camera, retention và backup video](OPERATIONS.md)
+Các tích hợp của v2.9.2.1 cần được quản trị viên bật. Tạo snapshot trước khi nâng cấp. [Home Assistant](INTEGRATIONS.md) · [Smart Live](SMART-LIVE.md) · [Camera, retention và backup video](OPERATIONS.md)
 
 [English](USER-GUIDE.en.md) · [README](../README.md) · [Kết quả kiểm thử](../TEST-RESULTS.md)
 
-Trang này hướng dẫn v2.9.2. Xem trạng thái nghiệm thu trước khi chọn gói cho máy đang vận hành. [Releases](https://github.com/binhtph/mini-nvr/releases)
+Trang này hướng dẫn v2.9.2.1. Xem trạng thái nghiệm thu trước khi chọn gói cho máy đang vận hành. [Releases](https://github.com/binhtph/mini-nvr/releases)
 
 ## Chọn cách chạy
 
@@ -24,7 +24,7 @@ Tải ZIP và `SHA256SUMS` từ cùng một bản phát hành rồi chạy trong
 
 ```bash
 sha256sum --strict -c SHA256SUMS
-unzip mini-nvr-2.9.2.zip
+unzip mini-nvr-2.9.2.1.zip
 cd mini-nvr
 cat VERSION
 ```

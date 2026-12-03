@@ -1923,10 +1923,21 @@ class NVR:
             if not r or not isinstance(token,str) or not hmac.compare_digest(token,r['token']): raise Problem('Phiên AAC đã hết hạn.',409)
             if stop:
                 self._audio_close(); return {'ok':True}
-            if r['process'].poll() is not None or r['until']<=time.monotonic():
-                self._audio_close(); raise Problem('AAC relay đã dừng.',409)
+            if self._expire_audio_relay():
+                raise Problem('AAC relay đã dừng.',409)
             r['until']=time.monotonic()+60
             return {'ok':True}
+    def _expire_audio_relay(self):
+        relay = self.audio_relay
+        if not relay:
+            return False
+        exit_code = relay['process'].poll()
+        if exit_code is None and relay['until'] > time.monotonic():
+            return False
+        reason = f'ffmpeg exit={exit_code}' if exit_code is not None else 'keepalive expired'
+        print('AAC relay stopped:', relay['path'], reason, flush=True)
+        self._audio_close()
+        return True
     def audio_worker(self):
         # Clear an orphaned reserved publisher after backend restart.
         with self.audio_lock:
@@ -1934,8 +1945,7 @@ class NVR:
         while True:
             time.sleep(5)
             with self.audio_lock:
-                r=self.audio_relay
-                if r and (r['until']<=time.monotonic() or r['process'].poll() is not None): self._audio_close()
+                self._expire_audio_relay()
     def event_worker(self):
         previous={}; checked=0.
         while True:
@@ -2127,6 +2137,10 @@ class Handler(BaseHTTPRequestHandler):
         u=urlsplit(self.path); p=u.path; q=parse_qs(u.query); val=lambda k,d=None:q.get(k,[d])[0]
         if self.command in ('GET','HEAD'):
             if p=='/nvr/live-health': return self.send_data({'alive':True})
+            if p=='/nvr/live-options':
+                try: enabled=mtx('/config/global/get').get('webrtc')
+                except Problem: enabled=None
+                return self.send_data({'webrtcEnabled':enabled if type(enabled) is bool else None})
             if p=='/nvr/storage-health': return self.send_data({'storageOK':self.n.storage_ok()})
             if p=='/nvr/camera-health':
                 online={x['name'] for x in mtx('/paths/list?itemsPerPage=100').get('items',[]) if path_online(x)}
