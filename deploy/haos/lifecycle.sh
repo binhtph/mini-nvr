@@ -47,7 +47,7 @@ boot() {
   local name=$1 ssh_port=$2 web_port=$3
   local forwards="hostfwd=tcp:127.0.0.1:$ssh_port-:22222,hostfwd=tcp:127.0.0.1:$web_port-:8123,hostfwd=tcp:127.0.0.1:$((web_port+100))-:80"
   local extra_nic=()
-  if [[ "$name" == target ]]; then
+  if [[ "$name" == source ]]; then
     extra_nic=(-nic "tap,model=virtio-net-pci,ifname=$ice_tap,script=no,downscript=no,mac=$ice_mac")
   fi
   qemu-img create -q -f qcow2 -F qcow2 -b "$work/haos_ova-18.4.qcow2" "$name.qcow2"
@@ -159,9 +159,9 @@ boot target "$target_ssh" "$target_web"
 wait_vm "$source_ssh" "$source_web"
 wait_vm "$target_ssh" "$target_web"
 echo 'PASS two clean HAOS OVA instances'
-ice_interface=$(guest "$target_ssh" "ha network info --raw-json" | jq -er --arg mac "$ice_mac" '.data.interfaces[] | select(((.mac // "") | ascii_downcase) == $mac) | .interface')
+ice_interface=$(guest "$source_ssh" "ha network info --raw-json" | jq -er --arg mac "$ice_mac" '.data.interfaces[] | select(((.mac // "") | ascii_downcase) == $mac) | .interface')
 [[ "$ice_interface" =~ ^[a-zA-Z0-9_-]+$ ]]
-guest "$target_ssh" "ha network update '$ice_interface' --ipv4-method static --ipv4-address '$ice_address/24' --ipv6-method disabled >/dev/null"
+guest "$source_ssh" "ha network update '$ice_interface' --ipv4-method static --ipv4-address '$ice_address/24' --ipv6-method disabled >/dev/null"
 timeout 15 ping -c 5 -W 2 "$ice_address" >/dev/null
 echo 'PASS isolated HAOS media link without QEMU UDP NAT'
 
@@ -257,14 +257,13 @@ for stream in sd hd; do
 done
 echo 'PASS both synthetic H.264 RTSP sources ready'
 run_fixture "$target_ssh" record
+browser_status=0
 if [[ -n "${NVR_BROWSER_PYTHON:-}" ]]; then
-  target_app=$(find_app "$target_ssh")
-  guest "$target_ssh" "docker port '$target_app' 8189/udp" | grep -Eq ':8189$'
-  guest "$target_ssh" "docker exec '$target_app' curl -fsS http://127.0.0.1:9997/v3/config/global/get" |
+  source_app=$(find_app "$source_ssh")
+  guest "$source_ssh" "docker port '$source_app' 8189/udp" | grep -Eq ':8189$'
+  guest "$source_ssh" "docker exec '$source_app' curl -fsS http://127.0.0.1:9997/v3/config/global/get" |
     jq -e --arg ip "$ice_address" '.webrtc == true and .webrtcIPsFromInterfaces == false and (.webrtcAdditionalHosts | index($ip) != null)' >/dev/null
-  target_active_web=$(/usr/bin/python3 "$scripts/haos-lab-auth.py" "$work" "$slug" "$((target_web+100))" "$target_web")
-  /usr/bin/python3 "$scripts/haos-lab-client.py" "$work" "$target_active_web" "$candidate" smoke
-  "$NVR_BROWSER_PYTHON" "$scripts/test-ingress-live.py" "$work" "$target_active_web" "$ice_address"
+  "$NVR_BROWSER_PYTHON" "$scripts/test-ingress-live.py" "$work" "$active_web" "$ice_address" || browser_status=$?
 fi
 
 guest "$source_ssh" 'ha backups new --name full-media-check --filename full-media-check.tar --homeassistant-exclude-database >/dev/null'
@@ -295,3 +294,4 @@ run_fixture "$target_ssh" readonly
 guest "$target_ssh" "ha apps stop $slug >/dev/null && umount '$media_dir'"
 start_app "$target_ssh"
 run_fixture "$target_ssh" reattached
+exit "$browser_status"
