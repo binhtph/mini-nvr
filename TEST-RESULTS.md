@@ -10,7 +10,7 @@ Tag `v2.9.1` trỏ tới commit `e0ad37b259affb4adeb855de771061a7cb1888a2`. Đã
 | Backup toàn hệ thống và kho chỉ đọc trên HAOS AMD64 | PASS | Bản backup toàn hệ thống chứa clip mẫu ở Media. Kho chỉ đọc làm Diagnostics báo lỗi lưu trữ. Tệp video không rơi vào `/data` và clip cũ phát lại sau khi gắn lại kho đọc/ghi. |
 | Manifest catalog | PASS | CI xác nhận App v2.9.1 và hai kiến trúc. Phạm vi diff chỉ gồm Mini NVR. [PR catalog](https://github.com/binhtph/ha-addons/pull/5) |
 | Supervisor trên HAOS ARM64 | NOT RUN | CI đã build, kiểm thử container và pull image ARM64. |
-| HA1 production | PASS | Chủ dự án xác nhận kiểm tra sau nâng cấp lên `2.9.1` và diễn tập rollback thành công về `2.9.0`. |
+| HA1 production | PASS | Sau diễn tập rollback về `2.9.0`, chủ dự án đã nâng lại lên `2.9.1`. Kiểm tra chỉ đọc xác nhận mount, bind, Storage Guard, trạng thái REC SD và phiên bản trong snapshot mới. EVENT HD của CAM09 vẫn **NOT RUN**. |
 
 ## HA1 production sau nâng cấp v2.9.1
 
@@ -19,6 +19,13 @@ Tag `v2.9.1` trỏ tới commit `e0ad37b259affb4adeb855de771061a7cb1888a2`. Đã
 - **PASS** kiểm tra chỉ đọc sau rollback do chủ dự án thực hiện. Runtime báo `2.9.0`, mount kho video khớp mount đã ghi nhận, bind MediaMTX khớp device/inode và Storage Guard báo `storageOK=true`. Cả 20 luồng SD/HD báo `ONLINE` tại thời điểm kiểm tra.
 - **PASS** trạng thái ghi tại thời điểm đọc. CAM02, CAM07, CAM08 và CAM09 có SD `record=true`, `online=true` và `recent=true`. CAM01 và CAM06 có cùng tín hiệu trên luồng HD liên tục. CAM09 giữ mode `SD_EVENT_HD` và đang ghi SD. Tất cả camera báo `event_active=0`, với CAM09 HD và CAM10 Event SD đều chưa ghi tại thời điểm đọc.
 - **NOT RUN** xác minh ghi và playback clip EVENT HD mới của CAM09 trong sự kiện tự nhiên, cũng như tính liên tục của REC SD xuyên suốt sự kiện. Lượt kiểm tra chỉ đọc trạng thái tại một thời điểm.
+
+### Kiểm tra chỉ đọc sau khi nâng lại v2.9.1
+
+- **PASS** theo output do chủ dự án cung cấp. Runtime báo `2.9.1`, mount kho video khớp cấu hình, `MEDIAMTX_BIND_OK=True` và Storage Guard báo `true`.
+- **PASS** tín hiệu REC SD tại thời điểm đọc cho CAM02, CAM07, CAM08 và CAM09. Cả bốn luồng SD có `record=True`, `online=True` và `recent=True`. CAM09 giữ mode `SD_EVENT_HD`. CAM10 có `recent=True` và `record=False` tại thời điểm đọc.
+- **PASS** kiểm tra phiên bản có trong snapshot mới. Snapshot `20261203-104428-IXB0AG` chứa `VERSION` là `2.9.0`.
+- **NOT RUN** kiểm tra ghi và phát clip EVENT HD mới của CAM09, cùng tính liên tục của REC SD xuyên suốt sự kiện tự nhiên. Output lần này chỉ gồm các luồng SD.
 
 Các kết quả v2.9.0 và xác nhận rollback dưới đây thuộc những lượt trước.
 
