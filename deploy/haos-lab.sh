@@ -13,9 +13,8 @@ image=ghcr.io/binhtph/mini-nvr-ha
 source_ssh=22221
 source_web=18080
 source_legacy_web=18123
-app_name=mini_nvr_handoff_lab
-slug=local_mini_nvr_handoff_lab
-app_path=/mnt/data/supervisor/apps/local/$app_name
+catalog_url=https://github.com/binhtph/ha-addons
+slug=cad69782_mini_nvr
 
 test -c /dev/kvm
 sudo chmod a+rw /dev/kvm
@@ -93,22 +92,19 @@ start_app() {
   guest "$port" "docker logs --tail 12 app_$slug 2>&1" | grep -iE 'mount|storage|invalid|fatal|not found|error' || true
   return 1
 }
-set_manifest() {
-  local port=$1 version=$2
-  sed -E "s/^slug: .+/slug: $app_name/;s/^version: .+/version: \"$version\"/" catalog.yaml |
-    guest "$port" "mkdir -p $app_path; cat > $app_path/config.yaml"
-  guest "$port" 'ha store reload >/dev/null'
-}
 verify_image() {
   local port=$1 expected=$2 expected_digest=$3
   guest "$port" "docker image inspect $image:$expected --format '{{json .RepoDigests}}'" |
     jq -e --arg ref "$image@$expected_digest" 'index($ref) != null' >/dev/null
   echo "PASS image $image:$expected $expected_digest"
 }
-curl -fsSL "https://raw.githubusercontent.com/binhtph/ha-addons/1547237c81b04490cf57e9c3dcbdd5a5a08fcf05/mini-nvr/config.yaml" > catalog.yaml
 boot source "$source_ssh" "$source_web" "$source_legacy_web"
 wait_vm "$source_ssh" "$source_web" "$source_legacy_web"
-set_manifest "$source_ssh" "$candidate"
+guest "$source_ssh" "ha store add '$catalog_url' >/dev/null && ha store reload >/dev/null"
+guest "$source_ssh" 'ha store apps --raw-json' |
+  jq -e --arg version "$candidate" --arg slug "$slug" \
+    'any((.data.addons // .data.apps)[]; .slug == $slug and .version_latest == $version and .available)' >/dev/null
+echo "PASS official catalog advertises Mini NVR $candidate"
 guest "$source_ssh" "ha store apps install $slug >/dev/null"
 jq -n --rawfile secret admin '{options:{admin_password:($secret|gsub("[[:space:]]";"")),quota_gib:2,direct_web:false,timezone:"Etc/UTC",log_level:"info"}}' |
   supervisor_post "$source_ssh" "/addons/$slug/options" | jq -e '.result == "ok"' >/dev/null

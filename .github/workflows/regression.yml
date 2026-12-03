@@ -1,4 +1,4 @@
-name: Mini NVR HAOS Ingress lab
+name: Mini NVR official catalog HAOS lab
 on: workflow_dispatch
 permissions:
   contents: read
@@ -15,5 +15,5 @@ jobs:
             curl -fsSL --connect-timeout 5 --max-time 30 --retry 2 --retry-all-errors \
               "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/deploy/$file" -o "deploy/$file"
           done
-      - name: Verify Supervisor install and Ingress through Home Assistant sign-in
+      - name: Verify official catalog install and Ingress through Home Assistant sign-in
         run: bash deploy/haos-lab.sh
