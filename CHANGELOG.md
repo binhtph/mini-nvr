@@ -5,7 +5,7 @@ Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiể
 ## v2.9.2.1
 
 - Live View hiện AUD xám khi luồng có track âm thanh và chưa phát tiếng, AUD xanh khi đang phát tiếng, và ẩn badge với luồng chỉ có video. Rê chuột lên AUD để xem codec nguồn của luồng SD hoặc HD đang xem.
-- Smart Audio thử phục hồi phiên AAC của đúng luồng sau khi MediaMTX đóng và mở lại đường camera. Journal ghi lý do relay dừng, gồm trường hợp FFmpeg thoát với mã 0.
+- Smart Audio thử phục hồi phiên AAC của đúng luồng sau khi MediaMTX đóng và mở lại đường camera. Khi RTSP chưa sẵn sàng, quá trình khôi phục thử lại trong giới hạn 20 giây và giữ mức âm lượng cùng trạng thái tắt tiếng. Journal ghi lý do relay dừng, gồm trường hợp FFmpeg thoát với mã 0.
 - Smart Live báo riêng lỗi WHEP, ICE và tình trạng đã kết nối ICE nhưng chưa có khung hình. Standalone có lệnh chuẩn bị override để bật WebRTC trên IP LAN/VPN do quản trị viên chọn. [Smart Live](docs/SMART-LIVE.md)
 
 ## v2.9.2

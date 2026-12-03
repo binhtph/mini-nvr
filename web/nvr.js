@@ -65,6 +65,7 @@ Header: SD/HD = kết nối · REC = file đang cập nhật · WAIT = đã bậ
 {0} · Codec nguồn {1} · Âm thanh đang phát|{0} · Source codec {1} · Audio playing
 {0} · Codec nguồn {1} · Âm thanh chưa phát|{0} · Source codec {1} · Audio not playing
 Đang khôi phục âm thanh…|Restoring audio…
+Nguồn RTSP {0} chưa sẵn sàng.|RTSP source {0} is not ready.
 WebRTC chưa bật trên máy chủ|WebRTC is disabled on the server
 ← Trang trước|← Previous page
 Trang sau →|Next page →
@@ -704,6 +705,11 @@ function markLivePlayer(frame,label){
  frame._logObserver?.disconnect();
  const doc=frame.contentDocument, msg=doc?.getElementById('message'), video=doc?.getElementById('video');
  if(!msg||!video)return;
+ if(frame._liveSound){
+   video.muted=frame._liveSound.muted;
+   video.volume=frame._liveSound.volume;
+   frame._liveSound=null;
+ }
  const updateAudio=watchLiveAudio(frame,video,msg);
  const render=()=>{
    const error=msg.textContent.trim();
@@ -958,9 +964,10 @@ function clearLiveAudio(frame){
  frame._liveAudioWatcher?.abort();
  setLiveAudioPlaying(frame,false);
 }
-function setLiveSource(frame,src){
+function setLiveSource(frame,src,sound=null){
  clearLiveAudio(frame);
  frame._logObserver?.disconnect();
+ frame._liveSound=sound;
  frame.src=src;
 }
 function watchLiveAudio(frame,video,message){
@@ -1125,13 +1132,8 @@ async function openLiveAudio(frame,generation,previousSound){
    return;
  }
  rtcPlayers.get(frame)?.();
- setLiveSource(frame,`/live/${result.path}/?autoplay=true&muted=${previousSound?.muted??false}`);
- if(previousSound){
-   frame.addEventListener('load',()=>{
-     const video=frame.contentDocument?.querySelector('video');
-     if(video)video.volume=previousSound.volume;
-   },{once:true});
- }
+ setLiveSource(frame,`/live/${result.path}/?autoplay=true&muted=${previousSound?.muted??false}`,previousSound);
+ refreshStatus();
  if(result.native){
    $('liveHint').textContent='AAC gốc · Nếu chưa có tiếng, nhấn biểu tượng loa trên player.';
    return;
@@ -1140,6 +1142,21 @@ async function openLiveAudio(frame,generation,previousSound){
  relay.timer=setInterval(()=>keepLiveAudio(frame,generation,relay),15000);
  audioRelay=relay;
  $('liveHint').textContent='AAC relay · Bấm biểu tượng loa trên video để nghe. Chỉ chuyển mã audio; hình và bản ghi gốc không đổi.';
+}
+async function recoverLiveAudio(frame,generation,sound){
+ let retryUntil;
+ while(generation===audioGeneration&&frame.isConnected){
+   try{
+     await openLiveAudio(frame,generation,sound);
+     return;
+   }catch(error){
+     if(error.status!==503)throw error;
+     const now=performance.now();
+     retryUntil??=now+20000;
+     if(now+2000>=retryUntil)throw error;
+   }
+   await new Promise(resolve=>setTimeout(resolve,2000));
+ }
 }
 async function keepLiveAudio(frame,generation,relay){
  if(audioRelay!==relay||relay.checking)return;
@@ -1160,7 +1177,7 @@ async function keepLiveAudio(frame,generation,relay){
    clearLiveAudio(frame);
    $('liveHint').textContent='Đang khôi phục âm thanh…';
    try{
-     await openLiveAudio(frame,generation,{muted:video?.muted??true,volume:video?.volume??1});
+     await recoverLiveAudio(frame,generation,{muted:video?.muted??true,volume:video?.volume??1});
    }catch(failure){
      if(generation===audioGeneration){notice(failure.message,true);renderLive();}
    }finally{

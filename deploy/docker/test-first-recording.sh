@@ -75,6 +75,7 @@ else:
 fi
 address=$(docker port "$nvr" 8088/tcp)
 export NVR_TEST_CONTAINER="$nvr"
+export NVR_TEST_HD_PUBLISHER="$name-hd"
 export NVR_TEST_ICE_IP
 NVR_TEST_ICE_IP=$(docker inspect "$nvr" --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}')
 "${NVR_TEST_PYTHON:-python3}" deploy/docker/test-first-recording.py "http://$address" "$work/secrets"

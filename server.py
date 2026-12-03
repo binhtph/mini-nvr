@@ -1873,7 +1873,8 @@ class NVR:
             probe=subprocess.run(['ffprobe','-v','error','-rtsp_transport','tcp','-show_entries','stream=codec_type,codec_name','-of','json','rtsp://127.0.0.1:8554/'+path],capture_output=True,timeout=25,check=True)
             tracks=json.loads(probe.stdout).get('streams',[])
             return next((t.get('codec_name') for t in tracks if t.get('codec_type')=='audio'),None)
-        except Exception: raise Problem('Không đọc được RTSP '+path+' trong 25 giây.',422)
+        except (OSError, subprocess.SubprocessError, ValueError):
+            raise Problem('Nguồn RTSP '+path+' chưa sẵn sàng.',503) from None
     def audio_start(self,data):
         c=data.get('camera'); quality=data.get('quality')
         if not isinstance(c,str) or c not in self.cams or quality not in ('sd','hd') or self.registry.get(c,{}).get('archived') or (quality=='hd' and not self.has_hd(c)): raise Problem('Stream không khả dụng.',409)

@@ -12,6 +12,8 @@ Phạm vi là checkout sau commit `e3a202a`, trên lab WSL2 AMD64. Docker dùng 
 
 Bản cập nhật trạng thái Live View đã qua test bố cục tám ô trên Chromium và Quick Start với Chrome/MediaMTX trên Docker AMD64. `selftest-ui.py` kiểm tra tooltip VI/EN, codec riêng của SD/HD và ẩn AUD khi danh sách track cập nhật còn video. `deploy/docker/test-first-recording.sh` kiểm tra luồng SD chỉ có video, AUD xám trên HLS HD có G.711 và AUD xanh khi relay AAC phát tiếng. Tooltip vẫn hiển thị G.711 của nguồn. Với WHEP HTTP 201 và UDP 8189 bị chặn, Auto phát HLS và báo ICE chưa kết nối. Hồi quy ghi SD, phát clip và tải MP4 đạt. Ảnh HA1 do chủ dự án cung cấp ghi nhận phiên 2.9.2.1 trước cập nhật này đang fallback HLS trên tám luồng HD. Nguyên nhân kết nối media trên HA1 chưa được xác minh.
 
+Hồi quy Smart Audio trên Docker WSL2 AMD64 dùng publisher RTSP tổng hợp. `deploy/docker/test-first-recording.sh` dừng publisher HD đến khi yêu cầu mở lại AAC thất bại, rồi khởi động lại publisher. Baseline `89aa43d` **FAIL** vì hết thời gian chờ phiên AAC mới. Bản sửa **PASS** bước khôi phục trên Chrome, gồm phiên mới, âm lượng `0.5`, trạng thái mở tiếng, AAC được giải mã và AUD xanh. `selftest-ui.py` **PASS** cho tooltip VI/EN và luồng chỉ có video. Smart Audio sau RTSP reconnect trên HA1 **NOT RUN**.
+
 ## HA1 production v2.9.2, lúc 15:28 ngày 03/12/2026
 
 - Báo cáo Quick do chủ dự án chạy có 10 camera, 20 path, `storageOK=True`, `FAIL=0`. Cam01 HD, cam06 HD, cam02 SD, cam07 SD, cam08 SD, cam09 SD và cam10 SD có cờ ghi cùng file mới gần thời điểm đọc.
