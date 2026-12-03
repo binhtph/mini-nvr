@@ -183,3 +183,6 @@ cd "$WEB"; docker compose -p camera-webui config --quiet; docker compose -p came
 for i in {1..15}; do curl -fsS --max-time 2 http://127.0.0.1:9997/v3/config/paths/list >/dev/null && break; sleep 1; done
 flock -u 9; exec 9>&-
 bash "$SRC/install.sh" --project-dir "$BASE"
+printf '\nOptional WebRTC setup (stage an override before applying it):\n'
+printf '  ip -br -4 addr show up\n  python3 %q --project-dir %q --lan-ip <LAN-or-VPN-IPv4>\n' "$SRC/standalone-webrtc.py" "$BASE"
+printf '  Repeat --lan-ip for additional LAN/VPN interfaces. See docs/SMART-LIVE.md in the installer bundle.\n'

@@ -8,12 +8,14 @@ mkdir "$work/media" "$work/secrets"
 for role in viewer admin; do openssl rand -hex 24 > "$work/secrets/${role}_password"; done
 export RECORDINGS_DIR="$work/media" ADMIN_PASSWORD_FILE="$work/secrets/admin_password"
 export VIEWER_PASSWORD_FILE="$work/secrets/viewer_password" TZ=Etc/UTC
+unset NVR_BIND_IP NVR_WEBRTC_HOSTS
 cat > "$work/compose.test.yaml" <<EOF
 services:
   nvr:
     image: mini-nvr:docker
     ports: !override
       - "127.0.0.1::8088"
+      - "127.0.0.1:8189:8189/udp"
     networks: [fixture]
 networks:
   fixture:
@@ -21,6 +23,13 @@ networks:
     name: $network
 EOF
 compose=(docker compose -p "$name" -f deploy/docker/compose.yaml -f "$work/compose.test.yaml")
+docker compose -f deploy/docker/compose.yaml config --format json | python3 -c '
+import json, sys
+service = json.load(sys.stdin)["services"]["nvr"]
+assert service["environment"]["MINI_NVR_WEBRTC_HOSTS"] == "127.0.0.1"
+assert any(p["target"] == 8189 and p["protocol"] == "udp" and p["host_ip"] == "127.0.0.1"
+           and str(p["published"]) == "8189" for p in service["ports"])
+'
 cleanup() {
   "${compose[@]}" down >/dev/null 2>&1 || true
   docker rm -f "$name-camera" "$name-sd" "$name-hd" >/dev/null 2>&1 || true
@@ -42,10 +51,16 @@ done
 docker exec "$nvr" curl -fsS http://127.0.0.1:8091/nvr/ready >/dev/null
 for profile in sd hd; do
   size=160x96
-  if [[ "$profile" == hd ]]; then size=320x192; fi
+  audio_input=()
+  audio_codec=()
+  if [[ "$profile" == hd ]]; then
+    size=320x192
+    audio_input=(-re -f lavfi -i sine=frequency=440:sample_rate=8000)
+    audio_codec=(-c:a pcm_mulaw)
+  fi
   docker run -d --name "$name-$profile" --network "$network" --entrypoint ffmpeg mini-nvr:docker \
     -nostdin -v error -re -f lavfi -i "testsrc2=size=$size:rate=10" \
-    -t 300 -c:v libx264 -threads 1 -g 10 -bf 0 -f rtsp -rtsp_transport tcp \
+    "${audio_input[@]}" -t 600 -c:v libx264 -threads 1 -g 10 -bf 0 "${audio_codec[@]}" -f rtsp -rtsp_transport tcp \
     "rtsp://testcam:8554/test-$profile" >/dev/null
 done
 if ! docker run --rm --network "container:$name-camera" --entrypoint python3 mini-nvr:docker -c '
@@ -68,6 +83,8 @@ else:
   exit 1
 fi
 address=$(docker port "$nvr" 8088/tcp)
+export NVR_TEST_CONTAINER="$nvr"
+export NVR_TEST_HD_PUBLISHER="$name-hd"
 export NVR_TEST_ICE_IP
 NVR_TEST_ICE_IP=$(docker inspect "$nvr" --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}')
 "${NVR_TEST_PYTHON:-python3}" deploy/docker/test-first-recording.py "http://$address" "$work/secrets"

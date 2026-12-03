@@ -1,13 +1,15 @@
-"""Play a synthetic SD stream through an authenticated Supervisor Ingress session."""
-import sys
+"""Decode WebRTC through Ingress, then exercise HLS fallback with UDP blocked."""
+import ipaddress
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from playwright.sync_api import sync_playwright
 
 
-def check(work, port):
+def check(work, port, ice_address):
     origin = f"http://127.0.0.1:{int(port)}"
     prefix = (work / f"prefix-{port}").read_text().strip().rstrip("/")
     cookie = (work / f"session-{port}").read_text().strip()
@@ -25,24 +27,43 @@ def check(work, port):
         page.goto(origin + prefix + "/", wait_until="domcontentloaded")
         page.locator('[data-tab="live"]').click()
         page.locator('#liveGrid iframe[data-camera="cam01"]').wait_for()
-        page.locator("#liveProtocol").select_option("auto")
-        # These VMs only forward the Web port. Auto must recover through the same Ingress prefix.
-        page.wait_for_function("""prefix => {
-            const frame=document.querySelector('#liveGrid iframe');
-            const video=frame?.contentDocument?.querySelector('video');
-            return frame?.contentWindow.location.pathname.startsWith(prefix + '/live/cam01/')
-                && video?.videoWidth > 0 && video.currentTime > 1;
-        }""", arg=prefix, timeout=75000)
-        video=page.frame_locator("#liveGrid iframe").locator("video")
-        start=video.evaluate("v => v.currentTime")
-        video.evaluate("(v, start) => new Promise((ok, fail) => {const timer=setTimeout(fail,8000); v.ontimeupdate=()=>{if(v.currentTime>start){clearTimeout(timer);ok();}};})",start)
-        assert requests == [201], "Expected one successful prefixed WHEP signaling request"
+        assert page.locator("#liveProtocol").input_value() == "auto"
+        page.get_by_text("WebRTC OK", exact=True).wait_for(timeout=45000)
+        page.wait_for_function("""() => {
+            const v=document.querySelector('#liveGrid iframe')?.contentDocument?.querySelector('video');
+            return v?.videoWidth > 0 && v.currentTime > 0.25;
+        }""", timeout=15000)
+        assert 201 in requests, "Expected WHEP signaling through the Ingress prefix"
+        print("PASS Supervisor Ingress: decoded WebRTC with automatically discovered ICE address", flush=True)
+
+        page.locator("#liveProtocol").select_option("hls")
+        requests.clear()
+        rule = ["OUTPUT", "-p", "udp", "-d", str(ipaddress.IPv4Address(ice_address)), "--dport", "8189", "-j", "DROP"]
+        subprocess.run(["iptables", "-I", *rule], check=True)
+        try:
+            page.locator("#liveProtocol").select_option("auto")
+            check_hls_fallback(page, prefix)
+            assert requests == [201], "Expected one successful prefixed WHEP signaling request"
+        finally:
+            subprocess.run(["iptables", "-D", *rule], check=True)
         browser.close()
+
+
+def check_hls_fallback(page, prefix):
+    page.wait_for_function("""prefix => {
+        const frame=document.querySelector('#liveGrid iframe');
+        const video=frame?.contentDocument?.querySelector('video');
+        return frame?.contentWindow.location.pathname.startsWith(prefix + '/live/cam01/')
+            && video?.videoWidth > 0 && video.currentTime > 1;
+    }""", arg=prefix, timeout=75000)
+    video = page.frame_locator("#liveGrid iframe").locator("video")
+    start = video.evaluate("v => v.currentTime")
+    video.evaluate("(v, start) => new Promise((ok, fail) => {const timer=setTimeout(fail,8000); v.ontimeupdate=()=>{if(v.currentTime>start){clearTimeout(timer);ok();}};})", start)
 
 
 if __name__ == "__main__":
     try:
-        check(Path(sys.argv[1]), sys.argv[2])
+        check(Path(sys.argv[1]), sys.argv[2], sys.argv[3])
     except Exception as error:
         # Browser exceptions may contain the private Ingress URL.
         raise SystemExit("Ingress Smart Live failed: " + type(error).__name__) from None

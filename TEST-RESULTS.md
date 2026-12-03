@@ -1,3 +1,38 @@
+# Kiểm thử v2.9.2.2
+
+## HA1 production sau khi áp dụng override trên v2.9.2.1
+
+Diagnostics Quick ngày 03/12/2026 do chủ dự án chạy sau khi áp dụng override. Báo cáo có `PASS=57`, `WARN=1`, `FAIL=0`. Cảnh báo thuộc các systemd unit khác của host.
+
+| Bài kiểm tra | Kết quả | Bằng chứng |
+|---|---|---|
+| Cấu hình ICE LAN và Tailscale | PASS | API Control trả `webrtc=true` và đủ hai IPv4 đã chọn. `ss` thấy UDP `*:8189` và signaling TCP `127.0.0.1:8889`. |
+| Ghi liên tục và Storage Guard | PASS | `storageOK=True`, mount và bind đúng, Storage Guard vừa chạy. CAM01 HD, CAM02 SD, CAM06 HD, CAM07 SD, CAM08 SD và CAM09 SD đều có `record=True` cùng file mới tại thời điểm đọc. |
+| Live WebRTC từ trình duyệt trên cả hai mạng | NOT RUN | Báo cáo chỉ có cấu hình và listener. Bài nghiệm thu cần xác nhận `WebRTC OK` và hình tiến trên một máy LAN và một máy Tailscale. |
+| CAM09 EVENT HD tự nhiên và playback | NOT RUN | ISAPI báo `READY` và `IDLE` tại thời điểm đọc. SD có file mới. Chưa có mẫu sự kiện HD mới hoặc kết quả phát clip trong báo cáo này. |
+
+## Kiểm thử ứng viên v2.9.2.1
+
+Phạm vi là checkout sau commit `e3a202a`, trên lab WSL2 AMD64. Docker dùng MediaMTX 1.21.4, luồng H.264/G.711 tổng hợp và Chrome.
+
+| Bài kiểm tra | Kết quả | Bằng chứng |
+|---|---|---|
+| AUD, Smart Audio và WebRTC | PASS | Image 2.9.2 gốc tái hiện AUD xanh trên HLS bỏ G.711. Ứng viên xác nhận badge chưa xanh trước relay, hiện khi giải mã AAC, tắt ở mức volume 0 và báo chưa phát tiếng khi quay về HLS không tiếng. Thay đổi thật trên path MediaMTX làm RTSP đóng, sau đó Web UI gọi lại audio/start và phát AAC với âm lượng cũ. Bài test mô phỏng WebRTC tắt, xác nhận thông báo và fallback HLS. Các lượt WHEP thật, chặn UDP/signaling, VI/EN, ghi SD, phát và tải MP4 cũng đạt. |
+| Standalone nâng cấp 2.9.2 → 2.9.2.1 và rollback | PASS | Cài thật trên fixture WSL2/systemd, kiểm tra VERSION, Header/Footer, Storage Guard và SHA-256 của mediamtx.yml. Override chỉ có hiệu lực sau khi tạo lại riêng MediaMTX. HTTP 8889 bind loopback, UDP 8189 bind đúng IP của lab. Bỏ override đưa WebRTC về trạng thái ban đầu, sau đó snapshot restore về 2.9.2. |
+| Hồi quy Event và Storage Guard | PASS | Self-test Audio/Admin, Software Motion qua idle/motion/post/fallback, nhiều nguồn ISAPI và MQTT Discovery trên Mosquitto TLS thật trong lab. |
+| Home Assistant Ingress | PASS | Fixture proxy trong Docker trên AMD64. Assets, Admin, HLS live, VOD, MP4 Range và snapshot đạt. |
+| HA1 production 2.9.2.1, Supervisor HAOS và ARM64 | NOT RUN | Báo cáo HA1 bên dưới thuộc 2.9.2. |
+
+Bản cập nhật trạng thái Live View đã qua test bố cục tám ô trên Chromium và Quick Start với Chrome/MediaMTX trên Docker AMD64. `selftest-ui.py` kiểm tra tooltip VI/EN, codec riêng của SD/HD và ẩn AUD khi danh sách track cập nhật còn video. `deploy/docker/test-first-recording.sh` kiểm tra luồng SD chỉ có video, AUD xám trên HLS HD có G.711 và AUD xanh khi relay AAC phát tiếng. Tooltip vẫn hiển thị G.711 của nguồn. Với WHEP HTTP 201 và UDP 8189 bị chặn, Auto phát HLS và báo ICE chưa kết nối. Hồi quy ghi SD, phát clip và tải MP4 đạt. Ảnh HA1 do chủ dự án cung cấp ghi nhận phiên 2.9.2.1 trước cập nhật này đang fallback HLS trên tám luồng HD. Nguyên nhân kết nối media trên HA1 chưa được xác minh.
+
+Hồi quy Smart Audio trên Docker WSL2 AMD64 dùng publisher RTSP tổng hợp. `deploy/docker/test-first-recording.sh` dừng publisher HD đến khi yêu cầu mở lại AAC thất bại, rồi khởi động lại publisher. Baseline `89aa43d` **FAIL** vì hết thời gian chờ phiên AAC mới. Bản sửa **PASS** bước khôi phục trên Chrome, gồm phiên mới, âm lượng `0.5`, trạng thái mở tiếng, AAC được giải mã và AUD xanh. `selftest-ui.py` **PASS** cho tooltip VI/EN và luồng chỉ có video. Smart Audio sau RTSP reconnect trên HA1 **NOT RUN**.
+
+## HA1 production v2.9.2, lúc 15:28 ngày 03/12/2026
+
+- Báo cáo Quick do chủ dự án chạy có 10 camera, 20 path, `storageOK=True`, `FAIL=0`. Cam01 HD, cam06 HD, cam02 SD, cam07 SD, cam08 SD, cam09 SD và cam10 SD có cờ ghi cùng file mới gần thời điểm đọc.
+- CAM09 ở `SD_EVENT_HD`, ISAPI `READY`/IDLE và SD ghi. HD có mốc file gần đây. Mẫu Quick chưa xác minh nội dung clip EVENT HD.
+- MediaMTX có `webrtc=false`. Hai yêu cầu WHEP báo upstream từ chối kết nối. Kho video dùng 19,56/20 GiB. CAM10 có 1.405 cảnh báo mẫu đến muộn ở recorder trong 1.500 dòng log cuối. Tín hiệu file gần đây xác nhận có ghi tại thời điểm đọc, còn tính liên tục của clip cần kiểm tra riêng.
+
 # Nghiệm thu v2.9.2
 
 Tag `v2.9.2` trỏ tới `70883091f6dc3b8e646be388dfae31859136431e`. ZIP tải từ GitHub có SHA-256 `da30adeef32a611474d48be5c2f2864799c11ffd8b135d19dc26b98041c74646`. Nội dung cả 125 tệp khớp từng blob của tag. [PR nguồn](https://github.com/binhtph/mini-nvr/pull/15) · [CI tag](https://github.com/binhtph/mini-nvr/actions/runs/47054185923)

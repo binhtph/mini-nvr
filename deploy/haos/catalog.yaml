@@ -1,0 +1,41 @@
+name: Mini NVR
+slug: mini_nvr
+description: RTSP camera recording, live view, events and playback
+version: "2.9.2.2"
+url: https://github.com/binhtph/mini-nvr
+image: ghcr.io/binhtph/mini-nvr-ha
+arch: [amd64, aarch64]
+stage: experimental
+startup: application
+boot: auto
+init: false
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:cctv
+panel_title: Mini NVR
+watchdog: "http://[HOST]:8099/nvr/live-health"
+hassio_api: true
+ports:
+  8088/tcp: null
+  8189/udp: 8189
+ports_description:
+  8189/udp: WebRTC media (LAN/VPN)
+map:
+  - type: media
+    read_only: false
+options:
+  admin_password: ""
+  viewer_password: ""
+  direct_web: false
+  quota_gib: 20
+  timezone: ""
+  log_level: info
+  webrtc_hosts: ""
+schema:
+  admin_password: password
+  viewer_password: password?
+  direct_web: bool
+  quota_gib: float(0.05,)
+  timezone: str?
+  log_level: list(debug|info|warn|error)
+  webrtc_hosts: str?

@@ -1,4 +1,4 @@
-# Triển khai và rollback Mini NVR v2.9.2
+# Triển khai và rollback Mini NVR v2.9.2.1
 
 Các tích hợp của v2.9.2 cần được quản trị viên bật. Tạo snapshot trước khi nâng cấp. [Home Assistant](docs/INTEGRATIONS.md) · [Smart Live](docs/SMART-LIVE.md) · [Camera, retention và backup video](docs/OPERATIONS.md)
 

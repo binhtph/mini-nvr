@@ -6,6 +6,8 @@ The catalog entry is in the binhtph/ha-addons repository under mini-nvr. A dedic
 
 After the catalog and image are approved, add https://github.com/binhtph/ha-addons in the App Store, refresh, install Mini NVR, configure an Admin password, quota and timezone, start and select Show in sidebar. Configure RTSP sources through Cameras. Test Basic Auth separately if enabling the optional direct port and viewer password. HA login permits viewing, while Mini NVR Admin is required for writes.
 
+WebRTC is enabled by default. Keep the App network mapping at UDP 8189 and allow it from the viewing network. The App discovers IPv4 addresses using Supervisor's read-only `default` role. Configure `webrtc_hosts` and restart the App if the browser reaches the host via an address that discovery misses. Auto falls back to HLS when the browser can reach Ingress but cannot reach the UDP media listener. [Smart Live](SMART-LIVE.md)
+
 ## HAOS acceptance in an isolated lab
 
 For 2.9.2, follow the real Supervisor lifecycle check with a staged image digest. It uses two new guests, App-only and full backups, synthetic SD/HD streams, the actual HA owner login, Ingress, and a rollback to 2.9.1. See [Release process](RELEASE-PROCESS.md#repeat-the-supervisor-gate). Để cấu hình Discovery và Generic Camera, xem [tích hợp Home Assistant](INTEGRATIONS.md).
