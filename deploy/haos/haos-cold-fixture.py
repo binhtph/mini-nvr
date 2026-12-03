@@ -80,6 +80,14 @@ def record_new():
     sd, hd = wait_for(ready_pair, "waiting for complete SD and HD segments", 110)
     playback(sd)
     playback(hd)
+    for row, dimensions in ((sd, "160x96"), (hd, "320x192")):
+        clip=base+"/nvr/file/"+row["id"]
+        size=subprocess.check_output(["ffprobe","-v","error","-select_streams","v:0",
+            "-show_entries","stream=width,height","-of","csv=s=x:p=0",clip],text=True,timeout=20).strip()
+        assert size==dimensions
+        frames=subprocess.check_output(["ffmpeg","-v","error","-i",clip,"-an","-frames:v","2",
+            "-f","framemd5","-"],timeout=20)
+        assert len({line.rsplit(b",",1)[-1] for line in frames.splitlines() if line.startswith(b"0,")})==2
     query = urlencode(dict(camera="cam01",provider="manual",
         start=datetime.fromtimestamp(started,timezone.utc).isoformat(),end=datetime.now(timezone.utc).isoformat()))
     gallery = api("/nvr/gallery?"+query)[0]["events"]

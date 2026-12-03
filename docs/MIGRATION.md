@@ -1,6 +1,6 @@
 # Migration and rollback
 
-The v2.9.2-rc.1 candidate uses opt-in settings. Upgrade in a lab with a pre-upgrade snapshot. [Home Assistant](INTEGRATIONS.md) · [Smart Live](SMART-LIVE.md) · [Camera, retention and video archives](OPERATIONS.md)
+The v2.9.2 integrations are opt-in. Take a snapshot before upgrading. [Home Assistant](INTEGRATIONS.md) · [Smart Live](SMART-LIVE.md) · [Camera, retention and video archives](OPERATIONS.md)
 
 Standalone continues to use fresh-install.sh on a dedicated new host, install.sh --project-dir for upgrade, and the installed backend/rollback.sh with the exact snapshot. See DEPLOYMENT.md. uninstall.sh removes verified registrations; review its prompts and preserve recordings.
 

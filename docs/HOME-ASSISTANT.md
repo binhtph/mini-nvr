@@ -8,6 +8,8 @@ After the catalog and image are approved, add https://github.com/binhtph/ha-addo
 
 ## HAOS acceptance in an isolated lab
 
+For 2.9.2, follow the real Supervisor lifecycle check with a staged image digest. It uses two new guests, App-only and full backups, synthetic SD/HD streams, the actual HA owner login, Ingress, and a rollback to 2.9.1. See [Release process](RELEASE-PROCESS.md#repeat-the-supervisor-gate). Để cấu hình Discovery và Generic Camera, xem [tích hợp Home Assistant](INTEGRATIONS.md).
+
 The local package builds from source. Extract its `mini_nvr_lab` directory under the lab's local Apps folder, then reload the store and install **Mini NVR Lab**. Use the `addons` share on HAOS. On the tested Supervised host, Supervisor 2026.11.0 reads `apps/local` under its data root. The lab slug keeps its App data separate from the catalog App. The recording path is shared with the catalog App, so use a lab with an isolated `/media/mini-nvr/recordings` directory. [Local App setup](https://contributors.home-assistant.io/apps/first-app/).
 
 1. Install the lab package for the version under test and run the Ingress checks below with a lab camera. Record HAOS and Supervisor versions, CPU architecture, displayed App version and image ID.

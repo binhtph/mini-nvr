@@ -13,15 +13,25 @@ def check(origin, executable):
         page.get_by_role("textbox").first.fill("lab_owner")
         page.locator('input[type="password"]').fill(password)
         page.locator('input[type="password"]').press("Enter")
+        print("Dashboard sign-in submitted",flush=True)
         video = page.locator("hui-picture-entity-card video").first
         video.wait_for(state="attached",timeout=90000)
-        video.evaluate("""v => new Promise((resolve,reject)=>{
+        print("Dashboard card has a video element",flush=True)
+        try:
+            video.evaluate("""v => new Promise((resolve,reject)=>{
             const start=v.currentTime;
             const timeout=setTimeout(()=>reject(Error('no frames')),65000);
             function check(){if(v.videoWidth>0 && v.currentTime>start+0.2){
                 clearTimeout(timeout);v.removeEventListener('timeupdate',check);resolve();}}
             v.addEventListener('timeupdate',check);check();
-        })""")
+            })""")
+        except Exception:
+            print("Dashboard video state", video.evaluate("""v=>({
+                ready:v.readyState, network:v.networkState, code:v.error?.code,
+                width:v.videoWidth, paused:v.paused, rtc:!!v.srcObject,
+                avc:v.canPlayType('video/mp4; codecs="avc1.42E01E"')
+            })"""),flush=True)
+            raise
         browser.close()
 
 

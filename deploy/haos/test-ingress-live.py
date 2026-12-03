@@ -1,5 +1,6 @@
 """Play a synthetic SD stream through an authenticated Supervisor Ingress session."""
 import sys
+import shutil
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -11,7 +12,8 @@ def check(work, port):
     prefix = (work / f"prefix-{port}").read_text().strip().rstrip("/")
     cookie = (work / f"session-{port}").read_text().strip()
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(args=["--autoplay-policy=no-user-gesture-required"])
+        browser = pw.chromium.launch(executable_path=shutil.which("google-chrome"),
+                                    args=["--autoplay-policy=no-user-gesture-required"])
         context = browser.new_context()
         context.add_cookies([{"name": "ingress_session", "value": cookie, "url": origin}])
         page = context.new_page()

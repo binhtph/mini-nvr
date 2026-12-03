@@ -2,6 +2,13 @@
 
 Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiểm thử và phạm vi nghiệm thu được ghi riêng theo môi trường. [TEST-RESULTS.md](TEST-RESULTS.md)
 
+## v2.9.2
+
+- Home Assistant nhận các entity chỉ đọc qua MQTT TLS. REC SD/HD dùng thời điểm cập nhật segment. Generic Camera dùng endpoint ảnh và video đã xác thực. [Thiết lập HA](docs/INTEGRATIONS.md)
+- Smart Live bổ sung Auto và WebRTC. Trình phát kiểm tra frame đã giải mã trước khi báo thành công và chuyển HLS khi Auto gặp lỗi. [Smart Live](docs/SMART-LIVE.md)
+- Camera Wizard kiểm tra hai luồng RTSP trước khi lưu. Event Gallery liên kết ảnh sự kiện với clip HD hoặc SD dự phòng. [Camera và gallery](docs/OPERATIONS.md)
+- Notification Center hỗ trợ webhook và ntfy. Retention có dry-run, bảo vệ clip và kiểm tra định danh volume trước khi xóa. Hàng đợi NAS/S3 đọc lại bản sao để đối chiếu SHA-256. [Retention và backup video](docs/OPERATIONS.md)
+
 ## v2.9.2-rc.1
 
 Bản thử nghiệm trong lab / Lab candidate. Adds TLS MQTT discovery, WHEP with a decoded-frame deadline, ONVIF profile preview, event stills and gallery, notification history, retention dry-run and verified NAS/S3 clip archives. Operator configuration enables outbound traffic, snapshot capture and automatic deletion. See TEST-RESULTS.md for the release gates.

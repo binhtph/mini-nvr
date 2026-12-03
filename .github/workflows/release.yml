@@ -58,3 +58,6 @@ jobs:
           out="$RUNNER_TEMP/nvr-release"
           python3 deploy/release/package.py --output-dir "$out"
           gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "Mini NVR $version" --notes-file CHANGELOG.md "$out/mini-nvr-$version.zip" "$out/SHA256SUMS" IMAGE-MANIFESTS.txt TEST-RESULTS.md
+  verify-staged-app:
+    needs: publish
+    uses: ./.github/workflows/haos-acceptance.yml
