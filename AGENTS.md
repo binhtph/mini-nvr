@@ -3,8 +3,8 @@
 ## Phiên bản và môi trường hiện tại
 
 - Bản bàn giao **2.9.1** bổ sung quản lý snapshot Standalone và dùng hai target Docker và Home Assistant App từ cùng Dockerfile. Catalog Mini NVR ở mức `experimental`. Kết quả Supervisor được ghi theo môi trường. [Release v2.9.1](https://github.com/binhtph/mini-nvr/releases/tag/v2.9.1) · [TEST-RESULTS.md](TEST-RESULTS.md)
-- `v2.8.3.1` là baseline đối chiếu và phiên bản rollback của lần nâng cấp HA1. Diagnostics 1.2 đã có trên CLI và Web UI từ baseline này. Engine nền là **2.7.3.1**, MediaMTX **1.21.4**. [ROADMAP.md](ROADMAP.md)
-- Phiên bản HA1 Standalone gần nhất do chủ dự án xác nhận là **2.9.0**. Các lần nghiệm thu production được ghi riêng với HAOS VM và ha2 Supervised. [TEST-RESULTS.md](TEST-RESULTS.md)
+- `v2.8.3.1` là baseline đối chiếu và là điểm rollback của đợt HA1 nâng cấp lên beta.3. Diagnostics 1.2 đã có trên CLI và Web UI từ baseline này. Engine nền là **2.7.3.1**, MediaMTX **1.21.4**. [ROADMAP.md](ROADMAP.md)
+- HA1 Standalone chạy **2.9.0** theo xác nhận gần nhất của chủ dự án, sau khi rollback thành công từ **2.9.1**. Kết quả production được ghi riêng với HAOS VM và ha2 Supervised. [Biên bản HA1 v2.9.1](TEST-RESULTS.md#ha1-production-sau-nâng-cấp-v291)
 
 ## Workspace và phạm vi
 

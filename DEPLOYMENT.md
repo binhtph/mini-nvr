@@ -1,8 +1,10 @@
 # Triển khai và rollback Mini NVR v2.9.1
 
-Gói bàn giao có ZIP và `SHA256SUMS`. Image phát hành Docker và Home Assistant App có manifest cho AMD64 và ARM64. Catalog Home Assistant ở mức `experimental`. Khi thử container, dùng kho video riêng của lab và ghi phiên bản/digest trong báo cáo. [Releases](https://github.com/binhtph/mini-nvr/releases) · [Kết quả kiểm thử](TEST-RESULTS.md#nghiệm-thu-v290)
+Gói bàn giao có ZIP và `SHA256SUMS`. Image phát hành Docker và Home Assistant App có manifest cho AMD64 và ARM64. Catalog Home Assistant ở mức `experimental`. Khi thử container, dùng kho video riêng của lab và ghi phiên bản/digest trong báo cáo. [Releases](https://github.com/binhtph/mini-nvr/releases) · [Kết quả kiểm thử](TEST-RESULTS.md#nghiệm-thu-v291)
 
-## HA1 production sau nâng cấp
+## Trạng thái HA1 production
+
+HA1 Standalone hiện chạy `2.9.0` theo xác nhận của chủ dự án, sau khi rollback thành công từ `2.9.1` bằng snapshot `20261203-101928-ynHgWy`. Kết quả `storageOK=true` trong biên bản được đo trên `2.9.1` trước rollback. [Kết quả HA1 v2.9.1](TEST-RESULTS.md#ha1-production-sau-nâng-cấp-v291)
 
 Chủ dự án đã backup ngoài máy và nâng cấp HA1 từ `2.8.3.1` lên `2.9.0-beta.3` theo mô hình Standalone ngày 03/12/2026. Kiểm tra chỉ đọc xác nhận runtime, mount và bind kho video, Storage Guard, trạng thái ghi và Event Provider. Snapshot đúng đợt nâng cấp chứa `2.8.3.1`. Theo dõi 24 giờ và EVENT HD tự nhiên của CAM09 được bỏ qua cho beta.3 và ghi **NOT RUN**. [Kết quả HA1 production](TEST-RESULTS.md#ha1-production-sau-nâng-cấp-v290-beta3--03122026)
 
@@ -50,7 +52,7 @@ Systemd unit, cron, compose, MediaMTX YAML và JSON runtime được tạo hoặ
 
 ## Rollback
 
-1. Dừng nghiệm thu khi version lệch, health/Storage Guard lỗi, mất ghi hình hoặc có hồi quy nghiêm trọng. Lưu bằng chứng đã lọc rồi xác định snapshot từ đúng lần nâng cấp. Kiểm tra `paths`, marker `was-active`/`was-enabled`, trạng thái mount và `VERSION` bên trong snapshot. Điểm quay về của HA1 sau lần cài beta.3 là `2.8.3.1`. [Bằng chứng snapshot HA1](TEST-RESULTS.md#ha1-production-sau-nâng-cấp-v290-beta3--03122026)
+1. Dừng nghiệm thu khi version lệch, health/Storage Guard lỗi, mất ghi hình hoặc có hồi quy nghiêm trọng. Lưu bằng chứng đã lọc rồi xác định snapshot từ đúng lần nâng cấp. Kiểm tra `paths`, marker `was-active`/`was-enabled`, trạng thái mount và `VERSION` bên trong snapshot. Lần rollback HA1 gần nhất đã về `2.9.0`. Dùng snapshot của lần nâng cấp tương ứng cho các đợt bảo trì sau. [Bằng chứng snapshot HA1](TEST-RESULTS.md#ha1-production-sau-nâng-cấp-v291)
 2. Nếu installer báo đã thử phục hồi khi lỗi, kiểm tra kết quả trước. Khi cần chạy tay, đặt `SNAPSHOT_DIR` tới snapshot đã xác minh dưới `$RUNTIME_DIR/backups/`, rồi chạy `sudo bash "$RUNTIME_DIR/backend/rollback.sh" "$SNAPSHOT_DIR"`. Ưu tiên snapshot chính xác. `backups/latest` chỉ dùng khi đã kiểm tra symlink trỏ đúng lần nâng cấp.
 3. Đối chiếu lại tệp, version, backend/UI, mount, cron, live, recording và Playback sau rollback. Snapshot phục hồi cấu hình/artefact được liệt kê và giữ bản sao cấu hình sau nâng cấp. Video đã xóa và các thay đổi qua MediaMTX runtime API cần xử lý riêng.
 
