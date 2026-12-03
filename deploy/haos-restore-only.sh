@@ -11,6 +11,8 @@ cleanup() {
 trap cleanup EXIT
 candidate=2.9.0-rc.1
 digest=sha256:bbf2787da0dc6159160be3c91ae872ed910e5cf94b283faba67d984904c78cd3
+baseline=2.9.0-beta.3
+baseline_digest=sha256:872715345edf540de4cece250c76b98a460bea2b6afda5bd9d854d7cec7f191b
 image=ghcr.io/binhtph/mini-nvr-ha
 source_ssh=22221
 target_ssh=22222
@@ -125,10 +127,12 @@ client() {
   python3 "$GITHUB_WORKSPACE/deploy/haos-lab-client.py" "$work" "$web_port" "$version" "$command"
 }
 verify_image() {
-  local port=$1 expected=$2 expected_digest=$3
+  local port=$1 expected=$2 expected_digest=$3 app
   guest "$port" "docker image inspect $image:$expected --format '{{json .RepoDigests}}'" |
     jq -e --arg ref "$image@$expected_digest" 'index($ref) != null' >/dev/null
-  echo "PASS image $image:$expected $expected_digest"
+  app=$(find_app "$port")
+  [[ "$(guest "$port" "docker exec '$app' cat /opt/mini-nvr/VERSION")" == "$expected" ]]
+  echo "PASS running App $image:$expected $expected_digest"
 }
 backup() {
   local port=$1 name=$2 backup_slug path
@@ -169,14 +173,21 @@ run_fixture() {
   guest "$1" "docker exec -i '$app' python3 - '$2'" < "$GITHUB_WORKSPACE/deploy/haos-cold-fixture.py"
 }
 
-set_manifest "$source_ssh" "$candidate"
+set_manifest "$source_ssh" "$baseline"
 guest "$source_ssh" "ha store apps install $slug >/dev/null"
 jq -n --rawfile secret admin '{options:{admin_password:($secret|gsub("[[:space:]]";"")),quota_gib:2,direct_web:false,timezone:"Etc/UTC",log_level:"info"}}' |
   supervisor_post "$source_ssh" "/addons/$slug/options" | jq -e '.result == "ok"' >/dev/null
 start_app "$source_ssh"
-verify_image "$source_ssh" "$candidate" "$digest"
+verify_image "$source_ssh" "$baseline" "$baseline_digest"
 run_fixture "$source_ssh" seed
 guest "$source_ssh" 'tar -C /mnt/data/supervisor/media/mini-nvr -cf - cam01' > media-fixture.tar
+backup "$source_ssh" before-update
+set_manifest "$source_ssh" "$candidate"
+guest "$source_ssh" "ha apps update $slug >/dev/null"
+start_app "$source_ssh"
+verify_image "$source_ssh" "$candidate" "$digest"
+run_fixture "$source_ssh" reattached
+echo "PASS Supervisor update from $baseline to $candidate preserves App configuration and media"
 backup "$source_ssh" cold-restore
 
 python3 - <<'PY'
@@ -237,3 +248,9 @@ for stream in sd hd; do
 done
 echo 'PASS both synthetic H.264 RTSP sources ready'
 run_fixture "$target_ssh" record
+
+set_manifest "$source_ssh" "$baseline"
+restore "$source_ssh" before-update
+verify_image "$source_ssh" "$baseline" "$baseline_digest"
+run_fixture "$source_ssh" reattached
+echo "PASS Supervisor rollback from $candidate to $baseline via pre-update backup"

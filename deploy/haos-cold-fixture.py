@@ -72,7 +72,6 @@ def record_new():
         return (sd_clip, hd_clip) if sd_clip and hd_clip else None
 
     started = time.time() - 1
-    assert api("/nvr/mode", {"camera": "cam01", "mode": "SD_EVENT_HD", "acceptHD": True, "confirm": "APPLY"})[0]["ok"]
     wait_for(idle_hd, "waiting for continuous SD", 60)
     assert api("/nvr/events/manual", {"camera": "cam01", "action": "start", "seconds": 180})[0]["ok"]
     wait_for(active_hd, "waiting for event HD", 60)
@@ -100,6 +99,7 @@ if mode == "seed":
         "confirm":"SAVE EVENT", "provider":"manual", "name":"Cold restore provider",
         "enabled":True, "mapping":{"cam01":"manual"}, "post":15,
     })
+    assert api("/nvr/mode", {"camera": "cam01", "mode": "SD_EVENT_HD", "acceptHD": True, "confirm": "APPLY"})[0]["ok"]
     path = Path("/media/mini-nvr/cam01") / f"{date}_00-00-10-000000_+0000.mp4"
     path.parent.mkdir(exist_ok=True, parents=True)
     subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","testsrc2=size=160x96:rate=10",
@@ -112,7 +112,7 @@ if mode == "seed":
 elif mode in {"restored", "reattached"}:
     status, _ = api("/nvr/status")
     camera = next(c for c in status["cameras"] if c["name"] == "cam01")
-    assert camera["label"] == "Cold restore fixture" and camera["hasHD"] and camera["managed"] == "OFF"
+    assert camera["label"] == "Cold restore fixture" and camera["hasHD"] and camera["managed"] == "SD_EVENT_HD"
     provider = next(p for p in status["events"]["sources"] if p["name"] == "Cold restore provider")
     assert provider["mapping"]["cam01"] == "manual" and provider["enabled"] and provider["connected"]
     time.sleep(5)
