@@ -4,6 +4,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3 python3
 COPY --from=stream /mediamtx /usr/local/bin/mediamtx
 WORKDIR /opt/mini-nvr
 COPY server.py cleanup.py status.sh VERSION nginx.conf ./
+COPY nvr_features ./nvr_features
 COPY web /usr/share/nginx/html
 COPY web/index.html /opt/mini-nvr/index.template.html
 RUN sed -i -E 's@error_log /var/log/nginx/error.log[^;]*;@error_log stderr warn;@' /etc/nginx/nginx.conf

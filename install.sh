@@ -79,7 +79,7 @@ install -d -o root -g root -m 700 "$BACKUPS" "$CONFIG" "$DEST" "$BASE/system"
 
 BACKUP=$(mktemp -d "$BACKUPS/$(date +%Y%m%d-%H%M%S)-XXXXXX")
 # Keep all backups outside the web root. A manifest distinguishes absent files.
-paths=("$BASE/README.md" "$BASE/TEST-RESULTS.md" "$BASE/backup-project.sh" "$BASE/resume-install.sh" "$BASE/uninstall.sh" "$BASE/VERSION" "$BASE/system" "$WEB/nginx.conf" "$WEB/html/index.html" "$WEB/html/nvr.css" "$WEB/html/nvr.js" "$DEST/server.py" "$DEST/cleanup.py" "$CONFIG" "$BASE/status.sh" "$BASE/cleanup.py" /etc/cron.d/camera-backup /etc/systemd/system/mini-nvr.service /etc/tmpfiles.d/mini-nvr.conf)
+paths=("$BASE/README.md" "$BASE/TEST-RESULTS.md" "$BASE/backup-project.sh" "$BASE/resume-install.sh" "$BASE/uninstall.sh" "$BASE/VERSION" "$BASE/system" "$WEB/nginx.conf" "$WEB/html/index.html" "$WEB/html/nvr.css" "$WEB/html/nvr.js" "$DEST/server.py" "$DEST/cleanup.py" "$DEST/nvr_features" "$CONFIG" "$BASE/status.sh" "$BASE/cleanup.py" /etc/cron.d/camera-backup /etc/systemd/system/mini-nvr.service /etc/tmpfiles.d/mini-nvr.conf)
 systemctl is-enabled --quiet mini-nvr.service && touch "$BACKUP/was-enabled" || true
 systemctl is-active --quiet mini-nvr.service && touch "$BACKUP/was-active" || true
 trap 'rc=$?; if [[ -f "$BACKUP/was-active" ]]; then systemctl start mini-nvr.service || true; fi; exit "$rc"' ERR
@@ -106,6 +106,8 @@ if [[ ! -e "$CONFIG/mini-nvr.json" && -f /etc/mini-nvr.json ]]; then install -m 
 install -m 700 "$SRC/cleanup.py" "$DEST/cleanup.py"
 install -m 700 "$SRC/cleanup.py" "$BASE/cleanup.py"
 install -m 755 "$SRC/status.sh" "$BASE/status.sh"
+install -d -m 700 "$DEST/nvr_features"
+install -m 600 "$SRC"/nvr_features/*.py "$DEST/nvr_features/"
 install -m 700 "$SRC/server.py" "$DEST/server.py"
 chmod 600 "$BASE/.env"
 find "$CONFIG" -maxdepth 1 -type f -name "*.json" -exec chmod 600 {} +

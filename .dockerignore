@@ -1,5 +1,7 @@
 **
 !server.py
+!nvr_features/
+!nvr_features/*.py
 !cleanup.py
 !status.sh
 !VERSION

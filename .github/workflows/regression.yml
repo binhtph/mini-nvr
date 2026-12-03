@@ -56,9 +56,9 @@ jobs:
             apt_opts+=(-o "Dir::Etc::sourcelist=$RUNNER_TEMP/nvr-ubuntu.sources" -o Dir::Etc::sourceparts=-)
           fi
           sudo apt-get "${apt_opts[@]}" update -qq
-          sudo env DEBIAN_FRONTEND=noninteractive apt-get "${apt_opts[@]}" install -y ffmpeg
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get "${apt_opts[@]}" install -y ffmpeg mosquitto mosquitto-clients
           python3 -m venv "$RUNNER_TEMP/nvr-tests"
-          "$RUNNER_TEMP/nvr-tests/bin/pip" install cryptography playwright
+          "$RUNNER_TEMP/nvr-tests/bin/pip" install cryptography playwright 'paho-mqtt<3'
           echo "$RUNNER_TEMP/nvr-tests/bin" >> "$GITHUB_PATH"
           sudo ln -sf "$(command -v google-chrome)" /usr/bin/chromium
       - name: Check package

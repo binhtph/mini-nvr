@@ -1083,6 +1083,9 @@ class NVR:
         if not self.settings_file.exists(): atomic_json(self.settings_file,self.settings)
         for f in self.cache.glob('*.tmp'): f.unlink(missing_ok=True)
         self.events=EventManager(self)
+        from nvr_features.discovery import Discovery
+        self.discovery = Discovery(self, mtx, atomic_json)
+        self.segment_evidence = ({}, 0)
     @property
     def cams(self): return sorted(set(self.legacy)|set(self.registry))
     def has_hd(self,c): return c in self.legacy or bool(self.registry.get(c,{}).get('hd'))
@@ -1505,6 +1508,11 @@ class NVR:
                     if i+1<len(group): dur=min(dur,max(0,group[i+1]['start']-r['start']))
                     r['duration']=dur
                 rows.extend(group)
+            newest = {}
+            for row in rows:
+                if row['size'] > 0:
+                    newest[row['path']] = max(newest.get(row['path'], 0), row['mtime'])
+            self.segment_evidence = (newest, time.monotonic())
             self.snapshot=sorted(rows,key=lambda r:r['start']); self.scan_at=time.monotonic(); return self.snapshot
     def find(self,key):
         if not re.fullmatch('[0-9a-f]{32}',str(key)): raise Problem('ID bản ghi không hợp lệ.')
@@ -2151,6 +2159,17 @@ class Handler(BaseHTTPRequestHandler):
                 except (ValueError,AssertionError,TypeError):raise Problem('Invalid webhook body')
                 return self.send_data(self.n.events.webhook(match[1],token,data))
             data=self.request_body()
+            if p=='/nvr/integration/mqtt':
+                if not self.n.admin_session(self.admin_cookie(), True):
+                    raise Problem('Admin session required', 403)
+                try:
+                    if 'enabled' in data:
+                        self.n.discovery.configure(data)
+                except ValueError as exc:
+                    raise Problem(str(exc))
+                cfg = self.n.discovery.config()
+                return self.send_data({k:cfg.get(k) for k in ('enabled','host','port','username','id')}
+                                      | {'status':self.n.discovery.message})
             if p=='/nvr/system/diagnostics':
                 if not self.n.admin_session(self.admin_cookie(),True): raise Problem('Cần đăng nhập Admin để chạy Diagnostics.',403)
                 return self.send_data(quick_diagnostics(self.n.cfg,data,self.n))
@@ -2225,6 +2244,7 @@ if __name__=='__main__':
     if args.service_action: raise SystemExit(execute_service_job(cfg,args.service_action))
     app=NVR(cfg); server=Server(('127.0.0.1',int(cfg.get('port',8091))),Handler); server.nvr=app
     if not args.no_worker:
+        threading.Thread(target=app.discovery.serve,daemon=True).start()
         threading.Thread(target=app.worker,daemon=True).start()
         threading.Thread(target=app.audio_worker,daemon=True).start()
         threading.Thread(target=app.events.listener,daemon=True).start()
