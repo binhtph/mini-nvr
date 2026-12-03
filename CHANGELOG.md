@@ -2,6 +2,10 @@
 
 Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiểm thử và phạm vi nghiệm thu được ghi riêng theo môi trường. [TEST-RESULTS.md](TEST-RESULTS.md)
 
+## Unreleased
+
+- Thêm `nvr-backup.py` cho Standalone để tạo, liệt kê, xóa và phục hồi snapshot cục bộ theo ID hoặc phiên bản. Phục hồi tạo thêm snapshot dự phòng của runtime hiện tại. [Hướng dẫn](DEPLOYMENT.md#quản-lý-snapshot-standalone)
+
 ## v2.9.0
 
 - Đóng gói Standalone, Docker và Home Assistant App từ nền v2.9.0-rc.1.

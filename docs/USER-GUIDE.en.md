@@ -100,6 +100,8 @@ Standalone prompts for a hard cap and maximum age at first install. The default 
 
 ## Backup, restore and move to another host
 
+For Standalone builds that include `nvr-backup.py`, use `sudo python3 "$RUNTIME_DIR/nvr-backup.py" list` or `create` to manage local snapshots. `restore`, `rollback` and `delete` take a snapshot ID or a saved version. Select the ID when a version has several snapshots. Restore and rollback ask for confirmation and save the current runtime before applying the selected snapshot. Use the encrypted project backup for off-host recovery and copy video separately. [Snapshot commands](../DEPLOYMENT.md#quản-lý-snapshot-standalone)
+
 | Backup | What it preserves | Restore |
 | --- | --- | --- |
 | Web UI → **Configuration** → **Export encrypted backup** | Camera entries, RTSP credentials, supported event provider configuration, modes, quotas and display ratios. Video, Web UI passwords, Admin hashes, event history and mount paths stay on the original system. | Open **Import backup**, choose the `.nvrbackup` and enter its password and Admin confirmation. Prefer an empty instance. Import can enable the saved recording modes. Check mappings and enable the required event sources. |

@@ -1,3 +1,17 @@
+# Snapshot Standalone — thay đổi chưa phát hành
+
+Ngày 03/12/2026. Checkout làm việc dựa trên `87de94d0b158f0c39b39feaf24fdfd235dbb6c76`. Bản đang phát triển giữ `VERSION` 2.9.0 trong lượt kiểm thử. Video và cấu hình dùng trong lab là fixture.
+
+| Hạng mục | Kết quả | Phạm vi |
+| --- | --- | --- |
+| Standalone trên WSL2 AMD64 | PASS | Chạy `bash install.sh --project-dir "$RUNTIME_DIR"` trên runtime fixture đang chạy 2.8.3.1. Kiểm tra health và VERSION sau nâng cấp. Chạy `exercise_snapshots()` trong `deploy/standalone/test-install.py` với systemd và Docker thật. `list`, `create`, xóa có xác nhận, restore và rollback theo ID, từ chối phiên bản trùng, checksum sai và khóa đang giữ đều đạt. |
+| Snapshot installer cũ và phục hồi khi lỗi | PASS | `nvr-backup.py rollback v2.8.3.1` chọn snapshot installer hợp lệ khi phiên bản là duy nhất. Đối chiếu runtime, service và SHA-256 của tệp giả trong kho ghi. Ca ép lỗi backend bằng snapshot fixture xác nhận tự phục hồi runtime trước thao tác. |
+| Regression backup và storage | PASS | `bash -n`, `selftest-paths.sh`, `selftest-lifecycle.py`, `selftest-backup-archive.py`, `selftest-config.py`, `selftest-platform.py`, `selftest-diagnostics.py`. Các self-test dùng fixture hoặc mock tùy phép thử. |
+| Cập nhật HAOS qua Supervisor | PASS | VM OVA 18.4 AMD64 trên WSL2/KVM, Core 2026.12.0 và Supervisor 2026.11.0. `ha apps update` từ beta.3 lên image công khai `2.9.0`, digest `sha256:a6ba54f6efa6e9b1b51393ab82ec554f5a3a51416c5190ac6b45d12c173f7a1d`. App chạy, kho ghi sẵn sàng, camera và Event Provider fixture được giữ, clip tổng hợp cũ vẫn phát qua MP4 Range. |
+| Rollback HAOS | NOT RUN | Lượt này chỉ kiểm tra cập nhật App theo phạm vi đã chốt. |
+
+Chủ dự án báo HA1 đã nâng cấp Standalone lên v2.9.0 thành công và quyết định bỏ qua rollback, ghi **NOT RUN**. Kết quả này do chủ dự án cung cấp. Toàn bộ thao tác kiểm thử ở trên diễn ra trong lab.
+
 # Nghiệm thu v2.9.0
 
 Tag `v2.9.0` trỏ tới commit `4db6bb04c0238ecf9a97e303a933acdcb5714185`. CI của tag đạt 8 job. ZIP đối chiếu từng tệp với blob Git và xác nhận VERSION, Header/Footer cùng checksum Web UI. [CI của tag](https://github.com/binhtph/mini-nvr/actions/runs/47006027419)

@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -66,6 +67,58 @@ def persisted(runtime):
     return hashes, json.loads((runtime / "config/mini-nvr.json").read_text())["adminHash"]
 
 
+def exercise_snapshots(runtime):
+    manager = runtime / "nvr-backup.py"
+    backups = runtime / "backups"
+    version = (runtime / "VERSION").read_text().strip()
+    latest = (backups / "latest").resolve()
+
+    def command(*args, answer="", success=True):
+        result = subprocess.run([sys.executable, manager, *args], input=answer, text=True, capture_output=True)
+        assert (result.returncode == 0) == success, result.stderr
+        return result.stdout + result.stderr
+
+    def create():
+        before = set(backups.iterdir())
+        command("create")
+        created, = set(backups.iterdir()) - before
+        return created
+
+    with tempfile.TemporaryDirectory(dir=runtime / "config") as fixture:
+        sample = Path(fixture) / "sample"
+        sample.write_text("saved")
+        first = create()
+        duplicate = create()
+        assert (backups / "latest").resolve() == latest
+        assert f"{first.name}\t{version}\tmanual" in command("list")
+        assert "Several snapshots" in command("restore", version, answer="RESTORE\n", success=False)
+        command("delete", duplicate.name, success=False)
+        assert duplicate.is_dir()
+        command("delete", duplicate.name, answer="DELETE\n")
+        assert not duplicate.exists()
+        sample.write_text("changed")
+        before = set(backups.iterdir())
+        command("restore", first.name, answer="RESTORE\n")
+        assert sample.read_text() == "saved"
+        recovery, = [p for p in set(backups.iterdir()) - before if p.name.startswith("before-restore-")]
+        command("rollback", recovery.name, answer="RESTORE\n")
+        assert sample.read_text() == "changed"
+        with tempfile.TemporaryDirectory(prefix=time.strftime("%Y%m%d-%H%M%S-"), dir=backups) as folder:
+            broken = Path(folder)
+            shutil.copytree(first, broken, dirs_exist_ok=True)
+            (broken / "sha256").unlink()  # Exercise failure recovery with a legacy-format snapshot.
+            paths = (broken / "paths").read_text().splitlines()
+            (broken / str(paths.index(str(runtime / "backend/server.py")))).write_text("raise SystemExit(1)\n")
+            result = command("restore", broken.name, answer="RESTORE\n", success=False)
+            assert "The prior runtime was recovered" in result, result
+            assert sample.read_text() == "changed"
+        (first / "sha256").write_text("corrupt\n")
+        assert "checksum" in command("restore", first.name, answer="RESTORE\n", success=False)
+        assert sample.read_text() == "changed"
+        health()
+    print("PASS Standalone snapshot create, list, confirmed delete, restore/rollback by ID, recovery on failure, ambiguous version and checksum rejection")
+
+
 if __name__ == "__main__":
     candidate = Path(__file__).resolve().parents[2]
     mode = sys.argv[1]
@@ -75,12 +128,19 @@ if __name__ == "__main__":
     runtime = Path(tempfile.mkdtemp(prefix="mini-nvr-install-", dir="/opt")) / "runtime"
     fresh(initial, runtime)
     verify(runtime, initial)
+    if mode == "candidate":
+        exercise_snapshots(runtime)
     if mode != "candidate":
         (runtime / "recordings/preservation.fixture").write_bytes(secrets.token_bytes(128))
         expected = persisted(runtime)
         subprocess.run(["bash", candidate / "install.sh", "--project-dir", runtime], check=True)
         verify(runtime, candidate)
         assert persisted(runtime) == expected
-        subprocess.run(["bash", runtime / "backend/rollback.sh", runtime / "backups/latest"], check=True)
+        if mode == "beta3":
+            previous = (initial / "VERSION").read_text().strip()
+            subprocess.run([sys.executable, runtime / "nvr-backup.py", "rollback", f"v{previous}"],
+                           input="RESTORE\n", text=True, check=True)
+        else:
+            subprocess.run(["bash", runtime / "backend/rollback.sh", runtime / "backups/latest"], check=True)
         verify(runtime, initial)
         assert persisted(runtime) == expected
