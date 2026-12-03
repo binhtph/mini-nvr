@@ -2,7 +2,7 @@
 
 ## Phiên bản và môi trường hiện tại
 
-- Bản bàn giao **2.9.0** dùng hai target Docker và Home Assistant App từ cùng Dockerfile. Catalog giữ mức `experimental`. RC đã công bố dưới dạng prerelease. Nghiệm thu Supervisor trên HAOS sạch được ghi riêng trong báo cáo của bản bàn giao. [Prerelease RC](https://github.com/binhtph/mini-nvr/releases/tag/v2.9.0-rc.1) · [TEST-RESULTS.md](TEST-RESULTS.md)
+- Bản bàn giao **2.9.0** dùng hai target Docker và Home Assistant App từ cùng Dockerfile. Catalog Mini NVR ở mức `experimental`. Kết quả cài, Ingress, nâng cấp và restore sạch qua Supervisor được ghi riêng theo môi trường. [Release v2.9.0](https://github.com/binhtph/mini-nvr/releases/tag/v2.9.0) · [TEST-RESULTS.md](TEST-RESULTS.md)
 - `v2.8.3.1` là baseline đối chiếu và phiên bản rollback của lần nâng cấp HA1. Diagnostics 1.2 đã có trên CLI và Web UI từ baseline này. Engine nền là **2.7.3.1**, MediaMTX **1.21.4**. [ROADMAP.md](ROADMAP.md)
 - Chủ dự án đã nâng cấp HA1 production lên beta.3 theo mô hình Standalone ngày 03/12/2026. Kiểm tra ngay sau nâng cấp và các mục `NOT RUN` của HA1 được ghi riêng với kết quả HAOS VM và ha2 Supervised. [TEST-RESULTS.md](TEST-RESULTS.md#ha1-production-sau-nâng-cấp-v290-beta3--03122026)
 

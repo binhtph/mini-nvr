@@ -4,7 +4,7 @@
 
 | Mốc | Phạm vi và điều kiện |
 |---|---|
-| A — đã phát hành beta.3 | Standalone, Docker và Home Assistant App đã qua CI của tag. Kiểm thử Docker recreate chạy trên AMD64 và ARM64. App beta.3 đã có trên catalog ở mức `experimental`. Phạm vi nghiệm thu thực tế và các bài còn mở được ghi bên dưới. |
+| A — đã phát hành v2.9.0 | Standalone, Docker và Home Assistant App đã qua CI của tag. Kiểm thử Docker recreate chạy trên AMD64 và ARM64. App có trên catalog ở mức `experimental`. Phạm vi nghiệm thu thực tế và các bài còn mở được ghi bên dưới. |
 | B | MQTT Discovery opt-in, LWT/TLS, retained cleanup, installation ID, entity chỉ đọc, CPU/cgroup/inode và status latency. Giữ MQTT event provider độc lập. |
 | C | WebRTC/WHEP experimental, first-frame và audio capability, fallback HLS một lần. Test H265/G711/AAC, Windows, Safari, VPN và Ingress. |
 | D | ONVIF discovery do Admin kích hoạt, giới hạn phạm vi/tải, wizard, event snapshot và gallery có quota/retention. |
@@ -20,8 +20,8 @@ Mỗi mốc sau A dùng nhánh riêng sau khi baseline mới đạt regression.
 | `v2.9.0-beta.1` | Candidate local của Milestone A. Kết quả build, regression và lab được lưu trong [TEST-RESULTS.md](TEST-RESULTS.md). |
 | `v2.9.0-beta.2` | Phiên bản fixture trong lab dùng để diễn tập nâng cấp và rollback của beta.1. |
 | `v2.9.0-beta.3` | Prerelease đã phát hành ngày 03/12/2026 theo giờ Việt Nam. GHCR có image AMD64 và ARM64 cho Docker và Home Assistant. Catalog ở mức `experimental`. HA1 đã nâng cấp Standalone. [Release beta.3](https://github.com/binhtph/mini-nvr/releases/tag/v2.9.0-beta.3) |
-| `v2.9.0-rc.1` | Prerelease. Regression Standalone và Docker, hai target image AMD64/ARM64 và lab rollback Docker đạt. Lượt bổ sung đạt cài App và restore qua Supervisor trên VM HAOS AMD64 chưa có image. [Nghiệm thu Supervisor](TEST-RESULTS.md#nghiệm-thu-supervisor-bổ-sung-cho-v290-rc1) |
-| `v2.9.0` | Ứng viên bàn giao. Phát hành stable sau khi xác minh luồng cài và khôi phục quan trọng, gồm Supervisor trên HAOS sạch. Catalog giữ mức `experimental`. [Kết quả](TEST-RESULTS.md#nghiệm-thu-v290) |
+| `v2.9.0-rc.1` | Prerelease. Regression Standalone và Docker, hai target image AMD64/ARM64 và lab rollback Docker đạt. Lượt bổ sung đạt cài App, Ingress, nâng cấp, rollback và restore qua Supervisor trên HAOS AMD64 sạch. [Nghiệm thu Supervisor](TEST-RESULTS.md#nghiệm-thu-supervisor-bổ-sung-cho-v290-rc1) |
+| `v2.9.0` | Stable. ZIP và image AMD64/ARM64 đã xác minh. Nghiệm thu HAOS AMD64 gồm cài App, Ingress, nâng cấp, rollback và restore sạch. Catalog ở mức `experimental`. [Bản phát hành](https://github.com/binhtph/mini-nvr/releases/tag/v2.9.0) · [Kết quả](TEST-RESULTS.md#nghiệm-thu-v290) |
 
 ## Nghiệm thu beta.3 và các bài còn mở
 
