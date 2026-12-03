@@ -10,7 +10,12 @@ Tag `v2.9.1` trỏ tới commit `e0ad37b259affb4adeb855de771061a7cb1888a2`. Đã
 | Backup toàn hệ thống và kho chỉ đọc trên HAOS AMD64 | PASS | Bản backup toàn hệ thống chứa clip mẫu ở Media. Kho chỉ đọc làm Diagnostics báo lỗi lưu trữ. Tệp video không rơi vào `/data` và clip cũ phát lại sau khi gắn lại kho đọc/ghi. |
 | Manifest catalog | PASS | CI xác nhận App v2.9.1 và hai kiến trúc. Phạm vi diff chỉ gồm Mini NVR. [PR catalog](https://github.com/binhtph/ha-addons/pull/5) |
 | Supervisor trên HAOS ARM64 | NOT RUN | CI đã build, kiểm thử container và pull image ARM64. |
-| HA1 production | NOT RUN | Chủ dự án đã xác nhận HA1 chạy v2.9.0 trong lượt trước. Lượt v2.9.1 chỉ dùng lab. |
+| HA1 production | PASS | Chủ dự án xác nhận kiểm tra sau nâng cấp lên `2.9.1` và rollback thành công về `2.9.0`. |
+
+## HA1 production sau nâng cấp v2.9.1
+
+- **PASS** kiểm tra chỉ đọc do chủ dự án thực hiện. Runtime báo `2.9.1`, endpoint health báo `storageOK=true` và snapshot được kiểm tra có ID `20261203-101928-ynHgWy`, chứa `VERSION` là `2.9.0`.
+- **PASS** rollback production theo xác nhận của chủ dự án. HA1 được phục hồi từ `2.9.1` về `2.9.0` bằng snapshot `20261203-101928-ynHgWy`.
 
 Các kết quả v2.9.0 và xác nhận rollback dưới đây thuộc những lượt trước.
 
