@@ -1,6 +1,8 @@
 """Initialize container-owned state, then hand PID supervision to supervisord."""
 import hashlib
 import html
+import http.client
+import ipaddress
 import json
 import math
 import os
@@ -21,12 +23,48 @@ data = Path('/data')
 if not mount_identity(data):
     raise SystemExit('Persistent /data mount required')
 opts = json.loads((data/'options.json').read_text()) if ha else {}
+
+def webrtc_hosts():
+    configured = opts.get('webrtc_hosts') if ha else os.environ.get('MINI_NVR_WEBRTC_HOSTS')
+    if configured:
+        candidates = configured.split(',')
+    elif ha and (token := os.environ.get('SUPERVISOR_TOKEN')):
+        connection = http.client.HTTPConnection('supervisor', timeout=3)
+        try:
+            connection.request('GET', '/network/info', headers={'Authorization': 'Bearer '+token})
+            response = connection.getresponse()
+            if response.status != 200:
+                print('WebRTC: Supervisor network discovery unavailable.', flush=True)
+                return []
+            interfaces = json.load(response)['data']['interfaces']
+            candidates = [address for interface in interfaces
+                          if interface.get('enabled') and interface.get('connected')
+                          for address in (interface.get('ipv4') or {}).get('address', [])]
+        except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError):
+            print('WebRTC: Supervisor network discovery unavailable.', flush=True)
+            return []
+        finally:
+            connection.close()
+    else:
+        return []
+
+    hosts = []
+    for value in candidates:
+        try:
+            address = ipaddress.ip_interface(value.strip()).ip
+        except ValueError:
+            continue
+        if address.version == 4 and not (address.is_unspecified or address.is_multicast or address.is_link_local):
+            hosts.append(str(address))
+    return list(dict.fromkeys(hosts))
+
 timezone = opts.get('timezone') or os.environ.get('TZ') or 'Etc/UTC'
 ZoneInfo(timezone)
 os.environ['TZ'] = timezone
 page = Path('index.template.html').read_text()
 label = html.escape(timezone, quote=True)
-page = page.replace('<head>', '<head><meta name="nvr-timezone" content="'+label+'">').replace('GMT+7',label)
+page = page.replace('<head>', '<head><meta name="nvr-timezone" content="'+label+'">'
+                    '<meta name="nvr-live-protocol" content="auto">').replace('GMT+7',label)
 Path('/usr/share/nginx/html/index.html').write_text(page)
 level = opts.get('log_level', 'info')
 if level not in {'debug','info','warn','error'}:
@@ -72,6 +110,8 @@ atomic_json(target,cfg)
 for lock in ['/run/camera-backup.lock','/run/mini-nvr-maintenance.lock']:
     Path(lock).touch()
 mtx = Path('mediamtx.yml').read_text().replace('logLevel: info','logLevel: '+level).replace('/recordings/%path',str(root)+'/%path')
+if hosts := webrtc_hosts():
+    mtx += '\nwebrtcIPsFromInterfaces: false\nwebrtcAdditionalHosts: '+json.dumps(hosts)+'\n'
 (runtime/'mediamtx.yml').write_text(mtx)
 base = Path('nginx.conf').read_text()
 if not ha or opts.get('direct_web',False):

@@ -5,9 +5,11 @@ services:
     init: false
     restart: "on-failure:3"
     ports:
-      - "127.0.0.1:8088:8088"
+      - "${NVR_BIND_IP:-127.0.0.1}:8088:8088"
+      - "${NVR_BIND_IP:-127.0.0.1}:8189:8189/udp"
     environment:
       MINI_NVR_RUNTIME: docker
+      MINI_NVR_WEBRTC_HOSTS: ${NVR_WEBRTC_HOSTS:-${NVR_BIND_IP:-127.0.0.1}}
       TZ: ${TZ:-Etc/UTC}
     volumes:
       - config:/data

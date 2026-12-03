@@ -18,9 +18,11 @@ OVERRIDE = "docker-compose.override.yml"
 OTHER_OVERRIDES = ("compose.override.yaml", "compose.override.yml", "docker-compose.override.yaml")
 
 
-def stage(runtime, address):
-    if not isinstance(address, ipaddress.IPv4Address) or not any(address in network for network in LAN_NETWORKS):
-        raise ValueError("Choose a private LAN or VPN IPv4 address.")
+def stage(runtime, addresses):
+    addresses = list(dict.fromkeys(addresses))
+    if not addresses or any(not isinstance(address, ipaddress.IPv4Address) or
+                            not any(address in network for network in LAN_NETWORKS) for address in addresses):
+        raise ValueError("Choose one or more private LAN or VPN IPv4 addresses.")
     if not runtime.is_absolute() or runtime.resolve() != runtime or not (runtime / ".fresh-nvr").is_file():
         raise ValueError("Choose the absolute path of an installed Standalone runtime.")
     interfaces = json.loads(subprocess.check_output(["ip", "-j", "-4", "address", "show", "up"]))
@@ -28,8 +30,8 @@ def stage(runtime, address):
         info["local"] for interface in interfaces for info in interface.get("addr_info", [])
         if "local" in info
     }
-    if str(address) not in local:
-        raise ValueError("The selected IPv4 address is not assigned to an active interface on this host.")
+    if any(str(address) not in local for address in addresses):
+        raise ValueError("Every selected IPv4 address must belong to an active interface on this host.")
 
     target = runtime / OVERRIDE
     if any(os.path.lexists(runtime / name) for name in OTHER_OVERRIDES) or target.is_symlink():
@@ -39,10 +41,10 @@ def stage(runtime, address):
         "MTX_WEBRTC": "true",
         "MTX_WEBRTCADDRESS": "127.0.0.1:8889",
         "MTX_WEBRTCENCRYPTION": "false",
-        "MTX_WEBRTCLOCALUDPADDRESS": f"{address}:8189",
+        "MTX_WEBRTCLOCALUDPADDRESS": f"{addresses[0]}:8189" if len(addresses) == 1 else ":8189",
         "MTX_WEBRTCLOCALTCPADDRESS": "",
         "MTX_WEBRTCIPSFROMINTERFACES": "false",
-        "MTX_WEBRTCADDITIONALHOSTS": str(address),
+        "MTX_WEBRTCADDITIONALHOSTS": ",".join(map(str, addresses)),
     }
     content = prefix + "services:\n  mediamtx:\n    environment:\n"
     content += "".join(f"      {key}: {json.dumps(value)}\n" for key, value in env.items())
@@ -71,7 +73,8 @@ def stage(runtime, address):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project-dir", required=True, type=Path)
-    parser.add_argument("--lan-ip", required=True, type=ipaddress.ip_address)
+    parser.add_argument("--lan-ip", required=True, action="append", type=ipaddress.ip_address,
+                        help="Reachable LAN or VPN address. Repeat for multiple networks.")
     args = parser.parse_args()
     try:
         target = stage(args.project_dir, args.lan_ip)

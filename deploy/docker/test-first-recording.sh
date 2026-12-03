@@ -8,12 +8,11 @@ mkdir "$work/media" "$work/secrets"
 for role in viewer admin; do openssl rand -hex 24 > "$work/secrets/${role}_password"; done
 export RECORDINGS_DIR="$work/media" ADMIN_PASSWORD_FILE="$work/secrets/admin_password"
 export VIEWER_PASSWORD_FILE="$work/secrets/viewer_password" TZ=Etc/UTC
+unset NVR_BIND_IP NVR_WEBRTC_HOSTS
 cat > "$work/compose.test.yaml" <<EOF
 services:
   nvr:
     image: mini-nvr:docker
-    ports: !override
-      - "127.0.0.1::8088"
     networks: [fixture]
 networks:
   fixture:

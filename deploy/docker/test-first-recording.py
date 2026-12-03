@@ -44,6 +44,8 @@ def main(address, secrets_dir):
             page.goto(address, wait_until="domcontentloaded")
             expect(page.locator("#releaseVersion")).to_have_text(version)
             expect(page.locator("#footerVersion")).to_have_text(version)
+            expect(page.locator("#liveProtocol")).to_have_value("auto")
+            page.locator("#liveProtocol").select_option("hls")
 
             stage = "Admin login and camera registration"
             page.locator("#adminSession").click()
@@ -179,9 +181,14 @@ def main(address, secrets_dir):
             stage = "ICE media blocked after successful WHEP signaling"
             address_ip = ipaddress.IPv4Address(os.environ["NVR_TEST_ICE_IP"])
             assert address_ip.is_private and not address_ip.is_loopback
-            rule = ["OUTPUT", "-p", "udp", "-d", str(address_ip), "--dport", "8189", "-j", "DROP"]
-            subprocess.run(["sudo", "iptables", "-I", *rule], check=True)
+            # Docker can forward the host listener using DNAT or a userland proxy.
+            rules = [["OUTPUT", "-p", "udp", "-d", str(ip), "--dport", "8189", "-j", "DROP"]
+                     for ip in (address_ip, urlsplit(address).hostname)]
+            installed_rules = []
             try:
+                for rule in rules:
+                    subprocess.run(["sudo", "iptables", "-I", *rule], check=True)
+                    installed_rules.append(rule)
                 page.locator("#liveProtocol").select_option("hls")
                 with page.expect_response(lambda r: "/rtc/" in r.url and r.request.method=="POST" and r.status==201):
                     page.locator("#liveProtocol").select_option("auto")
@@ -193,7 +200,8 @@ def main(address, secrets_dir):
                 expect(page.locator("#liveGrid .hls-state").last).to_have_text("ICE connection failed")
                 expect(audio_badge).to_have_attribute("title", "HD · Source codec G.711 · Audio not playing")
             finally:
-                subprocess.run(["sudo", "iptables", "-D", *rule], check=True)
+                for rule in installed_rules:
+                    subprocess.run(["sudo", "iptables", "-D", *rule], check=True)
             stage = "Continuous SD recording"
             page.locator('[data-tab="settings"]').click()
             row = page.locator("tr:has(#mode-cam01)")

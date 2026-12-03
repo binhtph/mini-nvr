@@ -2,7 +2,13 @@
 
 Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiểm thử và phạm vi nghiệm thu được ghi riêng theo môi trường. [TEST-RESULTS.md](TEST-RESULTS.md)
 
-## v2.9.2.1
+## v2.9.2.2
+
+- Docker và Home Assistant App tự bật WebRTC và dùng Auto khi trình duyệt chưa lưu giao thức. Docker publish UDP 8189 cùng địa chỉ với Web UI. App dùng IP host từ Supervisor và có tùy chọn `webrtc_hosts`.
+- Standalone giữ HLS khi cài mới. Script `standalone-webrtc.py` nhận nhiều `--lan-ip` để phục vụ LAN và VPN cùng lúc. [Thiết lập WebRTC](docs/SMART-LIVE.md)
+- Bản phát hành gồm bản sửa phục hồi Smart Audio và ba trạng thái AUD của ứng viên v2.9.2.1.
+
+## v2.9.2.1 (ứng viên)
 
 - Live View hiện AUD xám khi luồng có track âm thanh và chưa phát tiếng, AUD xanh khi đang phát tiếng, và ẩn badge với luồng chỉ có video. Rê chuột lên AUD để xem codec nguồn của luồng SD hoặc HD đang xem.
 - Smart Audio thử phục hồi phiên AAC của đúng luồng sau khi MediaMTX đóng và mở lại đường camera. Khi RTSP chưa sẵn sàng, quá trình khôi phục thử lại trong giới hạn 20 giây và giữ mức âm lượng cùng trạng thái tắt tiếng. Journal ghi lý do relay dừng, gồm trường hợp FFmpeg thoát với mã 0.

@@ -27,6 +27,45 @@ def health():
     raise AssertionError("Standalone storage health did not recover")
 
 
+def exercise_webrtc(source, runtime):
+    def live_config():
+        for _ in range(15):
+            try:
+                with urllib.request.urlopen("http://127.0.0.1:9997/v3/config/global/get", timeout=2) as response:
+                    return json.load(response)
+            except OSError:
+                time.sleep(1)
+        raise AssertionError("MediaMTX Control API did not recover")
+
+    addresses = ["192.168.253.11", "192.168.253.12"]
+    compose = ["docker", "compose", "-f", "docker-compose.yml"]
+    apply = ["up", "-d", "--no-deps", "mediamtx"]
+    override = runtime / "docker-compose.override.yml"
+    configured = []
+    assert live_config()["webrtc"] is False
+    try:
+        for address in addresses:
+            subprocess.run(["ip", "addr", "add", f"{address}/32", "dev", "lo"], check=True)
+            configured.append(address)
+        command = [sys.executable, source / "standalone-webrtc.py", "--project-dir", runtime]
+        for address in addresses:
+            command.extend(["--lan-ip", address])
+        subprocess.run(command, check=True)
+        subprocess.run(compose + ["-f", str(override)] + apply, cwd=runtime, check=True)
+        settings = live_config()
+        assert settings["webrtc"] is True and settings["webrtcLocalUDPAddress"] == ":8189"
+        assert settings["webrtcAdditionalHosts"] == addresses
+        print("PASS Standalone fresh install and two-address WebRTC override")
+    finally:
+        if override.exists():
+            override.unlink()
+            subprocess.run(compose + apply, cwd=runtime, check=True)
+        for address in configured:
+            subprocess.run(["ip", "addr", "del", f"{address}/32", "dev", "lo"], check=True)
+    assert live_config()["webrtc"] is False
+    health()
+
+
 def fresh(source, runtime):
     child = pexpect.spawn("bash", [str(source / "fresh-install.sh"), "--project-dir", str(runtime)],
                           encoding="utf-8", timeout=420)
@@ -129,6 +168,7 @@ if __name__ == "__main__":
     fresh(initial, runtime)
     verify(runtime, initial)
     if mode == "candidate":
+        exercise_webrtc(candidate, runtime)
         exercise_snapshots(runtime)
     if mode != "candidate":
         (runtime / "recordings/preservation.fixture").write_bytes(secrets.token_bytes(128))

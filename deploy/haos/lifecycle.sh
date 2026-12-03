@@ -4,11 +4,14 @@ umask 077
 scripts=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d "$RUNNER_TEMP/mini-nvr-haos-XXXXXX")
 camera_name="nvr-haos-camera-$GITHUB_RUN_ID"
+ice_address=10.0.2.15 # Default guest address on QEMU's isolated user network.
+ice_alias_added=false
 cleanup() {
   for pidfile in "$work"/*.pid; do
     if [[ -f "$pidfile" ]]; then kill "$(cat "$pidfile")" || true; fi
   done
   docker rm -f "$camera_name" >/dev/null 2>&1 || true
+  if $ice_alias_added; then ip addr del "$ice_address/32" dev lo || true; fi
 }
 trap cleanup EXIT
 candidate=${NVR_HA_VERSION:?}
@@ -39,6 +42,8 @@ openssl rand -hex 24 > admin
 
 boot() {
   local name=$1 ssh_port=$2 web_port=$3
+  local forwards="hostfwd=tcp:127.0.0.1:$ssh_port-:22222,hostfwd=tcp:127.0.0.1:$web_port-:8123,hostfwd=tcp:127.0.0.1:$((web_port+100))-:80"
+  if [[ "$name" == source ]]; then forwards+=",hostfwd=udp:$ice_address:8189-$ice_address:8189"; fi
   qemu-img create -q -f qcow2 -F qcow2 -b "$work/haos_ova-18.4.qcow2" "$name.qcow2"
   cp /usr/share/OVMF/OVMF_VARS_4M.fd "$name.fd"
   qemu-system-x86_64 -machine q35,accel=kvm -cpu host -smp 2 -m 3072 \
@@ -47,7 +52,7 @@ boot() {
     -drive "if=virtio,format=qcow2,file=$name.qcow2" \
     -device qemu-xhci -drive if=none,id=seed,format=raw,file=seed.img,readonly=on \
     -device usb-storage,drive=seed \
-    -nic "user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:$ssh_port-:22222,hostfwd=tcp:127.0.0.1:$web_port-:8123,hostfwd=tcp:127.0.0.1:$((web_port+100))-:80" \
+    -nic "user,model=virtio-net-pci,$forwards" \
     -display none -serial "file:$name-serial.log" -daemonize -pidfile "$name.pid"
 }
 guest() {
@@ -92,11 +97,11 @@ start_app() {
 }
 set_manifest() {
   local port=$1 version=$2
-  python3 - "$app_name" "$version" "$port" "$source_ssh" "$baseline" <<'PY' |
+  python3 - "$app_name" "$version" "$port" "$source_ssh" "$baseline" "$scripts/catalog.yaml" <<'PY' |
 import json, sys
 from pathlib import Path
-slug,version,port,source,baseline=sys.argv[1:]
-lines=Path("catalog.yaml").read_text().splitlines()
+slug,version,port,source,baseline,candidate_manifest=sys.argv[1:]
+lines=Path("catalog.yaml" if version==baseline else candidate_manifest).read_text().splitlines()
 for line in lines:
     if line.startswith("slug: "): line="slug: "+slug
     if line.startswith("version: "): line="version: "+json.dumps(version)
@@ -139,6 +144,8 @@ restore() {
 }
 
 curl -fsSL "https://raw.githubusercontent.com/binhtph/ha-addons/d202b3224fd63a6c31a8bcf8ba1baa8663ef7faf/mini-nvr/config.yaml" > catalog.yaml
+ip addr add "$ice_address/32" dev lo
+ice_alias_added=true
 boot source "$source_ssh" "$source_web"
 boot target "$target_ssh" "$target_web"
 wait_vm "$source_ssh" "$source_web"
@@ -238,7 +245,10 @@ done
 echo 'PASS both synthetic H.264 RTSP sources ready'
 run_fixture "$target_ssh" record
 if [[ -n "${NVR_BROWSER_PYTHON:-}" ]]; then
-  "$NVR_BROWSER_PYTHON" "$scripts/test-ingress-live.py" "$work" "$active_web"
+  source_app=$(find_app "$source_ssh")
+  guest "$source_ssh" "docker exec '$source_app' curl -fsS http://127.0.0.1:9997/v3/config/global/get" |
+    jq -e --arg ip "$ice_address" '.webrtc == true and .webrtcIPsFromInterfaces == false and (.webrtcAdditionalHosts | index($ip) != null)' >/dev/null
+  "$NVR_BROWSER_PYTHON" "$scripts/test-ingress-live.py" "$work" "$active_web" "$ice_address"
 fi
 
 guest "$source_ssh" 'ha backups new --name full-media-check --filename full-media-check.tar --homeassistant-exclude-database >/dev/null'

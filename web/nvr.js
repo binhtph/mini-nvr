@@ -1096,7 +1096,7 @@ async function startRtc(frame, path, stream, mode, label, loading, options) {
    },250);
  } catch {fail('Kết nối WHEP thất bại');}
 }
-$('liveProtocol').value=uiPref('liveProtocol')||'hls';
+$('liveProtocol').value=uiPref('liveProtocol')||document.querySelector('meta[name="nvr-live-protocol"]')?.content||'hls';
 $('liveProtocol').onchange=()=>{uiPref('liveProtocol',$('liveProtocol').value);renderLive();};
 function stopLive(){clearRtc();stopAudioRelay();state.live=false;updateAudioButton();$('liveGrid').replaceChildren();const d=document.createElement('div');d.className='empty';d.textContent='Live View đã dừng · Recording không bị ảnh hưởng';$('liveGrid').append(d);$('liveHint').textContent='Chọn camera hoặc SD/HD để xem lại.';}
 function livePage(){const size=state.layout,idx=Math.max(0,LIVE.indexOf(state.cam));return {page:Math.floor(idx/size),size,total:Math.max(1,Math.ceil(LIVE.length/size))};}

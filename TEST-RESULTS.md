@@ -1,4 +1,17 @@
-# Kiểm thử ứng viên v2.9.2.1
+# Kiểm thử v2.9.2.2
+
+## HA1 production sau khi áp dụng override trên v2.9.2.1
+
+Diagnostics Quick ngày 03/12/2026 do chủ dự án chạy sau khi áp dụng override. Báo cáo có `PASS=57`, `WARN=1`, `FAIL=0`. Cảnh báo thuộc các systemd unit khác của host.
+
+| Bài kiểm tra | Kết quả | Bằng chứng |
+|---|---|---|
+| Cấu hình ICE LAN và Tailscale | PASS | API Control trả `webrtc=true` và đủ hai IPv4 đã chọn. `ss` thấy UDP `*:8189` và signaling TCP `127.0.0.1:8889`. |
+| Ghi liên tục và Storage Guard | PASS | `storageOK=True`, mount và bind đúng, Storage Guard vừa chạy. CAM01 HD, CAM02 SD, CAM06 HD, CAM07 SD, CAM08 SD và CAM09 SD đều có `record=True` cùng file mới tại thời điểm đọc. |
+| Live WebRTC từ trình duyệt trên cả hai mạng | NOT RUN | Báo cáo chỉ có cấu hình và listener. Bài nghiệm thu cần xác nhận `WebRTC OK` và hình tiến trên một máy LAN và một máy Tailscale. |
+| CAM09 EVENT HD tự nhiên và playback | NOT RUN | ISAPI báo `READY` và `IDLE` tại thời điểm đọc. SD có file mới. Chưa có mẫu sự kiện HD mới hoặc kết quả phát clip trong báo cáo này. |
+
+## Kiểm thử ứng viên v2.9.2.1
 
 Phạm vi là checkout sau commit `e3a202a`, trên lab WSL2 AMD64. Docker dùng MediaMTX 1.21.4, luồng H.264/G.711 tổng hợp và Chrome.
 
