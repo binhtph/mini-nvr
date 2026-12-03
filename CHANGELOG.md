@@ -8,7 +8,7 @@ Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiể
 - Sửa redirect phiên Live HLS để trình duyệt giữ đúng host và cổng truy cập khi Docker ánh xạ cổng khác.
 - Mở rộng regression Standalone để kiểm tra Header/Footer sau cài và rollback, đồng thời thử nâng cấp từ bản beta.3 đang dùng trên HA1.
 - Thêm hướng dẫn VI/EN từ cài đặt đến bản ghi đầu tiên. Kiểm tra ZIP theo Git tree và chạy Quick Start qua trình duyệt với luồng RTSP tổng hợp.
-- Theo dõi riêng nghiệm thu Supervisor trên HAOS sạch trước khi công bố stable. [Kết quả v2.9.0](TEST-RESULTS.md#nghiệm-thu-v290)
+- Xác minh image AMD64/ARM64 có thể pull ẩn danh. Nghiệm thu App v2.9.0 trên HAOS AMD64 gồm Ingress, nâng cấp, rollback, restore sạch, ghi SD/EVENT HD và kho chỉ đọc. [Kết quả v2.9.0](TEST-RESULTS.md#nghiệm-thu-v290)
 
 ## v2.9.0-rc.1 — ứng viên phát hành
 
@@ -16,7 +16,7 @@ Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiể
 - Dùng cùng engine, cấu hình và định dạng dữ liệu như beta.3. Phạm vi nghiệm thu theo từng nền tảng được ghi trong báo cáo kiểm thử. [TEST-RESULTS.md](TEST-RESULTS.md#nghiệm-thu-v290-rc1)
 
 - Regression Standalone và fixture container AMD64/ARM64 đạt. Đã kiểm tra nâng cấp, recreate và rollback Docker AMD64 với dữ liệu tổng hợp.
-- Tại thời điểm phát hành RC, nghiệm thu Supervisor trên HAOS ghi **NOT RUN** và catalog tiếp tục dùng beta.3. Lượt kiểm tra sau đó đạt cài App và restore trên hai VM HAOS mới. [Nghiệm thu Supervisor bổ sung](TEST-RESULTS.md#nghiệm-thu-supervisor-bổ-sung-cho-v290-rc1)
+- Tại thời điểm phát hành RC, nghiệm thu Supervisor trên HAOS ghi **NOT RUN** và catalog tiếp tục dùng beta.3. Lượt kiểm tra sau đó đạt cài App, Ingress, nâng cấp, rollback và restore trên HAOS AMD64 sạch. [Nghiệm thu Supervisor bổ sung](TEST-RESULTS.md#nghiệm-thu-supervisor-bổ-sung-cho-v290-rc1)
 
 ## v2.9.0-beta.3 — prerelease — 03/12/2026 (giờ Việt Nam)
 

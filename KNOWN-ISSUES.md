@@ -1,6 +1,6 @@
 # Vấn đề đang theo dõi — Mini NVR v2.9.0
 
-Lượt kiểm tra bổ sung cho RC đã xác nhận cài App và khôi phục qua Supervisor trên VM HAOS sạch. Kết quả theo đúng tag v2.9.0 được theo dõi riêng. Catalog ở mức `experimental`. Các quan sát production bên dưới thuộc HA1 chạy beta.3. [TEST-RESULTS.md](TEST-RESULTS.md)
+Nghiệm thu v2.9.0 đã xác nhận cài, Ingress, nâng cấp, rollback và restore qua Supervisor trên HAOS sạch AMD64. Nghiệm thu Supervisor trên HAOS ARM64 ghi **NOT RUN**, cùng kết quả Docker Desktop bind thư mục Windows ghi **FAIL**. Catalog ở mức `experimental`. Các quan sát production bên dưới thuộc HA1 chạy beta.3. [TEST-RESULTS.md](TEST-RESULTS.md)
 
 ## HA1 production
 
