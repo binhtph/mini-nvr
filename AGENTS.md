@@ -2,7 +2,7 @@
 
 ## Phiên bản và môi trường hiện tại
 
-- Bản bàn giao **2.9.1** bổ sung quản lý snapshot Standalone và dùng hai target Docker và Home Assistant App từ cùng Dockerfile. Catalog Mini NVR ở mức `experimental`. Kết quả Supervisor được ghi theo môi trường. [Release v2.9.1](https://github.com/binhtph/mini-nvr/releases/tag/v2.9.1) · [TEST-RESULTS.md](TEST-RESULTS.md)
+- Bản bàn giao **2.9.2** bổ sung MQTT Discovery, Smart Live, Camera Wizard, Event Gallery, thông báo, retention và backup video. Standalone tiếp tục dùng snapshot từ 2.9.1. Docker và Home Assistant App dùng hai target riêng; catalog Mini NVR ở mức `experimental`. [Release v2.9.2](https://github.com/binhtph/mini-nvr/releases/tag/v2.9.2) · [TEST-RESULTS.md](TEST-RESULTS.md)
 - `v2.8.3.1` là baseline đối chiếu và là điểm rollback của đợt HA1 nâng cấp lên beta.3. Diagnostics 1.2 đã có trên CLI và Web UI từ baseline này. Engine nền là **2.7.3.1**, MediaMTX **1.21.4**. [ROADMAP.md](ROADMAP.md)
 - HA1 Standalone chạy **2.9.1** theo kết quả kiểm tra chỉ đọc của chủ dự án sau khi nâng lại từ **2.9.0**. Lần rollback trước là diễn tập. EVENT HD của CAM09 vẫn **NOT RUN**. [Biên bản HA1 v2.9.1](TEST-RESULTS.md#kiểm-tra-chỉ-đọc-sau-khi-nâng-lại-v291)
 
