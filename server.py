@@ -2184,13 +2184,10 @@ class Handler(BaseHTTPRequestHandler):
                 if not self.n.admin_session(self.admin_cookie(), True):
                     raise Problem('Admin session required',403)
                 try:
-                    result = (self.n.wizard.run(p.rsplit('/',1)[1], data, self.n, ExternalFeed.soap)
-                              if p=='/nvr/advanced':
-                if not self.n.admin_session(self.admin_cookie(),True):
-                    raise Problem('Admin session required',403)
-                try: return self.send_data(self.n.advanced.action(data))
-                except (ValueError,OSError,KeyError): raise Problem('Operation unavailable. Check destination, mount and private settings.',409)
-            if p.startswith('/nvr/wizard/') else self.n.gallery.configure(data))
+                    if p == '/nvr/gallery/config':
+                        result = self.n.gallery.configure(data)
+                    else:
+                        result = self.n.wizard.run(p.rsplit('/', 1)[1], data, self.n, ExternalFeed.soap)
                     return self.send_data(result)
                 except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
                     raise Problem(str(exc) if type(exc) is ValueError and str(exc) in
