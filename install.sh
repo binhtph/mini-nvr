@@ -11,6 +11,9 @@ if [[ ${NVR_INSTALL_DEPS:-0} == 1 ]]; then
     /usr/bin/python3 -c 'import websocket' 2>/dev/null || packages+=(python3-websocket)
     /usr/bin/python3 -c 'import paho.mqtt.client' 2>/dev/null || packages+=(python3-paho-mqtt)
   fi
+  if [[ ${NVR_INSTALL_S3_DEPS:-0} == 1 ]]; then
+    /usr/bin/python3 -c 'import boto3' 2>/dev/null || packages+=(python3-boto3)
+  fi
   if (( ${#packages[@]} )); then apt-get update; apt-get install -y --no-install-recommends "${packages[@]}"; fi
 fi
 for cmd in python3 ffmpeg ffprobe curl docker systemctl systemd-run systemd-tmpfiles findmnt flock realpath ss mountpoint; do

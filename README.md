@@ -1,4 +1,6 @@
-# Mini NVR v2.9.1
+# Mini NVR v2.9.2-rc.1
+
+Bản thử nghiệm cho lab. Bản stable hiện tại là v2.9.1. This candidate adds opt-in integrations, Smart Live, camera discovery and archive operations. See the [MQTT / Generic Camera guide](docs/INTEGRATIONS.md), [Smart Live guide](docs/SMART-LIVE.md) and [camera, retention and archive guide](docs/OPERATIONS.md).
 
 **Bắt đầu / Start here** · [Tiếng Việt](docs/USER-GUIDE.vi.md) · [English](docs/USER-GUIDE.en.md)
 

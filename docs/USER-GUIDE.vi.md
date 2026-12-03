@@ -1,5 +1,7 @@
 # Mini NVR v2.9.1 — từ cài đặt đến bản ghi đầu tiên
 
+Candidate v2.9.2-rc.1 dùng cấu hình opt-in. Thử nghiệm trong lab với snapshot trước nâng cấp. [Home Assistant](INTEGRATIONS.md) · [Smart Live](SMART-LIVE.md) · [Camera, retention và backup video](OPERATIONS.md)
+
 [English](USER-GUIDE.en.md) · [README](../README.md) · [Kết quả kiểm thử](../TEST-RESULTS.md)
 
 Trang này hướng dẫn v2.9.1. Xem trạng thái nghiệm thu trước khi chọn gói cho máy đang vận hành. [Releases](https://github.com/binhtph/mini-nvr/releases)

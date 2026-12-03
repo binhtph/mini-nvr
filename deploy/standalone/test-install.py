@@ -122,7 +122,7 @@ def exercise_snapshots(runtime):
 if __name__ == "__main__":
     candidate = Path(__file__).resolve().parents[2]
     mode = sys.argv[1]
-    if os.geteuid() != 0 or mode not in {"candidate", "baseline", "beta3"}:
+    if os.geteuid() != 0 or mode not in {"candidate", "baseline", "beta3", "v291"}:
         sys.exit("Requires root on a disposable VM and a baseline, beta3 or candidate argument")
     initial = candidate if mode == "candidate" else candidate / "baseline"
     runtime = Path(tempfile.mkdtemp(prefix="mini-nvr-install-", dir="/opt")) / "runtime"
@@ -136,7 +136,7 @@ if __name__ == "__main__":
         subprocess.run(["bash", candidate / "install.sh", "--project-dir", runtime], check=True)
         verify(runtime, candidate)
         assert persisted(runtime) == expected
-        if mode == "beta3":
+        if mode in {"beta3","v291"}:
             previous = (initial / "VERSION").read_text().strip()
             subprocess.run([sys.executable, runtime / "nvr-backup.py", "rollback", f"v{previous}"],
                            input="RESTORE\n", text=True, check=True)

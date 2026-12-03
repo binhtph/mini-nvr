@@ -1,6 +1,6 @@
 FROM bluenviron/mediamtx:1.21.4 AS stream
 FROM debian:bookworm-slim AS common
-RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-cryptography python3-paho-mqtt python3-websocket ffmpeg nginx-light supervisor tini curl tzdata apache2-utils ca-certificates util-linux && rm -rf /var/lib/apt/lists/* /etc/nginx/sites-enabled/default
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-cryptography python3-paho-mqtt python3-boto3 python3-websocket ffmpeg nginx-light supervisor tini curl tzdata apache2-utils ca-certificates util-linux && rm -rf /var/lib/apt/lists/* /etc/nginx/sites-enabled/default
 COPY --from=stream /mediamtx /usr/local/bin/mediamtx
 WORKDIR /opt/mini-nvr
 COPY server.py cleanup.py status.sh VERSION nginx.conf ./

@@ -2,6 +2,10 @@
 
 Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiểm thử và phạm vi nghiệm thu được ghi riêng theo môi trường. [TEST-RESULTS.md](TEST-RESULTS.md)
 
+## v2.9.2-rc.1
+
+Bản thử nghiệm trong lab / Lab candidate. Adds TLS MQTT discovery, WHEP with a decoded-frame deadline, ONVIF profile preview, event stills and gallery, notification history, retention dry-run and verified NAS/S3 clip archives. Operator configuration enables outbound traffic, snapshot capture and automatic deletion. See TEST-RESULTS.md for the release gates.
+
 ## v2.9.1
 
 - Thêm `nvr-backup.py` cho Standalone để tạo, liệt kê, xóa và phục hồi snapshot cục bộ theo ID hoặc phiên bản. Phục hồi tạo thêm snapshot dự phòng của runtime hiện tại. [Hướng dẫn](DEPLOYMENT.md#quản-lý-snapshot-standalone)

@@ -1087,6 +1087,8 @@ class NVR:
         from nvr_features.wizard import Wizard
         self.gallery = Gallery(self, camera_snapshot, atomic_json)
         self.wizard = Wizard()
+        from nvr_features.advanced import Advanced
+        self.advanced = Advanced(self,mtx)
         from nvr_features.discovery import Discovery
         self.discovery = Discovery(self, mtx, atomic_json)
         self.segment_evidence = ({}, 0)
@@ -2173,12 +2175,22 @@ class Handler(BaseHTTPRequestHandler):
                 except (ValueError,AssertionError,TypeError):raise Problem('Invalid webhook body')
                 return self.send_data(self.n.events.webhook(match[1],token,data))
             data=self.request_body()
+            if p=='/nvr/advanced':
+                if not self.n.admin_session(self.admin_cookie(),True):
+                    raise Problem('Admin session required',403)
+                try: return self.send_data(self.n.advanced.action(data))
+                except (ValueError,OSError,KeyError): raise Problem('Operation unavailable. Check destination, mount and private settings.',409)
             if p.startswith('/nvr/wizard/') or p=='/nvr/gallery/config':
                 if not self.n.admin_session(self.admin_cookie(), True):
                     raise Problem('Admin session required',403)
                 try:
                     result = (self.n.wizard.run(p.rsplit('/',1)[1], data, self.n, ExternalFeed.soap)
-                              if p.startswith('/nvr/wizard/') else self.n.gallery.configure(data))
+                              if p=='/nvr/advanced':
+                if not self.n.admin_session(self.admin_cookie(),True):
+                    raise Problem('Admin session required',403)
+                try: return self.send_data(self.n.advanced.action(data))
+                except (ValueError,OSError,KeyError): raise Problem('Operation unavailable. Check destination, mount and private settings.',409)
+            if p.startswith('/nvr/wizard/') else self.n.gallery.configure(data))
                     return self.send_data(result)
                 except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
                     raise Problem(str(exc) if type(exc) is ValueError and str(exc) in
@@ -2270,6 +2282,9 @@ if __name__=='__main__':
     if args.service_action: raise SystemExit(execute_service_job(cfg,args.service_action))
     app=NVR(cfg); server=Server(('127.0.0.1',int(cfg.get('port',8091))),Handler); server.nvr=app
     if not args.no_worker:
+        threading.Thread(target=app.advanced.serve,daemon=True).start()
+        for kind in ('notify','archive'):
+            threading.Thread(target=app.advanced.consumer,args=(kind,),daemon=True).start()
         threading.Thread(target=app.gallery.serve,daemon=True).start()
         threading.Thread(target=app.discovery.serve,daemon=True).start()
         threading.Thread(target=app.worker,daemon=True).start()

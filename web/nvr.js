@@ -18,6 +18,10 @@ function uiCatalog(rows, sourceLanguage) {
     }
 }
 uiCatalog(`
+Lịch sử tác vụ|Job history
+Kiểm tra đích|Test destination
+Áp dụng retention|Apply retention
+Thử lại|Retry
 Giao diện LAN|LAN interfaces
 Tìm camera ONVIF|Discover ONVIF devices
 Kiểm tra profile SD/HD|Test SD/HD profiles
@@ -788,6 +792,31 @@ function renderForecast(s){const f=s.forecast||{};$('forecastRate').textContent=
 $('addCamera').onclick=async()=>{const label=$('newLabel').value.trim(),channel=$('newChannel').value.trim(),sd=$('newSD').value.trim(),hd=$('newHD').value.trim(),mode=$('newMode').value;if(!label||!sd){notice('Nhập tên và RTSP URL.',true);return;}if(!uiConfirm('Thêm camera '+label+'? '+(mode==='SD'?'Bắt đầu ghi SD liên tục.':'Chỉ kết nối khi xem.')))return;const password=await adminPassword();if(!password)return;$('addCamera').disabled=true;try{const r=await api('cameras/add',{label,channel,sd,hd,mode,aspectRatioSD:$('newAspectSD').value,aspectRatioHD:$('newAspectHD').value,confirm:'ADD',adminPassword:password});for(const id of ['newLabel','newChannel','newSD','newHD'])$(id).value='';notice('Đã lưu '+r.name+(r.pending?' · MediaMTX sẽ thử đồng bộ lại.':' · Kiểm tra trạng thái kết nối.'));await refreshStatus();}catch(e){notice(e.message,true);}finally{$('addCamera').disabled=false;}};
 $('saveDisplay').onclick=async()=>{const value=$('globalAspect').value;const password=await adminPassword();if(!password)return;try{await api('config/display',{defaultAspectRatio:value,confirm:'DISPLAY',adminPassword:password});notice('Đã lưu tỷ lệ mặc định: '+aspectLabel(value));await refreshStatus();}catch(e){notice(e.message,true);}};
 $('bulkAdd').onclick=async()=>{const host=$('bulkHost').value.trim(),port=Number($('bulkPort').value),username=$('bulkUser').value,password=$('bulkPass').value,raw=$('bulkChannels').value.split(',').map(s=>s.trim()),mode=$('bulkMode').value;if(!host||!username||!password||raw.some(x=>!/^\d+$/.test(x))){notice('Nhập đầy đủ hostname, tài khoản và các kênh.',true);return;}const channels=raw.map(Number);if(!uiConfirm('Thêm '+channels.length+' kênh Hikvision ở mode '+mode+'?'))return;const admin=await adminPassword();if(!admin)return;$('bulkAdd').disabled=true;try{const r=await api('cameras/bulk',{host,port,username,password,channels,mode,aspectRatioSD:$('bulkAspectSD').value,aspectRatioHD:$('bulkAspectHD').value,confirm:'BULK ADD',adminPassword:admin});notice('Đã lưu '+r.count+' camera: '+r.names.join(', ')+(r.pending?' · Chờ MediaMTX đồng bộ.':''));await refreshStatus();}catch(e){notice(e.message,true);}finally{$('bulkPass').value='';$('bulkAdd').disabled=false;}};
+async function operations(action,extra={}) {
+ if(!await adminPassword())return;
+ try {
+   const r=await api('advanced',{action,...extra});
+   const rows=$('opsRows');rows.replaceChildren();
+   if(r.jobs){
+     const previous=$('opsDest').value;$('opsDest').replaceChildren();
+     addOptions($('opsDest'),[...r.notifications.map(n=>['notify/'+n,n]),...r.archives.map(n=>['archive/'+n,n])]);
+     if([...$('opsDest').options].some(x=>x.value===previous))$('opsDest').value=previous;
+     for(const job of r.jobs){const tr=document.createElement('tr');
+       for(const v of [wall(job.created),job.kind,job.dest,job.payload.type||job.payload.file,job.payload.camera||job.payload.path,job.state,job.error||job.digest||''])cell(tr,v||'');
+       if(job.state==='failed')cell(tr,button('Thử lại',()=>operations('retry',{id:job.id})));
+       rows.append(tr);
+     }
+     if(r.monitorError)notice(r.monitorError,true);
+   }else if(r.items){
+     notice('Selected '+r.selected+' · Protected '+r.protected+' · Removed '+r.removed);
+     for(const item of r.items){const tr=document.createElement('tr');for(const v of [item.path,item.file,item.action,item.reason.join(', ')])cell(tr,v);rows.append(tr);}
+   }else notice('OK');
+ }catch(error){notice(error.message,true);}
+}
+$('opsHistory').onclick=()=>operations('history');
+$('opsTest').onclick=()=>{const [kind,name]=$('opsDest').value.split('/');if(name)operations(kind==='archive'?'test-archive':'test',{name});};
+$('opsDry').onclick=()=>operations('dry-run');
+$('opsApply').onclick=()=>{if(uiConfirm('Áp dụng retention'))operations('retention',{confirm:'APPLY'});};
 let wizardToken='';
 async function wizard(action) {
  if (!await adminPassword()) return;
