@@ -123,14 +123,19 @@ set_core_power() {
 }
 
 wait_core_auth() {
-  local web_port
+  local web_port code
   for attempt in {1..60}; do
     for web_port in "$@"; do
-      if curl -fsS --max-time 4 "http://127.0.0.1:$web_port/auth/providers" 2>/dev/null |
-         jq -e 'type == "array" and any(.[]; .type == "homeassistant")' >/dev/null 2>&1; then
+      code=$(curl -sS --max-time 4 -o auth-response.json -w '%{http_code}' \
+        "http://127.0.0.1:$web_port/auth/providers" 2>/dev/null || true)
+      if [[ "$code" == 200 ]] &&
+         jq -e '(if type == "object" then .providers else . end) | any(.[]; .type == "homeassistant")' auth-response.json >/dev/null 2>&1; then
         echo "PASS HA Core authentication endpoint ready through forwarded port $web_port" >&2
         printf '%s\n' "$web_port"
         return
+      fi
+      if (( attempt % 15 == 0 )); then
+        echo "Waiting for Core auth on forwarded port $web_port (HTTP $code)" >&2
       fi
     done
     sleep 3
