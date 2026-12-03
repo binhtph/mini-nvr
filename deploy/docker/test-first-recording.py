@@ -79,10 +79,12 @@ def main(address, secrets_dir):
                     print(f"Live responses: {live_responses[-16:]}", file=sys.stderr)
                     raise
             stage = "G.711 must not show AUD green in the default HLS player"
+            audio_badge = page.locator('#liveGrid .tile-flag:text-is("AUD")')
             audible = page.locator('#liveGrid .tile-flag.ok:text-is("AUD")')
             page.wait_for_function("""() => state.status?.cameras[0]?.streams[1]?.tracks.includes('G711')""",
                                    timeout=15000)
             expect(audible).to_have_count(0)
+            expect(audio_badge).to_have_attribute("title", "Âm thanh chưa phát")
             video.evaluate("v => { v.muted = false; }")
             expect(audible).to_have_count(0)
             assert video.evaluate("v => v.webkitAudioDecodedByteCount === 0")
@@ -108,6 +110,7 @@ def main(address, secrets_dir):
             assert relay.evaluate("v => v.volume === 0.5 && v.webkitAudioDecodedByteCount > 0")
             page.locator("#liveAudio").click()
             expect(audible).to_have_count(0)
+            expect(audio_badge).to_be_visible()
             expect(page.locator('#liveGrid iframe[src*="/live/cam01hd/"]')).to_be_visible()
 
             stage = "Smart Live explicitly reports a disabled WebRTC server"
@@ -163,6 +166,8 @@ def main(address, secrets_dir):
                     const v=f?.contentDocument?.querySelector('video');
                     return f?.contentWindow.location.pathname.startsWith('/live/') && v?.videoWidth && v.currentTime>0;
                 }""",timeout=50000)
+                expect(page.locator("#liveGrid .hls-state").last).to_have_text("ICE connection failed")
+                expect(audio_badge).to_have_attribute("title", "Audio not playing")
             finally:
                 subprocess.run(["sudo", "iptables", "-D", *rule], check=True)
             stage = "Continuous SD recording"

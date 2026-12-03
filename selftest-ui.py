@@ -15,10 +15,11 @@ with sync_playwright() as p:
     page.set_content(html);page.add_style_tag(content=Path('web/nvr.css').read_text());page.evaluate('(data)=>{window.fixture=data;window.fetch=async (url,opts)=>new Response(JSON.stringify(url.endsWith("/status")?window.fixture:{active:true}),{status:200,headers:{"Content-Type":"application/json"}})}',fixture);page.add_script_tag(content=Path('web/nvr.js').read_text());page.wait_for_selector('.tile-status .tile-flag',timeout=5000)
     assert page.locator('.tile-status').inner_text().find('MOT')>=0,page.locator('.tile-status').inner_text()
     assert page.locator('.tile-status .tile-flag.ok').count()>=2
-    assert not page.get_by_text('AUD',exact=True).count()
+    assert page.get_by_text('AUD',exact=True).get_attribute('title')=='Âm thanh chưa phát'
     assert 'REC SD+HD' in page.locator('.tile-status').inner_text()
     assert 'EVT ?' in page.locator('.tile-status').inner_text()
     page.locator('button[data-layout="8"]').click();assert page.locator('.tile').count()==8
+    assert page.locator('.tile-status .tile-flag.off:text-is("AUD")').count()==8
     assert page.locator('.tile-status').nth(1).inner_text().find('FB')>=0
     assert page.locator('.tilehead > button').first.evaluate('(e)=>getComputedStyle(e).gridRowStart')=='1'
     assert page.locator('.tile-status').first.evaluate('(e)=>getComputedStyle(e).gridRowStart')=='2'

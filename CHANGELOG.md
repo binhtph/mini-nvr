@@ -4,9 +4,9 @@ Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiể
 
 ## v2.9.2.1
 
-- Badge AUD theo âm thanh của trình phát Live View. HLS bỏ track G.711 sẽ không báo AUD xanh.
+- Mỗi ô Live View có badge AUD. Badge màu xanh khi đang phát tiếng và màu xám khi chưa phát tiếng, kể cả HLS bỏ track G.711.
 - Smart Audio thử phục hồi phiên AAC của đúng luồng sau khi MediaMTX đóng và mở lại đường camera. Journal ghi lý do relay dừng, gồm trường hợp FFmpeg thoát với mã 0.
-- Smart Live hiển thị WebRTC đang tắt hoặc mã HTTP WHEP. Standalone có lệnh chuẩn bị override để bật WebRTC trên IP LAN/VPN do quản trị viên chọn. [Smart Live](docs/SMART-LIVE.md)
+- Smart Live báo riêng lỗi WHEP, ICE và tình trạng đã kết nối ICE nhưng chưa có khung hình. Standalone có lệnh chuẩn bị override để bật WebRTC trên IP LAN/VPN do quản trị viên chọn. [Smart Live](docs/SMART-LIVE.md)
 
 ## v2.9.2
 

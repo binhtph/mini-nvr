@@ -40,6 +40,10 @@ Trạng thái MQTT|MQTT status
 Bật Discovery|Enable discovery
 Tắt Discovery|Disable discovery
 Không nhận được frame|No advancing video frames
+WHEP không phản hồi|WHEP did not respond
+Không kết nối được ICE|ICE connection failed
+WebRTC lỗi kết nối media|WebRTC media connection failed
+ICE đã kết nối · chưa có frame|ICE connected · no video frames
 Codec không tương thích|Incompatible codec
 Kết nối WHEP thất bại|WHEP connection failed
 WebRTC đang kết nối|Connecting WebRTC
@@ -57,8 +61,9 @@ Nguồn Event|Event source
 Không gán nguồn|Unassigned
 Theo nguồn Event|By event source
 Áp dụng / Refresh filter|Apply / Refresh filter
-Header: SD/HD = kết nối · REC = file đang cập nhật · WAIT = đã bật ghi, chưa xác nhận · EVT RDY/DIS/CTR/SCH/?/ERR · MOT/POST · FB = SD dự phòng · AUD = trình phát đang phát tiếng. Di chuột để xem chi tiết.|SD/HD = connection · REC = file updating · WAIT = recording enabled, pending confirmation · EVT RDY/DIS/CTR/SCH/?/ERR · MOT/POST · FB = SD fallback · AUD = player is playing audio. Hover for details.
+Header: SD/HD = kết nối · REC = file đang cập nhật · WAIT = đã bật ghi, chưa xác nhận · EVT RDY/DIS/CTR/SCH/?/ERR · MOT/POST · FB = SD dự phòng · AUD xanh = đang phát tiếng, AUD xám = chưa phát tiếng.|SD/HD = connection · REC = file updating · WAIT = recording enabled, pending confirmation · EVT RDY/DIS/CTR/SCH/?/ERR · MOT/POST · FB = SD fallback · Green AUD = audio playing, gray AUD = audio not playing.
 Âm thanh đang phát|Audio playing
+Âm thanh chưa phát|Audio not playing
 Đang khôi phục âm thanh…|Restoring audio…
 WebRTC chưa bật trên máy chủ|WebRTC is disabled on the server
 ← Trang trước|← Previous page
@@ -990,11 +995,11 @@ function liveCodecOK(stream) {
 }
 async function startRtc(frame, path, stream, mode, label, loading, options) {
  const controller = new AbortController();
- let pc, session, monitor, previous = -1, progressed = performance.now(), playing = false, closed = false;
+ let pc, session, monitor, signalingTimer, closed=false;
  const endpoint = new URL('rtc/'+path+'/whep',document.baseURI);
  function close() {
    if (closed) return;
-   closed=true; rtcPlayers.delete(frame); controller.abort(); clearInterval(monitor);
+   closed=true; rtcPlayers.delete(frame); controller.abort(); clearInterval(monitor); clearTimeout(signalingTimer);
    clearLiveAudio(frame);
    if (pc) {pc.onconnectionstatechange=null; pc.close();}
    if (session) fetch(session,{method:'DELETE',keepalive:true}).catch(()=>{});
@@ -1021,24 +1026,19 @@ async function startRtc(frame, path, stream, mode, label, loading, options) {
    doc.body.replaceChildren(video);
    applyLiveAspect(frame,effectiveAspect(frame.dataset.camera,frame.dataset.quality));
    pc=new RTCPeerConnection();
+   const iceConnected=()=>['connected','completed'].includes(pc.iceConnectionState);
    const media=new MediaStream(); video.srcObject=media;
    watchLiveAudio(frame,video);
    pc.ontrack=e=>{media.addTrack(e.track);video.play().catch(()=>{});};
-   pc.onconnectionstatechange=()=>{if(pc.connectionState==='failed')fail('Kết nối WHEP thất bại');};
+   pc.onconnectionstatechange=()=>{
+     if(pc.connectionState==='failed')fail(iceConnected()?'WebRTC lỗi kết nối media':'Không kết nối được ICE');
+   };
    pc.addTransceiver('video',{direction:'recvonly'}); pc.addTransceiver('audio',{direction:'recvonly'});
    let frames=0;
    if (video.requestVideoFrameCallback) {
      const onFrame=()=>{if(!closed){frames++;video.requestVideoFrameCallback(onFrame);}};
      video.requestVideoFrameCallback(onFrame);
    }
-   monitor=setInterval(()=>{
-     const decoded=frames || video.getVideoPlaybackQuality?.().totalVideoFrames || 0;
-     if (decoded>=2 && video.videoWidth>0 && video.currentTime>previous && previous>=0 && decoded!==frame._rtcFrames) {
-       playing=true; progressed=performance.now(); loading.remove(); label.textContent='WebRTC OK';
-     }
-     previous=video.currentTime; frame._rtcFrames=decoded;
-     if(performance.now()-progressed>(playing?8000:12000)) fail('Không nhận được frame');
-   },250);
    await pc.setLocalDescription(await pc.createOffer());
    if (pc.iceGatheringState!=='complete') await new Promise(resolve=>{
      const timer=setTimeout(done,1800);
@@ -1047,6 +1047,7 @@ async function startRtc(frame, path, stream, mode, label, loading, options) {
      pc.addEventListener('icegatheringstatechange',check);
    });
    if(closed)return;
+   signalingTimer=setTimeout(()=>fail('WHEP không phản hồi'),14000);
    const res=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/sdp'},
       body:pc.localDescription.sdp, signal:controller.signal, redirect:'error'});
    if(res.status!==201)return fail('WHEP HTTP '+res.status);
@@ -1055,6 +1056,31 @@ async function startRtc(frame, path, stream, mode, label, loading, options) {
    if(!id)throw Error();
    session=endpoint.href+'/'+id[1];
    await pc.setRemoteDescription({type:'answer',sdp:await res.text()});
+   if(closed)return;
+   clearTimeout(signalingTimer);
+   const negotiatedAt=performance.now();
+   let iceAt, lastFrameAt, previousTime=-1, previousFrames=0;
+   monitor=setInterval(()=>{
+     const now=performance.now();
+     if(!iceConnected()){
+       if(now-(lastFrameAt??iceAt??negotiatedAt)>(lastFrameAt===undefined?12000:8000)){
+         fail('Không kết nối được ICE');
+       }
+       return;
+     }
+     iceAt??=now;
+     const decoded=frames||video.getVideoPlaybackQuality?.().totalVideoFrames||0;
+     if(decoded>=2&&video.videoWidth>0&&previousTime>=0&&video.currentTime>previousTime&&decoded>previousFrames){
+       lastFrameAt=now;
+       loading.remove();
+       if(label.textContent!=='WebRTC OK')label.textContent='WebRTC OK';
+     }
+     previousTime=video.currentTime;
+     previousFrames=decoded;
+     if(now-(lastFrameAt??iceAt)>(lastFrameAt===undefined?12000:8000)){
+       fail(lastFrameAt===undefined?'ICE đã kết nối · chưa có frame':'Không nhận được frame');
+     }
+   },250);
  } catch {fail('Kết nối WHEP thất bại');}
 }
 $('liveProtocol').value=uiPref('liveProtocol')||'hls';
@@ -1069,9 +1095,8 @@ function renderTileStatus(el){const c=cameraInfo(el.dataset.camera),e=state.stat
  for(const [i,k] of ['SD','HD'].entries()){const st=c.streams[i],online=st?.state||'UNKNOWN';el.append(statusFlag(k,online==='ONLINE'?'ok':online==='IDLE'?'idle':online==='OFFLINE'?'bad':online==='UNKNOWN'?'warn':'off',k+' stream: '+online));}
  const r=recordingInfo(c),mode=c.managed||'YAML';if(r.active.length)el.append(statusFlag('REC '+r.active.join('+'),'rec','Đang ghi '+r.active.join(' + ')+' (file cập nhật <3 phút) · Mode '+mode));if(r.waiting.length)el.append(statusFlag('WAIT '+r.waiting.join('+'),'warn','Đã bật ghi, chưa xác nhận file mới · '+mode));if(r.unknown.length)el.append(statusFlag('REC ?','warn','Chưa biết trạng thái '+r.unknown.join('+')));if(!r.active.length&&!r.waiting.length&&!r.unknown.length)el.append(statusFlag('REC OFF','off','Không bật ghi · Mode '+mode));
  const ev=eventInfo(c,e);el.append(statusFlag(ev.label,ev.kind,ev.detail));if(isEvent(c)&&e?.provider&&e.provider!=='isapi')el.append(statusFlag(providerLabels[e.provider]||'EVT','idle',e.provider));if(e?.manual)el.append(statusFlag('MANUAL','motion','Manual event active'));if(isEvent(c)&&e?.connected&&e.active&&!e.manual)el.append(statusFlag(e.phase==='VMD'?'MOT':'POST','motion',e.phase==='VMD'?'VMD vừa nhận (≤3s)':'Post-recording '+Math.ceil(e.active)+'s'));if(ev.fallback)el.append(statusFlag('FB','warn','Yêu cầu ghi SD dự phòng: '+ev.detail));
- if(el.closest('.tile')?.querySelector('iframe')?._liveAudioPlaying){
-   el.append(statusFlag('AUD','ok','Âm thanh đang phát'));
- }
+ const audioPlaying=el.closest('.tile')?.querySelector('iframe')?._liveAudioPlaying===true;
+ el.append(statusFlag('AUD',audioPlaying?'ok':'off',audioPlaying?'Âm thanh đang phát':'Âm thanh chưa phát'));
 }
 function renderLive(){if(state.tab!=='live')return;clearRtc();stopAudioRelay();renderPagination();if(!LIVE.length){$('liveGrid').textContent=ALL_LIVE.length?'Không có camera phù hợp bộ lọc. Chọn All và áp dụng lại.':'Chưa có camera. Mở Configuration để thêm camera.';updateAudioButton();return;}for(const c of LIVE){const b=$('live-'+c);b.classList.toggle('active',c===state.cam);}document.querySelectorAll('[data-layout]').forEach(b=>{if(b.tagName==='BUTTON')b.classList.toggle('active',Number(b.dataset.layout)===state.layout);});$('liveSD').classList.toggle('active',state.quality==='sd');$('liveHD').classList.toggle('active',state.quality==='hd');
 const {page,size}=livePage();const cams=LIVE.slice(page*size,page*size+size);$('liveHD').disabled=!cams.some(c=>cameraInfo(c)?.hasHD);updateAudioButton();

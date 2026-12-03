@@ -4,11 +4,13 @@ Phạm vi là checkout sau commit `e3a202a`, trên lab WSL2 AMD64. Docker dùng 
 
 | Bài kiểm tra | Kết quả | Bằng chứng |
 |---|---|---|
-| AUD, Smart Audio và WebRTC | PASS | Image 2.9.2 gốc tái hiện AUD xanh trên HLS bỏ G.711. Ứng viên xác nhận badge ẩn trước relay, hiện khi giải mã AAC, tắt ở mức volume 0 và ẩn khi quay về HLS không tiếng. Thay đổi thật trên path MediaMTX làm RTSP đóng, sau đó Web UI gọi lại audio/start và phát AAC với âm lượng cũ. Bài test mô phỏng WebRTC tắt, xác nhận thông báo và fallback HLS. Các lượt WHEP thật, chặn UDP/signaling, VI/EN, ghi SD, phát và tải MP4 cũng đạt. |
+| AUD, Smart Audio và WebRTC | PASS | Image 2.9.2 gốc tái hiện AUD xanh trên HLS bỏ G.711. Ứng viên xác nhận badge chưa xanh trước relay, hiện khi giải mã AAC, tắt ở mức volume 0 và báo chưa phát tiếng khi quay về HLS không tiếng. Thay đổi thật trên path MediaMTX làm RTSP đóng, sau đó Web UI gọi lại audio/start và phát AAC với âm lượng cũ. Bài test mô phỏng WebRTC tắt, xác nhận thông báo và fallback HLS. Các lượt WHEP thật, chặn UDP/signaling, VI/EN, ghi SD, phát và tải MP4 cũng đạt. |
 | Standalone nâng cấp 2.9.2 → 2.9.2.1 và rollback | PASS | Cài thật trên fixture WSL2/systemd, kiểm tra VERSION, Header/Footer, Storage Guard và SHA-256 của mediamtx.yml. Override chỉ có hiệu lực sau khi tạo lại riêng MediaMTX. HTTP 8889 bind loopback, UDP 8189 bind đúng IP của lab. Bỏ override đưa WebRTC về trạng thái ban đầu, sau đó snapshot restore về 2.9.2. |
 | Hồi quy Event và Storage Guard | PASS | Self-test Audio/Admin, Software Motion qua idle/motion/post/fallback, nhiều nguồn ISAPI và MQTT Discovery trên Mosquitto TLS thật trong lab. |
 | Home Assistant Ingress | PASS | Fixture proxy trong Docker trên AMD64. Assets, Admin, HLS live, VOD, MP4 Range và snapshot đạt. |
 | HA1 production 2.9.2.1, Supervisor HAOS và ARM64 | NOT RUN | Báo cáo HA1 bên dưới thuộc 2.9.2. |
+
+Bản cập nhật trạng thái Live View đã qua test bố cục tám ô trên Chromium và Quick Start với Chrome/MediaMTX trên Docker AMD64. AUD xám xuất hiện khi chưa phát tiếng và chuyển xanh khi có AAC đã giải mã. Với WHEP HTTP 201 và UDP 8189 bị chặn, Auto phát HLS và báo ICE chưa kết nối. Hồi quy ghi SD, phát clip và tải MP4 đạt. Ảnh HA1 do chủ dự án cung cấp ghi nhận phiên 2.9.2.1 trước cập nhật này đang fallback HLS trên tám luồng HD. Nguyên nhân kết nối media trên HA1 chưa được xác minh.
 
 ## HA1 production v2.9.2, lúc 15:28 ngày 03/12/2026
 
