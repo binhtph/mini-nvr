@@ -7,8 +7,8 @@ cleanup() {
   done
 }
 trap cleanup EXIT
-candidate=2.9.0-rc.1
-digest=sha256:bbf2787da0dc6159160be3c91ae872ed910e5cf94b283faba67d984904c78cd3
+candidate=2.9.0
+digest=sha256:a6ba54f6efa6e9b1b51393ab82ec554f5a3a51416c5190ac6b45d12c173f7a1d
 image=ghcr.io/binhtph/mini-nvr-ha
 source_ssh=22221
 source_web=18080
