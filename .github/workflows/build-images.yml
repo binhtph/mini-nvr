@@ -6,6 +6,15 @@ on:
 permissions:
   contents: read
 jobs:
+  archive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y nfs-kernel-server nfs-common ffmpeg python3-boto3
+          PATH=/usr/bin:$PATH bash deploy/docker/test-archive.sh
   native:
     strategy:
       fail-fast: false
@@ -22,6 +31,8 @@ jobs:
           done
       - name: Exercise the Docker runtime
         run: bash deploy/docker/smoke.sh
+      - name: Upgrade and roll back with Docker Compose
+        run: bash deploy/docker/test-upgrade.sh
       - name: Verify read-only media handling
         run: bash deploy/docker/test-readonly-media.sh
       - name: Exercise the Home Assistant ingress listener
@@ -35,3 +46,15 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/nvr-browser"
           "$RUNNER_TEMP/nvr-browser/bin/pip" install playwright
           NVR_TEST_PYTHON="$RUNNER_TEMP/nvr-browser/bin/python" bash deploy/docker/test-first-recording.sh
+      - name: Verify Smart Live and playback in Microsoft Edge
+        if: matrix.runner == 'ubuntu-24.04'
+        run: |
+          if ! command -v microsoft-edge >/dev/null; then
+            "$RUNNER_TEMP/nvr-browser/bin/playwright" install msedge
+          fi
+          NVR_TEST_CHROME="$(command -v microsoft-edge)" NVR_TEST_PYTHON="$RUNNER_TEMP/nvr-browser/bin/python" bash deploy/docker/test-first-recording.sh
+      - name: Verify HA Core integration and ONVIF on an isolated network
+        if: matrix.runner == 'ubuntu-24.04'
+        run: |
+          sudo apt-get install -y mosquitto python3-websocket
+          NVR_BROWSER_PYTHON="$RUNNER_TEMP/nvr-browser/bin/python" NVR_TEST_CHROME="$(command -v google-chrome)" PATH=/usr/bin:$PATH bash deploy/haos/test-core.sh

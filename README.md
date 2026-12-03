@@ -1,4 +1,6 @@
-# Mini NVR v2.9.1
+# Mini NVR v2.9.2
+
+Bản 2.9.2 bổ sung MQTT Discovery, Smart Live, Camera Wizard và lưu trữ video từ xa. This version adds opt-in integrations, Smart Live, camera discovery and archive operations. See the [MQTT / Generic Camera guide](docs/INTEGRATIONS.md), [Smart Live guide](docs/SMART-LIVE.md) and [camera, retention and archive guide](docs/OPERATIONS.md).
 
 **Bắt đầu / Start here** · [Tiếng Việt](docs/USER-GUIDE.vi.md) · [English](docs/USER-GUIDE.en.md)
 

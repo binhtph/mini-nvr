@@ -1,0 +1,1 @@
+"""Optional Mini NVR integrations."""

@@ -1,3 +1,31 @@
+# Nghiệm thu v2.9.2
+
+**NOT RUN** cho nghiệm thu cuối trên tag và digest stable staged. Workflow của tag đối chiếu revision của OCI index rồi chạy lifecycle trên hai VM sạch. Ghi kết quả của lần chạy đó trước khi công bố release và cập nhật catalog.
+
+# Nghiệm thu v2.9.2-rc.1
+
+Checkpoint `dcbb894` trên nhánh tích hợp. Baseline v2.9.1 là `e0ad37b`. Các bài dưới đây dùng lab và media tổng hợp. [Baseline](https://github.com/binhtph/mini-nvr/actions/runs/47033551274) · [Regression RC](https://github.com/binhtph/mini-nvr/actions/runs/47036409553) · [Image và archive](https://github.com/binhtph/mini-nvr/actions/runs/47036409610)
+
+| Hạng mục | Kết quả | Bằng chứng và giới hạn |
+|---|---|---|
+| Standalone AMD64 | PASS | Ubuntu 24.04 runner. Cài mới, nâng từ v2.9.1 rồi rollback, kiểm tra runtime, health và dữ liệu fixture. Ba job baseline cũ và candidate cũng đạt. |
+| Docker và App image AMD64/ARM64 | PASS | Build hai target trên runner native, recreate, mount chỉ đọc và fixture Ingress. Kiểm thử Chromium dùng AMD64. |
+| MQTT Discovery | PASS | Mosquitto TLS thật, kiểm tra installation ID, evidence REC, birth, xóa retained topic của camera và khi disable. |
+| Smart Live direct | PASS | Hai luồng RTSP H.264 tổng hợp. Chrome nhận frame WHEP tiến, giữ iframe khi đổi VI/EN, khi chặn signaling tự phát HLS và chỉ POST WHEP một lần. |
+| Camera và gallery | PASS | Fixture SOAP kiểm tra main/sub và camera trùng. Gallery kiểm tra clip HD, fallback SD, thiếu clip và hết hạn ảnh. |
+| Thông báo và retention | PASS | HTTP receiver trên loopback, cooldown, chọn camera, queue sau restart, retry, dry-run theo loại clip và bảo vệ file. Đây là fixture metadata cho retention. |
+| NAS và S3 | PASS | NFSv3 mount thật và MinIO qua HTTPS trên runner AMD64. Clip H.264 tổng hợp, đọc lại đúng SHA-256, khôi phục byte-for-byte, retry không tạo clip trùng, từ chối checksum sai và S3 credentials sai. |
+| HA Core 2026.12.0, Mosquitto thật, WSL2 AMD64 | PASS | Discovery qua TLS, REC SD lên `on` sau khi có segment mới, giữ nguyên entity sau restart Core và xóa entity khi tắt Discovery. Generic Camera trả JPEG qua API xác thực và giải mã được hai frame HLS khác nhau từ endpoint của HA camera card. |
+| Camera Wizard, mạng Docker riêng trên WSL2 AMD64 | PASS | WS-Discovery multicast, SOAP xác thực, hai publisher RTSP H.264 tổng hợp. Kiểm tra preview main/sub, lưu OFF, sau đó bật ghi SD. |
+| HA Core 2026.12.0, LWT và dashboard thật | PASS | Trên WSL2 AMD64, khi dừng NVR, entity về unavailable. Khi NVR chạy lại, installation ID giữ nguyên và REC SD trở lại on. Đăng nhập HA bằng Chrome 158 và xác nhận video có chiều rộng và thời gian phát tăng ngay trong thẻ picture-entity ở chế độ live. Lượt trước trên Chromium Headless Shell không phát được video trên card. |
+| HAOS 18.4 AMD64, nâng cấp và Ingress | PASS | Hai VM QEMU/KVM độc lập, Supervisor 2026.11.0. Cài v2.9.1, tạo backup chỉ App, nâng lên RC, xác nhận cấu hình và clip cũ. Qua phiên Ingress của tài khoản HA trong lab đã xác nhận phiên bản, Admin và Storage Guard. |
+| HAOS 18.4 AMD64, restore lạnh RC | PASS | App-only backup chứa cấu hình và không có clip. VM đích ban đầu thiếu cả image và media. Sau restore, index digest `sha256:379c4fd5e678fd36168656af9f133072d7dee52a5a19da4ba6a6711ef1aef2e7` khớp GHCR. Mapping SD/EVENT HD và provider khôi phục đúng, timeline trống đến khi gắn kho cũ; clip mẫu trả MP4 Range 206. [CI của tag RC](https://github.com/binhtph/mini-nvr/actions/runs/47036912129) |
+| HAOS RC, sự kiện sau restore | PASS | Sau khi đăng nhập bằng tài khoản Admin đã tạo trên VM nguồn, SD vẫn ghi trước, trong và sau sự kiện thủ công. Hai clip mới phát qua MP4 Range. Gallery trả JPEG và trỏ tới clip HD. Bản backup toàn hệ thống chứa clip mẫu trong Media. |
+| Smart Live qua Supervisor Ingress trên HAOS RC | PASS | Trên VM chỉ forward HTTP, Chrome nhận đúng một phản hồi WHEP 201 dưới prefix của phiên Ingress. Auto chuyển sang HLS dưới cùng prefix, video có frame và thời gian phát tiếp tục tăng. |
+| Rollback Supervisor và media chỉ đọc trên RC | PASS | Restore backup trước nâng cấp đưa App về đúng digest v2.9.1; provider và clip mẫu còn dùng được. Ở VM thứ hai, Diagnostics báo lỗi khi media chỉ đọc, không xuất hiện MP4 trong /data và clip mẫu phát được sau khi gắn lại media đọc/ghi. |
+| Chrome và Edge, Docker AMD64 | PASS | Hai lượt Quick Start độc lập trên commit `c0bc063`. Mỗi browser hiển thị frame WebRTC, chuyển HLS khi chặn signaling hoặc UDP, ghi SD, phát và tải clip thật từ hai RTSP tổng hợp. [CI trình duyệt](https://github.com/binhtph/mini-nvr/actions/runs/47050785090/job/144061884135) |
+| Safari trên thiết bị Apple thật | NOT RUN | Lab dùng Linux AMD64 và hai trình duyệt Chromium. |
+
 # Nghiệm thu v2.9.1
 
 Tag `v2.9.1` trỏ tới commit `e0ad37b259affb4adeb855de771061a7cb1888a2`. Đã đối chiếu 98 tệp trong ZIP với blob Git. [CI của tag](https://github.com/binhtph/mini-nvr/actions/runs/47024290132)

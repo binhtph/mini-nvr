@@ -2,6 +2,8 @@
 
 from datetime import datetime, timezone
 import os
+import ipaddress
+import subprocess
 from pathlib import Path
 import sys
 import time
@@ -76,6 +78,11 @@ def main(address, secrets_dir):
                     print(f"Live player {quality}: {state}", file=sys.stderr)
                     print(f"Live responses: {live_responses[-16:]}", file=sys.stderr)
                     raise
+            stage = "WHEP with advancing decoded frames"
+            page.locator("#liveProtocol").select_option("rtc")
+            expect(page.locator("#liveGrid .hls-state").first).to_have_text("WebRTC OK", timeout=18000)
+            rtc_video = page.frame_locator("#liveGrid iframe").locator("video")
+            assert rtc_video.evaluate("(v) => v.videoWidth > 0 && v.currentTime > 0")
             stage = "Language switch during Live View"
             page.evaluate("window.quickStartLive = document.querySelector('#liveGrid iframe')")
             expect(page.locator("html")).to_have_attribute("lang", "vi")
@@ -83,13 +90,45 @@ def main(address, secrets_dir):
             expect(page.locator("html")).to_have_attribute("lang", "en")
             assert page.evaluate("window.quickStartLive === document.querySelector('#liveGrid iframe')")
 
+            stage = "One HLS fallback on WHEP signaling failure"
+            attempts = []
+            def block_whep(route):
+                attempts.append(route.request.method)
+                route.abort()
+            page.route("**/rtc/**", block_whep)
+            page.locator("#liveProtocol").select_option("auto")
+            page.wait_for_function("""() => {
+                const frame=document.querySelector('#liveGrid iframe');
+                const video=frame?.contentDocument?.querySelector('video');
+                return frame?.contentWindow.location.pathname.startsWith('/live/') &&
+                    video?.videoWidth>0 && video.currentTime>0;
+            }""", timeout=45000)
+            assert attempts.count("POST") == 1
+            page.unroute("**/rtc/**")
+            stage = "ICE media blocked after successful WHEP signaling"
+            address_ip = ipaddress.IPv4Address(os.environ["NVR_TEST_ICE_IP"])
+            assert address_ip.is_private and not address_ip.is_loopback
+            rule = ["OUTPUT", "-p", "udp", "-d", str(address_ip), "--dport", "8189", "-j", "DROP"]
+            subprocess.run(["sudo", "iptables", "-I", *rule], check=True)
+            try:
+                page.locator("#liveProtocol").select_option("hls")
+                with page.expect_response(lambda r: "/rtc/" in r.url and r.request.method=="POST" and r.status==201):
+                    page.locator("#liveProtocol").select_option("auto")
+                page.wait_for_function("""() => {
+                    const f=document.querySelector('#liveGrid iframe');
+                    const v=f?.contentDocument?.querySelector('video');
+                    return f?.contentWindow.location.pathname.startsWith('/live/') && v?.videoWidth && v.currentTime>0;
+                }""",timeout=50000)
+            finally:
+                subprocess.run(["sudo", "iptables", "-D", *rule], check=True)
             stage = "Continuous SD recording"
             page.locator('[data-tab="settings"]').click()
             row = page.locator("tr:has(#mode-cam01)")
             page.locator("#mode-cam01").select_option("SD")
             started = datetime.now(timezone.utc)
             row.get_by_role("button", name="Apply", exact=True).click()
-            expect(page.locator("#actual-cam01")).to_contain_text("REC SD", timeout=25_000)
+            # A one-minute segment and the next inventory sample can both be pending.
+            expect(page.locator("#actual-cam01")).to_contain_text("REC SD", timeout=105_000)
 
             stage = "Playback of a closed segment"
             page.locator('[data-tab="playback"]').click()

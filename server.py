@@ -1068,7 +1068,7 @@ class NVR:
         self.cfg=cfg; self.root=Path(cfg['recordings']); self.mount=Path(cfg['mount']); self.hard=float(cfg['hardGiB'])
         self.state=Path(cfg['state']); self.state.mkdir(parents=True,exist_ok=True)
         self.cache=Path(cfg['cache']); self.cache.mkdir(parents=True,exist_ok=True)
-        self.settings_file=self.state/'settings.json'; self.lock=threading.RLock(); self.scan_lock=threading.Lock(); self.smart_lock=threading.Lock(); self.remux_lock=threading.Lock(); self.mode_lock=threading.Lock()
+        self.settings_file=self.state/'settings.json'; self.lock=threading.RLock(); self.scan_lock=threading.Lock(); self.smart_lock=threading.Lock(); self.remux_lock=threading.Lock(); self.mode_lock=threading.RLock()
         self.snapshot=[]; self.scan_at=0; self.probes=collections.OrderedDict(); self.sessions={}; self.plans={}; self.last_quota='Chưa chạy'; self.last_mode=''; self.cpu_prev=None; self.admin_failures=[]; self.admin_sessions={}; self.audio_lock=threading.Lock(); self.audio_relay=None
         self.registry_file=self.state/'cameras.json'; self.registry=json.loads(self.registry_file.read_text()) if self.registry_file.exists() else {}
         self.legacy=[] if cfg.get('fresh') else list(CAMS)
@@ -1083,6 +1083,15 @@ class NVR:
         if not self.settings_file.exists(): atomic_json(self.settings_file,self.settings)
         for f in self.cache.glob('*.tmp'): f.unlink(missing_ok=True)
         self.events=EventManager(self)
+        from nvr_features.gallery import Gallery
+        from nvr_features.wizard import Wizard
+        self.gallery = Gallery(self, camera_snapshot, atomic_json)
+        self.wizard = Wizard()
+        from nvr_features.advanced import Advanced
+        self.advanced = Advanced(self,mtx,atomic_json)
+        from nvr_features.discovery import Discovery
+        self.discovery = Discovery(self, mtx, atomic_json)
+        self.segment_evidence = ({}, 0)
     @property
     def cams(self): return sorted(set(self.legacy)|set(self.registry))
     def has_hd(self,c): return c in self.legacy or bool(self.registry.get(c,{}).get('hd'))
@@ -1505,6 +1514,11 @@ class NVR:
                     if i+1<len(group): dur=min(dur,max(0,group[i+1]['start']-r['start']))
                     r['duration']=dur
                 rows.extend(group)
+            newest = {}
+            for row in rows:
+                if row['size'] > 0:
+                    newest[row['path']] = max(newest.get(row['path'], 0), row['mtime'])
+            self.segment_evidence = (newest, time.monotonic())
             self.snapshot=sorted(rows,key=lambda r:r['start']); self.scan_at=time.monotonic(); return self.snapshot
     def find(self,key):
         if not re.fullmatch('[0-9a-f]{32}',str(key)): raise Problem('ID bản ghi không hợp lệ.')
@@ -1535,7 +1549,12 @@ class NVR:
             while len(self.probes)>4096: self.probes.popitem(last=False)
         return result
     def status(self):
-        valid=self.storage_ok(); rows=self.scan() if valid else []
+        valid=self.storage_ok()
+        # The quota worker refreshes the same immutable inventory every 30 seconds.
+        # A cold start, an explicit invalidation or a stalled worker needs a new sample.
+        rows = []
+        if valid:
+            rows = self.snapshot if self.scan_at and time.monotonic()-self.scan_at < 35 else self.scan()
         with self.lock:
             vals=[int(x) for x in Path('/proc/stat').read_text().splitlines()[0].split()[1:9]]; idle=vals[3]+vals[4]; total=sum(vals); cpu=None
             if self.cpu_prev and total>self.cpu_prev[0]: cpu=round(100*(1-(idle-self.cpu_prev[1])/(total-self.cpu_prev[0])),1)
@@ -2120,6 +2139,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_data({'ready':ready,'storageOK':ready},status=200 if ready else 503)
             if p=='/nvr/status': return self.send_data(self.n.status())
             if p=='/nvr/system/services': return self.send_data(service_job(self.n.cfg))
+            if p=='/nvr/gallery':
+                try:
+                    rows=self.n.gallery.rows(val('camera'),epoch(val('start')),epoch(val('end')),val('provider'))
+                except ValueError:
+                    raise Problem('Select a camera and a time range up to 24 hours')
+                return self.send_data({'events':rows,'settings':self.n.gallery.settings()})
+            image=re.fullmatch(r'/nvr/gallery/([a-f0-9]{32}\.jpg)',p)
+            if image:
+                try: return self.send_data(self.n.gallery.image(image[1]),'image/jpeg')
+                except OSError: raise Problem('Event snapshot unavailable',404)
             if p=='/nvr/events/history':
                 path=val('path'); a=epoch(val('start')); b=epoch(val('end'))
                 if path not in self.n.paths or not 0<b-a<=86401: raise Problem('Camera hoặc khoảng thời gian không hợp lệ.')
@@ -2151,6 +2180,36 @@ class Handler(BaseHTTPRequestHandler):
                 except (ValueError,AssertionError,TypeError):raise Problem('Invalid webhook body')
                 return self.send_data(self.n.events.webhook(match[1],token,data))
             data=self.request_body()
+            if p=='/nvr/advanced':
+                if not self.n.admin_session(self.admin_cookie(),True):
+                    raise Problem('Admin session required',403)
+                try: return self.send_data(self.n.advanced.action(data))
+                except (ValueError,OSError,KeyError): raise Problem('Operation unavailable. Check destination, mount and private settings.',409)
+            if p.startswith('/nvr/wizard/') or p=='/nvr/gallery/config':
+                if not self.n.admin_session(self.admin_cookie(), True):
+                    raise Problem('Admin session required',403)
+                try:
+                    if p == '/nvr/gallery/config':
+                        result = self.n.gallery.configure(data)
+                    else:
+                        result = self.n.wizard.run(p.rsplit('/', 1)[1], data, self.n, ExternalFeed.soap)
+                    return self.send_data(result)
+                except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
+                    raise Problem(str(exc) if type(exc) is ValueError and str(exc) in
+                                ('Select a listed LAN interface','Camera profile already registered',
+                                 'Preview expired','Camera wizard busy','No usable video profiles') else
+                                'Profile or snapshot settings unavailable')
+            if p=='/nvr/integration/mqtt':
+                if not self.n.admin_session(self.admin_cookie(), True):
+                    raise Problem('Admin session required', 403)
+                try:
+                    if 'enabled' in data:
+                        self.n.discovery.configure(data)
+                except ValueError as exc:
+                    raise Problem(str(exc))
+                cfg = self.n.discovery.config()
+                return self.send_data({k:cfg.get(k) for k in ('enabled','host','port','username','id')}
+                                      | {'status':self.n.discovery.message})
             if p=='/nvr/system/diagnostics':
                 if not self.n.admin_session(self.admin_cookie(),True): raise Problem('Cần đăng nhập Admin để chạy Diagnostics.',403)
                 return self.send_data(quick_diagnostics(self.n.cfg,data,self.n))
@@ -2225,6 +2284,11 @@ if __name__=='__main__':
     if args.service_action: raise SystemExit(execute_service_job(cfg,args.service_action))
     app=NVR(cfg); server=Server(('127.0.0.1',int(cfg.get('port',8091))),Handler); server.nvr=app
     if not args.no_worker:
+        threading.Thread(target=app.advanced.serve,daemon=True).start()
+        for kind in ('notify','archive'):
+            threading.Thread(target=app.advanced.consumer,args=(kind,),daemon=True).start()
+        threading.Thread(target=app.gallery.serve,daemon=True).start()
+        threading.Thread(target=app.discovery.serve,daemon=True).start()
         threading.Thread(target=app.worker,daemon=True).start()
         threading.Thread(target=app.audio_worker,daemon=True).start()
         threading.Thread(target=app.events.listener,daemon=True).start()

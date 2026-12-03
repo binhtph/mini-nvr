@@ -22,6 +22,8 @@ jobs:
             ref: 52a7301cbcd8784e14087ee20c6f8a65c91cf43c
           - initial: beta3
             ref: 3b816ca60f87003df20691a194b3134bb02b7b67
+          - initial: v291
+            ref: e0ad37b259affb4adeb855de771061a7cb1888a2
           - initial: candidate
     steps:
       - uses: actions/checkout@v4
@@ -56,9 +58,9 @@ jobs:
             apt_opts+=(-o "Dir::Etc::sourcelist=$RUNNER_TEMP/nvr-ubuntu.sources" -o Dir::Etc::sourceparts=-)
           fi
           sudo apt-get "${apt_opts[@]}" update -qq
-          sudo env DEBIAN_FRONTEND=noninteractive apt-get "${apt_opts[@]}" install -y ffmpeg
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get "${apt_opts[@]}" install -y ffmpeg mosquitto mosquitto-clients
           python3 -m venv "$RUNNER_TEMP/nvr-tests"
-          "$RUNNER_TEMP/nvr-tests/bin/pip" install cryptography playwright
+          "$RUNNER_TEMP/nvr-tests/bin/pip" install cryptography playwright 'paho-mqtt<3'
           echo "$RUNNER_TEMP/nvr-tests/bin" >> "$GITHUB_PATH"
           sudo ln -sf "$(command -v google-chrome)" /usr/bin/chromium
       - name: Check package
@@ -69,6 +71,7 @@ jobs:
           node --check web/nvr.js
           sha256sum -c UI-SHA256SUMS
           bash selftest-paths.sh
+          sudo unshare --mount --propagation private python3 deploy/standalone/test-retention.py
           python3 deploy/release/package.py --output-dir "$RUNNER_TEMP/nvr-zip-check"
       - name: Check Quick CLI on the isolated runner
         run: |

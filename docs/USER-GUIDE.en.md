@@ -1,8 +1,10 @@
-# Mini NVR v2.9.1 — installation to your first recording
+# Mini NVR v2.9.2 — installation to your first recording
+
+The v2.9.2 integrations are opt-in. Take a snapshot before upgrading. [Home Assistant](INTEGRATIONS.md) · [Smart Live](SMART-LIVE.md) · [Camera, retention and video archives](OPERATIONS.md)
 
 [Tiếng Việt](USER-GUIDE.vi.md) · [README](../README.md) · [Test results](../TEST-RESULTS.md)
 
-This guide covers v2.9.1. Check the acceptance status before choosing a package for a system in use. [Releases](https://github.com/binhtph/mini-nvr/releases)
+This guide covers v2.9.2. Check the acceptance status before choosing a package for a system in use. [Releases](https://github.com/binhtph/mini-nvr/releases)
 
 ## Choose a deployment
 
@@ -22,7 +24,7 @@ Download the ZIP and `SHA256SUMS` from the same release and run the following in
 
 ```bash
 sha256sum --strict -c SHA256SUMS
-unzip mini-nvr-2.9.1.zip
+unzip mini-nvr-2.9.2.zip
 cd mini-nvr
 cat VERSION
 ```
