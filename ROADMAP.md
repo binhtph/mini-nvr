@@ -10,7 +10,7 @@
 | D | ONVIF discovery do Admin kích hoạt, giới hạn phạm vi/tải, wizard, event snapshot và gallery có quota/retention. |
 | E | Notification có cooldown/dedup, external storage và remote backup có xác minh integrity. |
 
-B–E cùng thuộc candidate **v2.9.2**. Baseline là bản snapshot Standalone v2.9.1. Các gate nghiệm thu gồm
+B–E được tích hợp trong **v2.9.2** trên baseline snapshot Standalone v2.9.1. Kết quả từng nhóm, phạm vi trình duyệt và kiến trúc được ghi theo môi trường. [Nghiệm thu v2.9.2](TEST-RESULTS.md#nghiệm-thu-v292)
 
 - B cần MQTT broker và HA thật, TLS, LWT, HA restart, retained cleanup và hai installation ID độc lập. Generic Camera phải hiển thị ảnh và live.
 - C cần frame tiến thật qua WHEP, fallback HLS đúng một lần, SD/HD và Smart Audio, thử direct/Ingress và mất UDP.

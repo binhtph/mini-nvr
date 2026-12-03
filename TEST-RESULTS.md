@@ -1,6 +1,20 @@
 # Nghiệm thu v2.9.2
 
-**NOT RUN** cho nghiệm thu cuối trên tag và digest stable staged. Workflow của tag đối chiếu revision của OCI index rồi chạy lifecycle trên hai VM sạch. Ghi kết quả của lần chạy đó trước khi công bố release và cập nhật catalog.
+Tag `v2.9.2` trỏ tới `70883091f6dc3b8e646be388dfae31859136431e`. ZIP tải từ GitHub có SHA-256 `da30adeef32a611474d48be5c2f2864799c11ffd8b135d19dc26b98041c74646`. Nội dung cả 125 tệp khớp từng blob của tag. [PR nguồn](https://github.com/binhtph/mini-nvr/pull/15) · [CI tag](https://github.com/binhtph/mini-nvr/actions/runs/47054185923)
+
+| Nền tảng và bài kiểm tra | Kết quả | Bằng chứng |
+|---|---|---|
+| Standalone AMD64 | PASS | Ubuntu 24.04, cài mới, nâng từ v2.9.1, kiểm tra dữ liệu sau nâng cấp và rollback. Regression trên các baseline cũ cũng đạt. |
+| Docker và App AMD64/ARM64 | PASS | Build native, smoke, recreate, nâng và rollback Compose, media chỉ đọc, fixture Ingress. Hai index có revision khớp commit và pull ẩn danh được cả hai kiến trúc. Docker `sha256:1d902e550f4daf7aa24d74718ec943e9081a419afe2c7f67c25c9475baf9c41b` và App `sha256:06d3c80b4b8fa593279c42631182dca53383ed684ee202098fb34208f53eb6a2`. |
+| Home Assistant Integration | PASS | HA Core 2026.12.0, Mosquitto TLS, LWT khi NVR dừng, khôi phục REC sau reconnect, registry ổn định qua restart Core và dọn retained khi tắt. Chrome hiển thị video tiến trong Generic Camera card của tài khoản lab. |
+| Smart Live | PASS | Chrome và Edge trên AMD64 giải mã frame WHEP từ RTSP H.264 tổng hợp, giữ live khi đổi VI/EN, fallback khi signaling lỗi và khi chặn UDP, ghi/phát/tải clip. Trên HAOS chỉ forward HTTP, một WHEP 201 rồi HLS phát dưới đúng prefix Ingress. |
+| Camera & Events | PASS | Fixture multicast WS-Discovery và SOAP xác thực, chọn main/sub và probe hai publisher RTSP. Sau restore HAOS, event thủ công tạo JPEG và clip HD đúng camera trong gallery. SD vẫn ghi trước, trong và sau sự kiện. Hai clip mới đúng kích thước SD/HD và mỗi clip giải mã được hai frame khác nhau. |
+| Advanced NVR | PASS | Webhook/ntfy, lọc và cooldown, retry sau restart; retention dry-run, clip bảo vệ, sai mount, mount chỉ đọc và lock. NFS và MinIO TLS kiểm tra upload gián đoạn, credential sai, checksum sai, retry tránh trùng và phát lại video đã restore. |
+| HAOS AMD64, upgrade và restore lạnh | PASS | Hai VM OVA 18.4, Supervisor 2026.11.0. Cài 2.9.1 rồi nâng đúng digest App 2.9.2, kiểm tra Ingress và clip cũ. Backup chỉ App có cấu hình và loại video. Khi restore, VM đích chưa có image và media; sau restore mapping/provider đúng, timeline trống, gắn lại kho cũ thì clip phát được. Backup toàn hệ thống có clip trong Media. |
+| HAOS AMD64, rollback và kho chỉ đọc | PASS | Restore backup trước nâng cấp đưa runtime từ 2.9.2 về 2.9.1 và index `sha256:da8cb89bfc3bb22af5a9f0e98809e58874194a9dbf41dc88884f1d62788afa92`. Provider và playback clip cũ đạt. VM đích dùng media chỉ đọc báo Storage Guard UNSAFE trong Diagnostics; không có MP4 dưới /data. |
+| HAOS ARM64, Safari và HA1 production | NOT RUN | HAOS Supervisor dùng VM AMD64. Chrome và Edge dùng Linux AMD64. HA1 tiếp tục ở 2.9.1, EVENT HD tự nhiên của CAM09 vẫn NOT RUN. |
+
+**Catalog chính thức — PASS.** Sau khi validator đối chiếu manifest và PR catalog được merge, một VM HAOS 18.4 AMD64 thứ ba thêm repository, cài Mini NVR từ App Store và chạy đúng digest App ở trên. Tài khoản HA của lab mở được phiên Supervisor Ingress. Phiên bản UI, đăng nhập Admin và Storage Guard đều đạt. Lệnh start của HA CLI có lần hết thời gian chờ; sau đó Supervisor xác nhận App đã started và các bài Ingress đạt. [PR catalog #6](https://github.com/binhtph/ha-addons/pull/6) · [CI catalog](https://github.com/binhtph/ha-addons/actions/runs/47057185291)
 
 # Nghiệm thu v2.9.2-rc.1
 
