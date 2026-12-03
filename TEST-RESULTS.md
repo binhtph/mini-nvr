@@ -1,3 +1,19 @@
+# Nghiệm thu v2.9.2-rc.1
+
+Checkpoint `dcbb894` trên nhánh tích hợp. Baseline v2.9.1 là `e0ad37b`. Các bài dưới đây dùng lab và media tổng hợp. [Baseline](https://github.com/binhtph/mini-nvr/actions/runs/47033551274) · [Regression RC](https://github.com/binhtph/mini-nvr/actions/runs/47036409553) · [Image và archive](https://github.com/binhtph/mini-nvr/actions/runs/47036409610)
+
+| Hạng mục | Kết quả | Bằng chứng và giới hạn |
+|---|---|---|
+| Standalone AMD64 | PASS | Ubuntu 24.04 runner. Cài mới, nâng từ v2.9.1 rồi rollback, kiểm tra runtime, health và dữ liệu fixture. Ba job baseline cũ và candidate cũng đạt. |
+| Docker và App image AMD64/ARM64 | PASS | Build hai target trên runner native, recreate, mount chỉ đọc và fixture Ingress. Kiểm thử Chromium dùng AMD64. |
+| MQTT Discovery | PASS | Mosquitto TLS thật, kiểm tra installation ID, evidence REC, birth, xóa retained topic của camera và khi disable. |
+| Smart Live direct | PASS | Hai luồng RTSP H.264 tổng hợp. Chrome nhận frame WHEP tiến, giữ iframe khi đổi VI/EN, khi chặn signaling tự phát HLS và chỉ POST WHEP một lần. |
+| Camera và gallery | PASS | Fixture SOAP kiểm tra main/sub và camera trùng. Gallery kiểm tra clip HD, fallback SD, thiếu clip và hết hạn ảnh. |
+| Thông báo và retention | PASS | HTTP receiver trên loopback, cooldown, chọn camera, queue sau restart, retry, dry-run theo loại clip và bảo vệ file. Đây là fixture metadata cho retention. |
+| NAS và S3 | PASS | NFSv3 mount thật và MinIO qua HTTPS trên runner AMD64. Clip H.264 tổng hợp, đọc lại đúng SHA-256, khôi phục byte-for-byte, retry không tạo clip trùng, từ chối checksum sai và S3 credentials sai. |
+| HA Core dashboard, Smart Live qua Ingress/VPN và mất UDP | NOT RUN | Cần quan sát entity khi Core restart, Generic Camera phát ảnh/video, frame qua proxy và trường hợp ICE bị chặn. |
+| HAOS Supervisor trên image 2.9.2 | NOT RUN | Chờ image staged đúng digest để xác nhận upgrade, restore lạnh, SD/EVENT HD, gallery, mount chỉ đọc và rollback trên hai VM. |
+
 # Nghiệm thu v2.9.1
 
 Tag `v2.9.1` trỏ tới commit `e0ad37b259affb4adeb855de771061a7cb1888a2`. Đã đối chiếu 98 tệp trong ZIP với blob Git. [CI của tag](https://github.com/binhtph/mini-nvr/actions/runs/47024290132)
