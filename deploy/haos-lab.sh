@@ -13,9 +13,8 @@ candidate=2.9.0-rc.1
 digest=sha256:bbf2787da0dc6159160be3c91ae872ed910e5cf94b283faba67d984904c78cd3
 image=ghcr.io/binhtph/mini-nvr-ha
 source_ssh=22221
-target_ssh=22222
-source_web=18123
-target_web=18124
+source_web=18080
+source_legacy_web=18123
 app_name=mini_nvr_handoff_lab
 slug=local_mini_nvr_handoff_lab
 app_path=/mnt/data/supervisor/apps/local/$app_name
@@ -38,7 +37,7 @@ umask 077
 openssl rand -hex 24 > admin
 
 boot() {
-  local name=$1 ssh_port=$2 web_port=$3
+  local name=$1 ssh_port=$2 web_port=$3 legacy_web_port=$4
   qemu-img create -q -f qcow2 -F qcow2 -b "$work/haos_ova-18.4.qcow2" "$name.qcow2"
   cp /usr/share/OVMF/OVMF_VARS_4M.fd "$name.fd"
   qemu-system-x86_64 -machine q35,accel=kvm -cpu host -smp 2 -m 3072 \
@@ -47,7 +46,7 @@ boot() {
     -drive "if=virtio,format=qcow2,file=$name.qcow2" \
     -device qemu-xhci -drive if=none,id=seed,format=raw,file=seed.img,readonly=on \
     -device usb-storage,drive=seed \
-    -nic "user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:$ssh_port-:22222,hostfwd=tcp:127.0.0.1:$web_port-:8123" \
+    -nic "user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:$ssh_port-:22222,hostfwd=tcp:127.0.0.1:$web_port-:80,hostfwd=tcp:127.0.0.1:$legacy_web_port-:8123" \
     -display none -serial "file:$name-serial.log" -daemonize -pidfile "$name.pid"
 }
 guest() {
@@ -57,16 +56,18 @@ guest() {
     -o UserKnownHostsFile="$work/known_hosts" -i "$work/guest.key" -p "$port" root@127.0.0.1 "$@"
 }
 wait_vm() {
-  local port=$1 web_port=$2
+  local port=$1 web_port=$2 legacy_web_port=$3
   for attempt in {1..145}; do
     if guest "$port" 'ha info --raw-json' > "ha-$port.json" 2>/dev/null &&
        jq -e '.data.hassos == "18.4" and .data.state == "running" and (.data.homeassistant | test("^[0-9]"))' "ha-$port.json" >/dev/null &&
-       curl -fsS --max-time 3 "http://127.0.0.1:$web_port/" >/dev/null 2>&1; then
+       { curl -fsS --max-time 3 "http://127.0.0.1:$web_port/" >/dev/null 2>&1 ||
+         curl -fsS --max-time 3 "http://127.0.0.1:$legacy_web_port/" >/dev/null 2>&1; }; then
       jq -c '.data | {arch,hassos,supervisor,homeassistant,machine}' "ha-$port.json"
       return
     fi
     sleep 3
   done
+  echo 'HAOS Supervisor or initial web listener did not become ready'
   return 1
 }
 supervisor_post() {
@@ -122,21 +123,24 @@ set_core_power() {
 }
 
 wait_core_auth() {
-  local web_port=$1
+  local web_port
   for attempt in {1..60}; do
-    if curl -fsS --max-time 5 "http://127.0.0.1:$web_port/auth/providers" |
-       jq -e 'type == "array" and any(.[]; .type == "homeassistant")' >/dev/null 2>&1; then
-      echo 'PASS HA Core authentication endpoint ready'
-      return
-    fi
+    for web_port in "$@"; do
+      if curl -fsS --max-time 4 "http://127.0.0.1:$web_port/auth/providers" 2>/dev/null |
+         jq -e 'type == "array" and any(.[]; .type == "homeassistant")' >/dev/null 2>&1; then
+        echo "PASS HA Core authentication endpoint ready through forwarded port $web_port" >&2
+        printf '%s\n' "$web_port"
+        return
+      fi
+    done
     sleep 3
   done
-  echo 'HA Core authentication endpoint did not become ready'
+  echo 'HA Core authentication endpoint did not become ready on either forwarded port' >&2
   return 1
 }
 
 create_lab_user() {
-  local port=$1 web_port=$2 core_image
+  local port=$1 core_image
   core_image=$(guest "$port" "docker inspect homeassistant --format '{{.Config.Image}}'")
   set_core_power "$port" stop false
   if [[ "$(guest "$port" "docker inspect homeassistant --format '{{.State.Running}}'")" != false ]]; then
@@ -146,18 +150,16 @@ create_lab_user() {
   {
     printf 'LAB_PASSWORD = "%s"\n' "$(openssl rand -hex 24)"
     cat "$GITHUB_WORKSPACE/deploy/haos-lab-auth.py"
-  } | guest "$port" "docker run --rm -i --network none --volumes-from homeassistant --entrypoint python3 '$core_image' -" > "ha-user-$web_port"
-  grep -Eq '^[a-f0-9]{32}$' "ha-user-$web_port"
+  } | guest "$port" "docker run --rm -i --network none --volumes-from homeassistant --entrypoint python3 '$core_image' -" > ha-user
+  grep -Eq '^[a-f0-9]{32}$' ha-user
   echo 'PASS isolated HA Core owner state prepared through the HA auth manager'
   set_core_power "$port" start true
-  wait_vm "$port" "$web_port"
-  wait_core_auth "$web_port"
 }
 client() {
   local ssh_port=$1 web_port=$2 version=$3 command=$4
   guest "$ssh_port" "ha apps info $slug --raw-json" |
     jq -er '.data.ingress_url' > "prefix-$web_port"
-  jq -n --arg user_id "$(cat "ha-user-$web_port")" '{user_id:$user_id}' |
+  jq -n --arg user_id "$(cat ha-user)" '{user_id:$user_id}' |
     supervisor_post "$ssh_port" /ingress/session homeassistant |
     jq -er '.data.session' > "session-$web_port"
   python3 "$GITHUB_WORKSPACE/deploy/haos-lab-client.py" "$work" "$web_port" "$version" "$command"
@@ -188,14 +190,15 @@ restore() {
 }
 
 curl -fsSL "https://raw.githubusercontent.com/binhtph/ha-addons/1547237c81b04490cf57e9c3dcbdd5a5a08fcf05/mini-nvr/config.yaml" > catalog.yaml
-boot source "$source_ssh" "$source_web"
-wait_vm "$source_ssh" "$source_web"
-create_lab_user "$source_ssh" "$source_web"
+boot source "$source_ssh" "$source_web" "$source_legacy_web"
+wait_vm "$source_ssh" "$source_web" "$source_legacy_web"
+create_lab_user "$source_ssh"
+active_web=$(wait_core_auth "$source_web" "$source_legacy_web")
 set_manifest "$source_ssh" "$candidate"
 guest "$source_ssh" "ha store apps install $slug >/dev/null"
 jq -n --rawfile secret admin '{options:{admin_password:($secret|gsub("[[:space:]]";"")),quota_gib:2,direct_web:false,timezone:"Etc/UTC",log_level:"info"}}' |
   supervisor_post "$source_ssh" "/addons/$slug/options" | jq -e '.result == "ok"' >/dev/null
 start_app "$source_ssh"
 verify_image "$source_ssh" "$candidate" "$digest"
-client "$source_ssh" "$source_web" "$candidate" smoke
+client "$source_ssh" "$active_web" "$candidate" smoke
 echo "PASS HAOS Supervisor Ingress with a configured lab owner for $candidate"
