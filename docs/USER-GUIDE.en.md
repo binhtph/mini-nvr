@@ -18,7 +18,7 @@ Test network access to the camera from the host or container that will run Mini 
 
 ### Standalone
 
-Download the ZIP and `SHA256SUMS` for the same version and run the following in the download directory. Use the handoff candidate in a lab while the stable release is pending.
+Download the ZIP and `SHA256SUMS` from the same release and run the following in the download directory. Use prerelease packages in a lab.
 
 ```bash
 sha256sum --strict -c SHA256SUMS

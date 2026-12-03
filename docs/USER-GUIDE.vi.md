@@ -18,7 +18,7 @@ Kiểm tra mạng từ chính máy hoặc container sẽ chạy Mini NVR tới c
 
 ### Standalone
 
-Tải ZIP cùng `SHA256SUMS` của cùng bản và chạy trong thư mục tải. Dùng gói bàn giao ứng viên trong lab nếu release stable chưa được công bố.
+Tải ZIP và `SHA256SUMS` từ cùng một bản phát hành rồi chạy trong thư mục tải. Dùng các gói prerelease trong lab.
 
 ```bash
 sha256sum --strict -c SHA256SUMS

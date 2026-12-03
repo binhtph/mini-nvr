@@ -2,7 +2,7 @@
 
 Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiểm thử và phạm vi nghiệm thu được ghi riêng theo môi trường. [TEST-RESULTS.md](TEST-RESULTS.md)
 
-## v2.9.0 — ứng viên bàn giao
+## v2.9.0
 
 - Đóng gói Standalone, Docker và Home Assistant App từ nền v2.9.0-rc.1.
 - Sửa redirect phiên Live HLS để trình duyệt giữ đúng host và cổng truy cập khi Docker ánh xạ cổng khác.
@@ -16,7 +16,7 @@ Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiể
 - Dùng cùng engine, cấu hình và định dạng dữ liệu như beta.3. Phạm vi nghiệm thu theo từng nền tảng được ghi trong báo cáo kiểm thử. [TEST-RESULTS.md](TEST-RESULTS.md#nghiệm-thu-v290-rc1)
 
 - Regression Standalone và fixture container AMD64/ARM64 đạt. Đã kiểm tra nâng cấp, recreate và rollback Docker AMD64 với dữ liệu tổng hợp.
-- Nghiệm thu Supervisor trên HAOS ghi **NOT RUN** theo quyết định của chủ dự án vì thiếu VM sạch. Catalog tiếp tục dùng beta.3 trong đợt RC.
+- Tại thời điểm phát hành RC, nghiệm thu Supervisor trên HAOS ghi **NOT RUN** và catalog tiếp tục dùng beta.3. Lượt kiểm tra sau đó đạt cài App và restore trên hai VM HAOS mới. [Nghiệm thu Supervisor bổ sung](TEST-RESULTS.md#nghiệm-thu-supervisor-bổ-sung-cho-v290-rc1)
 
 ## v2.9.0-beta.3 — prerelease — 03/12/2026 (giờ Việt Nam)
 

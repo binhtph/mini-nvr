@@ -1,6 +1,6 @@
 # Vấn đề đang theo dõi — Mini NVR v2.9.0
 
-HAOS của RC ghi **NOT RUN**. Bộ bàn giao v2.9.0 theo dõi riêng cài mới và khôi phục qua Supervisor trên VM sạch. Catalog ở mức `experimental`. Các quan sát production bên dưới thuộc HA1 chạy beta.3. [TEST-RESULTS.md](TEST-RESULTS.md)
+Lượt kiểm tra bổ sung cho RC đã xác nhận cài App và khôi phục qua Supervisor trên VM HAOS sạch. Kết quả theo đúng tag v2.9.0 được theo dõi riêng. Catalog ở mức `experimental`. Các quan sát production bên dưới thuộc HA1 chạy beta.3. [TEST-RESULTS.md](TEST-RESULTS.md)
 
 ## HA1 production
 

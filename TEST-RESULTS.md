@@ -7,7 +7,7 @@
 | Quick Start trên Docker Compose Linux AMD64 | PASS | Chrome dùng hai RTSP tổng hợp riêng. Đăng nhập, thêm camera SD/HD, xem live, đổi VI/EN trong lúc xem, bật REC SD, phát qua MP4 Range và tải bản ghi đầu tiên. Bản trước sửa tái hiện redirect HLS qua cổng nội bộ. Bản sửa giữ đúng origin khi ánh xạ cổng. Docker Desktop AMD64 cũng đạt cùng luồng với volume Linux riêng. |
 | Docker Desktop AMD64 | PASS | Build từ ZIP tại commit 011c32f4892d1cea3884772d913ed7449d01b4f1, nâng cấp beta.3 → 2.9.0, recreate, rồi rollback beta.3 với volume cấu hình mới khôi phục từ tar. Đối chiếu trạng thái sẵn sàng, mapping fixture, settings, hash Admin và tệp đánh dấu kho video. |
 | Compose bind thư mục Windows | FAIL | Bài phụ trên Docker Desktop dừng ở bước tạo container khi bind thư mục tạm của Windows. Bài Compose được nghiệm thu trên Linux. |
-| Supervisor trên HAOS sạch | NOT RUN | Cần fixture HAOS độc lập. Cài App trong VM nguồn, chạy Ingress và ghi clip mẫu. Tạo backup chỉ chọn App. Trên VM đích chưa có image và video, restore backup qua Supervisor, kiểm tra pull đúng digest, camera/provider, live, ghi mới và Playback. [Hướng dẫn lab](docs/HOME-ASSISTANT.md#haos-acceptance-in-an-isolated-lab) |
+| Supervisor trên HAOS sạch, v2.9.0 | NOT RUN | Kiểm tra lại với image đúng tag v2.9.0 sau khi staging. Kết quả cài App và restore lạnh của RC được ghi bên dưới. [Hướng dẫn lab](docs/HOME-ASSISTANT.md#haos-acceptance-in-an-isolated-lab) |
 | HA1 production | NOT RUN | Lần triển khai HA1 gần nhất là beta.3. |
 
 Các lượt CI cho Compose chạy trên commit 67aa2ea. Bài Quick Start có thể chạy bằng `bash deploy/docker/test-first-recording.sh` từ checkout với image `mini-nvr:docker` đã build. [Linux và Standalone](https://github.com/binhtph/mini-nvr/actions/runs/46963242236) · [Image AMD64/ARM64 và Quick Start Compose](https://github.com/binhtph/mini-nvr/actions/runs/46963242182)
@@ -18,7 +18,12 @@ Các lượt CI cho Compose chạy trên commit 67aa2ea. Bài Quick Start có th
 - Không có tệp tạm, cache, log, bản ghi hay backup nào được Git theo dõi cần xóa. Các gói ZIP lab beta.1/beta.2 và gói v2.8.3.1 cục bộ, log chẩn đoán, thư mục backup và cache Python đứng ngoài ZIP vì là dữ liệu sinh tại máy. Giữ các tệp trên đĩa để phục hồi hoặc đối chiếu.
 - `python3 deploy/release/package.py --output-dir artifacts/package` kiểm kê ZIP theo Git tree, kiểm tra tín hiệu credential, đồng bộ VERSION/Header/Footer và đối chiếu SHA-256 Web UI. Khi thư mục đầu ra đã có gói, chọn thư mục mới. [Quy trình đóng gói](docs/RELEASE-PROCESS.md#build-an-auditable-zip)
 
-Kết quả RC, HAOS VM beta.3, ha2 Supervised và HA1 production bên dưới ghi theo bản đã kiểm tra.
+## Nghiệm thu Supervisor bổ sung cho v2.9.0-rc.1
+
+- **PASS cài mới và restore lạnh.** Hai VM QEMU AMD64 chạy HAOS 18.4, Core 2026.12.0 và Supervisor 2026.11.0. VM nguồn chạy đúng image `ghcr.io/binhtph/mini-nvr-ha:2.9.0-rc.1`. Backup chỉ chọn Mini NVR, có registry và cấu hình App và không có video.
+- **PASS khôi phục dữ liệu và kho media.** VM đích chưa có image Mini NVR và không có media cũ. Sau restore, image khớp digest OCI `sha256:bbf2787da0dc6159160be3c91ae872ed910e5cf94b283faba67d984904c78cd3`. Camera fixture và ánh xạ nguồn sự kiện được phục hồi. Timeline không hiện clip cũ khi kho trống. Sau khi gắn lại media tổng hợp, clip cũ trả MP4 Range 206. [Run Supervisor restore](https://github.com/binhtph/mini-nvr/actions/runs/46969591742)
+
+Kết quả dưới đây ghi theo bản và môi trường đã kiểm tra trước đó.
 
 # Nghiệm thu v2.9.0-rc.1
 
@@ -27,7 +32,7 @@ Kết quả RC, HAOS VM beta.3, ha2 Supervised và HA1 production bên dưới g
 | Linux và Standalone | PASS | Regression engine, Diagnostics và Chromium. Cài mới RC, nâng cấp từ v2.8.3.1 và rollback snapshot, kiểm tra lại health, phiên bản và dữ liệu fixture. |
 | Docker và Home Assistant App image | PASS | Hai target build trên runner AMD64 và ARM64. Kiểm thử container gồm Docker recreate, media chỉ đọc và Ingress mô phỏng. |
 | Docker Desktop AMD64 | PASS | Nâng cấp từ image beta.3 trên GHCR sang RC build từ commit ứng viên, recreate và rollback về beta.3. Sau rollback, volume cấu hình mới được khôi phục từ tar trước nâng cấp. Readiness, fingerprint camera/settings/Admin và tệp mẫu trên volume video riêng được kiểm tra ở mỗi bước. |
-| Supervisor trên HAOS | NOT RUN | Chủ dự án bỏ nghiệm thu HAOS cho đợt phát hành vì thiếu VM sạch. Cài mới, Ingress trên HAOS, live, ghi REC SD trong EVENT HD, playback, media chỉ đọc, backup/restore, nâng cấp và rollback qua Supervisor nằm trong phạm vi bỏ qua. |
+| Supervisor trên HAOS ở thời điểm phát hành RC | NOT RUN | Khi công bố RC chưa có VM sạch. Xem lượt nghiệm thu bổ sung ở trên để biết các mục đã chạy sau đó. |
 
 Các lượt kiểm thử trước khi cập nhật báo cáo dùng commit ứng viên 4b2cdb4cc607f1c2a1cb1e9faf4dc32a07b233a5. Kết quả beta.3 bên dưới giữ nguyên môi trường và phiên bản. [CI Linux và Standalone](https://github.com/binhtph/mini-nvr/actions/runs/46948045732) · [CI AMD64 và ARM64](https://github.com/binhtph/mini-nvr/actions/runs/46948057632)
 

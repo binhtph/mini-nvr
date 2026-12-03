@@ -1,4 +1,4 @@
-# Mini NVR v2.9.0 — ứng viên bàn giao
+# Mini NVR v2.9.0
 
 **Bắt đầu / Start here** · [Tiếng Việt](docs/USER-GUIDE.vi.md) · [English](docs/USER-GUIDE.en.md)
 
@@ -12,7 +12,7 @@ Mini NVR gồm Standalone, Docker Compose và Home Assistant App. Hướng dẫn
 
 ## Nghiệm thu v2.9.0
 
-Regression Standalone, Docker và Ingress fixture được ghi theo môi trường. Bản stable cần xác minh cài và khôi phục qua Supervisor trên HAOS sạch. [Kết quả v2.9.0](TEST-RESULTS.md#nghiệm-thu-v290) · [Kết quả RC](TEST-RESULTS.md#nghiệm-thu-v290-rc1)
+Kết quả Standalone, Docker Compose và Home Assistant được ghi theo nền tảng và phiên bản image. Xem báo cáo và ghi chú phát hành để xác nhận trạng thái cài, Ingress và restore qua Supervisor trên HAOS sạch. [Kết quả v2.9.0](TEST-RESULTS.md#nghiệm-thu-v290) · [Releases](https://github.com/binhtph/mini-nvr/releases)
 
 ## Kết quả lịch sử của beta.3
 
