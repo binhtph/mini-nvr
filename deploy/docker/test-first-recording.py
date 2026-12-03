@@ -95,13 +95,12 @@ def main(address, secrets_dir):
                 route.abort()
             page.route("**/rtc/**", block_whep)
             page.locator("#liveProtocol").select_option("auto")
-            fallback = page.frame_locator("#liveGrid iframe").locator("video")
-            expect(fallback).to_be_visible(timeout=20000)
-            deadline = time.monotonic() + 30
-            while not fallback.evaluate("(v) => v.videoWidth > 0 && v.currentTime > 0"):
-                if time.monotonic() > deadline:
-                    raise AssertionError("HLS fallback frame missing")
-                time.sleep(0.25)
+            page.wait_for_function("""() => {
+                const frame=document.querySelector('#liveGrid iframe');
+                const video=frame?.contentDocument?.querySelector('video');
+                return frame?.contentWindow.location.pathname.startsWith('/live/') &&
+                    video?.videoWidth>0 && video.currentTime>0;
+            }""", timeout=45000)
             assert attempts.count("POST") == 1
             page.unroute("**/rtc/**")
             stage = "Continuous SD recording"

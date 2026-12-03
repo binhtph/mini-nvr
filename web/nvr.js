@@ -18,6 +18,15 @@ function uiCatalog(rows, sourceLanguage) {
     }
 }
 uiCatalog(`
+Giao diện LAN|LAN interfaces
+Tìm camera ONVIF|Discover ONVIF devices
+Kiểm tra profile SD/HD|Test SD/HD profiles
+Lưu camera ở OFF|Save camera in OFF mode
+Xem sự kiện|Show events
+Chụp ảnh sự kiện|Capture event snapshots
+Lưu cài đặt ảnh|Save snapshot settings
+Chưa có clip|Clip pending or expired
+Chưa có sự kiện|No events in this interval
 Trạng thái MQTT|MQTT status
 Bật Discovery|Enable discovery
 Tắt Discovery|Disable discovery
@@ -756,6 +765,7 @@ function syncCameraList(s){
  const oldPb=$('pbCam').value,oldDelete=$('deleteCamera').value; CAMS=next;
  $('pbCam').replaceChildren();$('deleteCamera').replaceChildren();addOptions($('deleteCamera'),[['all','All cameras']]);$('liveCameras').replaceChildren();
  for(const c of CAMS){addOptions($('pbCam'),[[c,cameraLabel(c)]]);addOptions($('deleteCamera'),[[c,cameraLabel(c)]]);}
+ $('galleryCam').replaceChildren();addOptions($('galleryCam'),CAMS.map(c=>[c,cameraLabel(c)]));
  rebuildLiveNav(false);
  if(!LIVE.includes(state.cam))state.cam=LIVE[0]||'';
  if(CAMS.includes(oldPb))$('pbCam').value=oldPb;
@@ -778,6 +788,63 @@ function renderForecast(s){const f=s.forecast||{};$('forecastRate').textContent=
 $('addCamera').onclick=async()=>{const label=$('newLabel').value.trim(),channel=$('newChannel').value.trim(),sd=$('newSD').value.trim(),hd=$('newHD').value.trim(),mode=$('newMode').value;if(!label||!sd){notice('Nhập tên và RTSP URL.',true);return;}if(!uiConfirm('Thêm camera '+label+'? '+(mode==='SD'?'Bắt đầu ghi SD liên tục.':'Chỉ kết nối khi xem.')))return;const password=await adminPassword();if(!password)return;$('addCamera').disabled=true;try{const r=await api('cameras/add',{label,channel,sd,hd,mode,aspectRatioSD:$('newAspectSD').value,aspectRatioHD:$('newAspectHD').value,confirm:'ADD',adminPassword:password});for(const id of ['newLabel','newChannel','newSD','newHD'])$(id).value='';notice('Đã lưu '+r.name+(r.pending?' · MediaMTX sẽ thử đồng bộ lại.':' · Kiểm tra trạng thái kết nối.'));await refreshStatus();}catch(e){notice(e.message,true);}finally{$('addCamera').disabled=false;}};
 $('saveDisplay').onclick=async()=>{const value=$('globalAspect').value;const password=await adminPassword();if(!password)return;try{await api('config/display',{defaultAspectRatio:value,confirm:'DISPLAY',adminPassword:password});notice('Đã lưu tỷ lệ mặc định: '+aspectLabel(value));await refreshStatus();}catch(e){notice(e.message,true);}};
 $('bulkAdd').onclick=async()=>{const host=$('bulkHost').value.trim(),port=Number($('bulkPort').value),username=$('bulkUser').value,password=$('bulkPass').value,raw=$('bulkChannels').value.split(',').map(s=>s.trim()),mode=$('bulkMode').value;if(!host||!username||!password||raw.some(x=>!/^\d+$/.test(x))){notice('Nhập đầy đủ hostname, tài khoản và các kênh.',true);return;}const channels=raw.map(Number);if(!uiConfirm('Thêm '+channels.length+' kênh Hikvision ở mode '+mode+'?'))return;const admin=await adminPassword();if(!admin)return;$('bulkAdd').disabled=true;try{const r=await api('cameras/bulk',{host,port,username,password,channels,mode,aspectRatioSD:$('bulkAspectSD').value,aspectRatioHD:$('bulkAspectHD').value,confirm:'BULK ADD',adminPassword:admin});notice('Đã lưu '+r.count+' camera: '+r.names.join(', ')+(r.pending?' · Chờ MediaMTX đồng bộ.':''));await refreshStatus();}catch(e){notice(e.message,true);}finally{$('bulkPass').value='';$('bulkAdd').disabled=false;}};
+let wizardToken='';
+async function wizard(action) {
+ if (!await adminPassword()) return;
+ try {
+   if(action==='interfaces'){
+     const {interfaces}=await api('wizard/interfaces',{});
+     $('wizInterface').replaceChildren(); addOptions($('wizInterface'),Object.entries(interfaces)); return;
+   }
+   if(action==='discover'){
+     const {devices}=await api('wizard/discover',{interface:$('wizInterface').value});
+     $('wizFound').replaceChildren();addOptions($('wizFound'),devices.map(x=>[x,x]));
+     if(devices.length)$('wizUrl').value=devices[0];return;
+   }
+   if(action==='preview'){
+     $('wizSave').disabled=true; wizardToken=''; $('wizMapping').textContent='';
+     const result=await api('wizard/preview',{url:$('wizUrl').value,username:$('wizUser').value,password:$('wizPass').value});
+     wizardToken=result.token; $('wizMapping').textContent=Object.entries(result.profiles)
+       .map(([q,v])=>q.toUpperCase()+' '+v.width+' × '+v.height).join(' / ');
+     $('wizSave').disabled=false;return;
+   }
+   if(action==='save' && wizardToken && uiConfirm('Lưu camera ở OFF')){
+     const result=await api('wizard/save',{token:wizardToken,confirm:'ADD',label:$('wizLabel').value});
+     notice(result.name);wizardToken='';$('wizSave').disabled=true;await refreshStatus();
+   }
+ } catch(error){notice(error.message,true);} finally {if(action==='preview')$('wizPass').value='';}
+}
+$('wizInterfaces').onclick=()=>wizard('interfaces');$('wizDiscover').onclick=()=>wizard('discover');
+$('wizFound').onchange=()=>{$('wizUrl').value=$('wizFound').value;invalidatePreview();};
+function invalidatePreview(){wizardToken='';$('wizSave').disabled=true;$('wizMapping').textContent='';}
+for(const id of ['wizUrl','wizUser','wizPass'])$(id).oninput=invalidatePreview;
+$('wizPreview').onclick=()=>wizard('preview');$('wizSave').onclick=()=>wizard('save');
+$('gallerySave').onclick=async()=>{
+ if(!await adminPassword())return;
+ try{await api('gallery/config',{enabled:$('galleryOn').checked,days:Number($('galleryDays').value),mib:Number($('galleryMib').value)});notice('OK');}
+ catch(error){notice(error.message,true);}
+};
+$('galleryLoad').onclick=async()=>{
+ try {
+   const date=id=>new Date($(id).value).toISOString();
+   const q=new URLSearchParams({camera:$('galleryCam').value,start:date('galleryStart'),end:date('galleryEnd'),provider:$('galleryProvider').value});
+   const {events,settings}=await api('gallery?'+q);
+   $('galleryOn').checked=settings.enabled;$('galleryDays').value=settings.days;$('galleryMib').value=settings.mib;
+   const list=$('galleryList');list.replaceChildren();const v=$('galleryVideo');v.pause();v.removeAttribute('src');v.load();v.hidden=true;
+   if(!events.length)list.textContent='Chưa có sự kiện';
+   for(const e of events){
+     const row=document.createElement('div');row.className='controls';
+     if(e.image){const img=document.createElement('img');img.width=96;img.alt='';img.loading='lazy';img.src='/nvr/gallery/'+e.image;row.append(img);}
+     row.append(document.createTextNode(cameraLabel(e.camera)+' · '+wall(e.start)+' · '+e.provider+' '));
+     if(e.clip)row.append(button(e.quality,()=>{v.hidden=false;v.src='/nvr/file/'+e.clip;v.play().catch(()=>{});}));
+     else row.append(document.createTextNode(uiTranslate('Chưa có clip')));
+     list.append(row);
+   }
+ } catch(error){notice(error.message,true);}
+};
+for(const [id,ago] of [['galleryStart',1],['galleryEnd',0]]){
+ const d=new Date(Date.now()-ago*3600000);d.setMinutes(d.getMinutes()-d.getTimezoneOffset());$(id).value=d.toISOString().slice(0,16);
+}
 async function mqttDiscovery(enabled) {
  if (!await adminPassword()) return;
  const data = enabled === undefined ? {} : {enabled, host:$('mqttHost').value.trim(),

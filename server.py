@@ -1083,6 +1083,10 @@ class NVR:
         if not self.settings_file.exists(): atomic_json(self.settings_file,self.settings)
         for f in self.cache.glob('*.tmp'): f.unlink(missing_ok=True)
         self.events=EventManager(self)
+        from nvr_features.gallery import Gallery
+        from nvr_features.wizard import Wizard
+        self.gallery = Gallery(self, camera_snapshot, atomic_json)
+        self.wizard = Wizard()
         from nvr_features.discovery import Discovery
         self.discovery = Discovery(self, mtx, atomic_json)
         self.segment_evidence = ({}, 0)
@@ -2128,6 +2132,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_data({'ready':ready,'storageOK':ready},status=200 if ready else 503)
             if p=='/nvr/status': return self.send_data(self.n.status())
             if p=='/nvr/system/services': return self.send_data(service_job(self.n.cfg))
+            if p=='/nvr/gallery':
+                try:
+                    rows=self.n.gallery.rows(val('camera'),epoch(val('start')),epoch(val('end')),val('provider'))
+                except ValueError:
+                    raise Problem('Select a camera and a time range up to 24 hours')
+                return self.send_data({'events':rows,'settings':self.n.gallery.settings()})
+            image=re.fullmatch(r'/nvr/gallery/([a-f0-9]{32}\.jpg)',p)
+            if image:
+                try: return self.send_data(self.n.gallery.image(image[1]),'image/jpeg')
+                except OSError: raise Problem('Event snapshot unavailable',404)
             if p=='/nvr/events/history':
                 path=val('path'); a=epoch(val('start')); b=epoch(val('end'))
                 if path not in self.n.paths or not 0<b-a<=86401: raise Problem('Camera hoặc khoảng thời gian không hợp lệ.')
@@ -2159,6 +2173,18 @@ class Handler(BaseHTTPRequestHandler):
                 except (ValueError,AssertionError,TypeError):raise Problem('Invalid webhook body')
                 return self.send_data(self.n.events.webhook(match[1],token,data))
             data=self.request_body()
+            if p.startswith('/nvr/wizard/') or p=='/nvr/gallery/config':
+                if not self.n.admin_session(self.admin_cookie(), True):
+                    raise Problem('Admin session required',403)
+                try:
+                    result = (self.n.wizard.run(p.rsplit('/',1)[1], data, self.n, ExternalFeed.soap)
+                              if p.startswith('/nvr/wizard/') else self.n.gallery.configure(data))
+                    return self.send_data(result)
+                except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
+                    raise Problem(str(exc) if type(exc) is ValueError and str(exc) in
+                                ('Select a listed LAN interface','Camera profile already registered',
+                                 'Preview expired','Camera wizard busy','No usable video profiles') else
+                                'Profile or snapshot settings unavailable')
             if p=='/nvr/integration/mqtt':
                 if not self.n.admin_session(self.admin_cookie(), True):
                     raise Problem('Admin session required', 403)
@@ -2244,6 +2270,7 @@ if __name__=='__main__':
     if args.service_action: raise SystemExit(execute_service_job(cfg,args.service_action))
     app=NVR(cfg); server=Server(('127.0.0.1',int(cfg.get('port',8091))),Handler); server.nvr=app
     if not args.no_worker:
+        threading.Thread(target=app.gallery.serve,daemon=True).start()
         threading.Thread(target=app.discovery.serve,daemon=True).start()
         threading.Thread(target=app.worker,daemon=True).start()
         threading.Thread(target=app.audio_worker,daemon=True).start()
