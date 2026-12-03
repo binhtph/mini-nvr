@@ -102,12 +102,17 @@ def main(address, secrets_dir):
             expect(audible).to_be_visible()
             stage = "Smart Audio recovery after a real source reconnect"
             relay.evaluate("v => { v.volume = 0.5; }")
+            expect(relay).to_have_js_property("volume", 0.5)
             with page.expect_response(lambda r: r.url.endswith("/nvr/audio/start") and r.status == 200, timeout=60000):
                 subprocess.run(["docker", "exec", os.environ["NVR_TEST_CONTAINER"], "curl", "-fsS",
                     "-X", "PATCH", "-H", "Content-Type: application/json", "-d", '{"sourceOnDemand":false}',
                     "http://127.0.0.1:9997/v3/config/paths/patch/cam01hd"], check=True, stdout=subprocess.DEVNULL)
             expect(audible).to_be_visible(timeout=30000)
-            assert relay.evaluate("v => v.volume === 0.5 && v.webkitAudioDecodedByteCount > 0")
+            expect(relay).to_have_js_property("volume", 0.5, timeout=30000)
+            page.wait_for_function("""() => {
+                const frame=document.querySelector('#liveGrid iframe[src*="mini_nvr_audio"]');
+                return frame?.contentDocument?.querySelector('video')?.webkitAudioDecodedByteCount>0;
+            }""", timeout=30000)
             page.locator("#liveAudio").click()
             expect(audible).to_have_count(0)
             expect(audio_badge).to_be_visible()
