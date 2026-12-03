@@ -19,18 +19,81 @@ def api(path, data=None):
     with urlopen(Request(base+path, body, headers), timeout=20) as response:
         return json.load(response), response.headers
 
+
+def login():
+    passwd = json.loads(Path("/data/options.json").read_text())["admin_password"]
+    _, headers = api("/nvr/auth/login", {"adminPassword": passwd})
+    return "nvr_admin=" + SimpleCookie(headers["Set-Cookie"])["nvr_admin"].value
+
+
+def wait_for(predicate, label, seconds):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        result = predicate()
+        if result:
+            return result
+        time.sleep(3)
+    raise TimeoutError(label)
+
+
+def playback(row):
+    req = Request(base + "/nvr/file/" + row["id"], headers={"Range": "bytes=0-63"})
+    with urlopen(req, timeout=20) as response:
+        assert response.status == 206 and b"ftyp" in response.read()
+
+
+def record_new():
+    def streams():
+        status, _ = api("/nvr/status")
+        assert status["storageOK"]
+        camera = next(c for c in status["cameras"] if c["name"] == "cam01")
+        assert camera["managed"] == "SD_EVENT_HD"
+        return camera["streams"]
+
+    def idle_hd():
+        sd, hd = streams()
+        return sd["online"] and sd["record"] and hd["record"] is False
+
+    def active_hd():
+        sd, hd = streams()
+        assert sd["online"] and sd["record"], "SD stopped during the event"
+        return hd["online"] and hd["record"]
+
+    def ready_clip(path):
+        start = datetime.fromtimestamp(started, timezone.utc).isoformat()
+        end = datetime.now(timezone.utc).isoformat()
+        rows, _ = api("/nvr/timeline?" + urlencode({"path": path, "start": start, "end": end}))
+        return next((row for row in rows if row["playable"]), None)
+
+    def ready_pair():
+        assert active_hd(), "HD stopped before completing its first segment"
+        sd_clip = ready_clip("cam01")
+        hd_clip = ready_clip("cam01hd")
+        return (sd_clip, hd_clip) if sd_clip and hd_clip else None
+
+    started = time.time() - 1
+    assert api("/nvr/mode", {"camera": "cam01", "mode": "SD_EVENT_HD", "acceptHD": True, "confirm": "APPLY"})[0]["ok"]
+    wait_for(idle_hd, "waiting for continuous SD", 60)
+    assert api("/nvr/events/manual", {"camera": "cam01", "action": "start", "seconds": 180})[0]["ok"]
+    wait_for(active_hd, "waiting for event HD", 60)
+    sd, hd = wait_for(ready_pair, "waiting for complete SD and HD segments", 110)
+    playback(sd)
+    playback(hd)
+    assert api("/nvr/events/manual", {"camera": "cam01", "action": "stop"})[0]["ok"]
+    wait_for(idle_hd, "waiting for HD to stop while SD records", 65)
+    print("PASS fresh recordings after restore: REC SD before, during and after event; new EVENT HD clip and SD clip play with MP4 Range 206")
+
+
 assert api("/nvr/ready")[0]["storageOK"]
 mode = sys.argv[1]
 date = "2026-01-02"
 query = urlencode(dict(path="cam01", start=f"{date}T00:00:00Z", end=f"{date}T00:01:00Z"))
 if mode == "seed":
-    passwd = json.loads(Path("/data/options.json").read_text())["admin_password"]
-    _, headers = api("/nvr/auth/login", {"adminPassword":passwd})
-    cookie = "nvr_admin=" + SimpleCookie(headers["Set-Cookie"])["nvr_admin"].value
+    cookie = login()
     added, _ = api("/nvr/cameras/add", {
         "label":"Cold restore fixture", "channel":"1", "mode":"OFF", "confirm":"ADD",
-        "sd":"rtsp://camera.example.invalid:554/sd",
-        "hd":"rtsp://camera.example.invalid:554/hd",
+        "sd":"rtsp://10.0.2.2:18554/sd",
+        "hd":"rtsp://10.0.2.2:18554/hd",
     })
     assert added["name"] == "cam01"
     api("/nvr/events/config", {
@@ -58,9 +121,10 @@ elif mode in {"restored", "reattached"}:
         assert not rows and not Path("/media/mini-nvr/cam01").exists()
     else:
         assert len(rows) == 1 and rows[0]["playable"]
-        req = Request(base + "/nvr/file/" + rows[0]["id"], headers={"Range":"bytes=0-63"})
-        with urlopen(req, timeout=20) as response:
-            assert response.status == 206 and b"ftyp" in response.read()
+        playback(rows[0])
+elif mode == "record":
+    cookie = login()
+    record_new()
 else:
     raise SystemExit("Unknown fixture operation")
 print(f"PASS fixture {mode}: camera and event mapping, timeline and separate media")

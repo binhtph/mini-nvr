@@ -211,3 +211,27 @@ else
   echo 'Image absent before restore and exact GHCR digest present after restore; backup contains configuration only'
 fi
 echo "PASS Supervisor cold restore to separate HAOS AMD64 with digest $digest"
+
+docker run -d --name "$camera_name" -p 127.0.0.1:18554:8554 -p 127.0.0.1:19997:9997 \
+  -e MTX_API=yes bluenviron/mediamtx:1.21.4 >/dev/null
+for attempt in {1..20}; do
+  if curl -fsS --max-time 3 http://127.0.0.1:19997/v3/paths/list >/dev/null 2>&1; then break; fi
+  sleep 1
+done
+curl -fsS --max-time 3 http://127.0.0.1:19997/v3/paths/list >/dev/null
+for stream in sd hd; do
+  size=160x96
+  [[ "$stream" == sd ]] || size=320x192
+  ffmpeg -nostdin -loglevel error -re -f lavfi -i "testsrc2=size=$size:rate=10" \
+    -c:v libx264 -threads 1 -g 10 -bf 0 -f rtsp -rtsp_transport tcp "rtsp://127.0.0.1:18554/$stream" \
+    > "$stream.log" 2>&1 &
+  echo "$!" > "$stream.pid"
+done
+for attempt in {1..25}; do
+  if curl -fsS --max-time 3 http://127.0.0.1:19997/v3/paths/list |
+      jq -e '([.items[] | select(.ready) | .name] | sort)==["hd","sd"]' >/dev/null; then break; fi
+  sleep 1
+done
+curl -fsS --max-time 3 http://127.0.0.1:19997/v3/paths/list |
+  jq -e '([.items[] | select(.ready) | .name] | sort)==["hd","sd"]' >/dev/null
+run_fixture "$target_ssh" record
