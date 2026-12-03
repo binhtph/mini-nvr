@@ -2,12 +2,12 @@
 """Optional Chromium/Playwright DOM test with mock API. No real network/camera playback."""
 import json, time, os
 from pathlib import Path
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 def stream(p,online,rec,tracks=[]):return {'path':p,'online':online,'record':rec,'recent':rec,'tracks':tracks,'state':'ONLINE' if online else 'IDLE','files':1,'bytes':1024,'last':time.time() if rec else None}
 rows=[]
 for i in range(1,11):
-    c=f'cam{i:02d}';rows.append({'name':c,'label':c.upper(),'channel':str(i),'dynamic':True,'archived':False,'hasHD':True,'aspectRatioSD':'inherit','aspectRatioHD':'inherit','mode':'BOTH' if i==1 else 'SD','managed':'SD_EVENT_HD' if i<=2 else 'SD','bytes':2048,'quotaGiB':0,'streams':[stream(c,True,True,['H265','G711'] if i==1 else ['H265']),stream(c+'hd',i==1,i==1,['H265','G711'] if i==1 else [])]})
+    c=f'cam{i:02d}';rows.append({'name':c,'label':c.upper(),'channel':str(i),'dynamic':True,'archived':False,'hasHD':True,'aspectRatioSD':'inherit','aspectRatioHD':'inherit','mode':'BOTH' if i==1 else 'SD','managed':'SD_EVENT_HD' if i<=2 else 'SD','bytes':2048,'quotaGiB':0,'streams':[stream(c,True,True,['H265','G711'] if i==1 else ['H265']),stream(c+'hd',i==1,i==1,['H265',{'codec':'MPEG-4 Audio'}] if i==1 else [])]})
 fixture={'time':time.time(),'host':'test','cpu':10,'cores':4,'ram':{'total':2048*1024**2,'used':1000*1024**2,'available':1048*1024**2},'swap':{'total':0,'used':0},'load':[.1,.2,.3],'uptime':200,'rootDisk':{'free':5*1024**3,'total':15*1024**3},'storageDisk':{'free':25*1024**3,'total':30*1024**3},'storageOK':True,'storagePath':'/mnt/sdcard/recordings','hardGiB':20,'settings':{'totalGiB':20,'defaultAspectRatio':'auto'},'totalBytes':20000,'fileCount':10,'protectedCount':0,'api':True,'cameras':rows,'lastQuota':'OK','lastMode':'OK','forecast':{},'events':{'sources':[{'id':'legacy','name':'DVR 1','connected':True,'enabled':True,'mapping':{'cam01':1}},{'id':'abcd12345678','name':'DVR 2','connected':False,'enabled':True,'mapping':{'cam02':1}}],'mapping':{'cam01':1,'cam02':1},'active':{'cam01':29},'cameras':{'cam01':{'sourceId':'legacy','sourceName':'DVR 1','connected':True,'active':29,'phase':'VMD'},'cam02':{'sourceId':'abcd12345678','sourceName':'DVR 2','connected':False,'active':0,'phase':'IDLE'}}}}
 with sync_playwright() as p:
     b=p.chromium.launch(executable_path=os.environ.get('CHROMIUM','/usr/bin/chromium'),headless=True,args=['--no-sandbox','--disable-dev-shm-usage']); page=b.new_page(viewport={'width':1440,'height':1000});errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
@@ -15,11 +15,23 @@ with sync_playwright() as p:
     page.set_content(html);page.add_style_tag(content=Path('web/nvr.css').read_text());page.evaluate('(data)=>{window.fixture=data;window.fetch=async (url,opts)=>new Response(JSON.stringify(url.endsWith("/status")?window.fixture:{active:true}),{status:200,headers:{"Content-Type":"application/json"}})}',fixture);page.add_script_tag(content=Path('web/nvr.js').read_text());page.wait_for_selector('.tile-status .tile-flag',timeout=5000)
     assert page.locator('.tile-status').inner_text().find('MOT')>=0,page.locator('.tile-status').inner_text()
     assert page.locator('.tile-status .tile-flag.ok').count()>=2
-    assert page.get_by_text('AUD',exact=True).get_attribute('title')=='Âm thanh chưa phát'
+    badge = page.locator('.tile-status .tile-flag.off:text-is("AUD")')
+    expect(badge).to_have_attribute('title', 'SD · Codec nguồn G.711 · Âm thanh chưa phát')
+    page.locator('#liveHD').click()
+    expect(badge).to_have_attribute('title', 'HD · Codec nguồn AAC · Âm thanh chưa phát')
+    page.locator('#uiLanguage').click()
+    expect(badge).to_have_attribute('aria-label', 'HD · Source codec AAC · Audio not playing')
+    page.locator('#uiLanguage').click()
+    expect(badge).to_have_attribute('title', 'HD · Codec nguồn AAC · Âm thanh chưa phát')
+    page.locator('#liveSD').click()
     assert 'REC SD+HD' in page.locator('.tile-status').inner_text()
     assert 'EVT ?' in page.locator('.tile-status').inner_text()
     page.locator('button[data-layout="8"]').click();assert page.locator('.tile').count()==8
-    assert page.locator('.tile-status .tile-flag.off:text-is("AUD")').count()==8
+    expect(badge).to_have_count(1)
+    page.evaluate('window.fixture.cameras[0].streams[0].tracks=["H265"]; refreshStatus()')
+    expect(badge).to_have_count(0)
+    page.evaluate('window.fixture.cameras[0].streams[0].tracks=["H265","G722"]; refreshStatus()')
+    expect(badge).to_have_attribute('title', 'SD · Codec nguồn G.722 · Âm thanh chưa phát')
     assert page.locator('.tile-status').nth(1).inner_text().find('FB')>=0
     assert page.locator('.tilehead > button').first.evaluate('(e)=>getComputedStyle(e).gridRowStart')=='1'
     assert page.locator('.tile-status').first.evaluate('(e)=>getComputedStyle(e).gridRowStart')=='2'
@@ -41,5 +53,5 @@ with sync_playwright() as p:
     assert page.locator('#manualCamera option').count()==2
     page.evaluate('refreshStatus()');page.wait_for_timeout(200);assert page.locator('#manualCamera option').count()==2
     assert not errors,errors
-    print('PASS Chromium mock DOM: 8-camera header, per-source fallback, refresh preserves iframe, filters, source list')
+    print('PASS Chromium mock DOM: AUD codec (SD/HD, VI/EN), video-only tiles, 8-camera header, per-source fallback, refresh preserves iframe, filters, source list')
     b.close()

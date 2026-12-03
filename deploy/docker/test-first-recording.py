@@ -58,6 +58,8 @@ def main(address, secrets_dir):
             expect(page.locator("#configRows")).to_contain_text("Quick Start fixture")
 
             page.locator('[data-tab="live"]').click()
+            audio_badge = page.locator('#liveGrid .tile-flag:text-is("AUD")')
+            audible = page.locator('#liveGrid .tile-flag.ok:text-is("AUD")')
             for quality in ("SD", "HD"):
                 stage = f"Live {quality}"
                 page.locator(f"#live{quality}").click()
@@ -78,13 +80,15 @@ def main(address, secrets_dir):
                     print(f"Live player {quality}: {state}", file=sys.stderr)
                     print(f"Live responses: {live_responses[-16:]}", file=sys.stderr)
                     raise
+                if quality == "SD":
+                    page.wait_for_function("() => state.status?.cameras[0]?.streams[0]?.tracks.includes('H264')",
+                                           timeout=15000)
+                    expect(audio_badge).to_have_count(0)
             stage = "G.711 must not show AUD green in the default HLS player"
-            audio_badge = page.locator('#liveGrid .tile-flag:text-is("AUD")')
-            audible = page.locator('#liveGrid .tile-flag.ok:text-is("AUD")')
             page.wait_for_function("""() => state.status?.cameras[0]?.streams[1]?.tracks.includes('G711')""",
                                    timeout=15000)
             expect(audible).to_have_count(0)
-            expect(audio_badge).to_have_attribute("title", "Âm thanh chưa phát")
+            expect(audio_badge).to_have_attribute("title", "HD · Codec nguồn G.711 · Âm thanh chưa phát")
             video.evaluate("v => { v.muted = false; }")
             expect(audible).to_have_count(0)
             assert video.evaluate("v => v.webkitAudioDecodedByteCount === 0")
@@ -95,6 +99,7 @@ def main(address, secrets_dir):
             relay.wait_for(timeout=35000)
             relay.evaluate("v => { v.muted = false; }")
             expect(audible).to_be_visible(timeout=30000)
+            expect(audible).to_have_attribute("title", "HD · Codec nguồn G.711 · Âm thanh đang phát")
             assert relay.evaluate("v => v.webkitAudioDecodedByteCount > 0")
             relay.evaluate("v => { v.volume = 0; }")
             expect(audible).to_have_count(0)
@@ -139,7 +144,7 @@ def main(address, secrets_dir):
             page.locator("#uiLanguage").click()
             expect(page.locator("html")).to_have_attribute("lang", "en")
             assert page.evaluate("window.quickStartLive === document.querySelector('#liveGrid iframe')")
-            expect(audible).to_have_attribute("title", "Audio playing")
+            expect(audible).to_have_attribute("title", "HD · Source codec G.711 · Audio playing")
 
             stage = "One HLS fallback on WHEP signaling failure"
             attempts = []
@@ -172,7 +177,7 @@ def main(address, secrets_dir):
                     return f?.contentWindow.location.pathname.startsWith('/live/') && v?.videoWidth && v.currentTime>0;
                 }""",timeout=50000)
                 expect(page.locator("#liveGrid .hls-state").last).to_have_text("ICE connection failed")
-                expect(audio_badge).to_have_attribute("title", "Audio not playing")
+                expect(audio_badge).to_have_attribute("title", "HD · Source codec G.711 · Audio not playing")
             finally:
                 subprocess.run(["sudo", "iptables", "-D", *rule], check=True)
             stage = "Continuous SD recording"

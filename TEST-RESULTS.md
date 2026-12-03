@@ -10,7 +10,7 @@ Phạm vi là checkout sau commit `e3a202a`, trên lab WSL2 AMD64. Docker dùng 
 | Home Assistant Ingress | PASS | Fixture proxy trong Docker trên AMD64. Assets, Admin, HLS live, VOD, MP4 Range và snapshot đạt. |
 | HA1 production 2.9.2.1, Supervisor HAOS và ARM64 | NOT RUN | Báo cáo HA1 bên dưới thuộc 2.9.2. |
 
-Bản cập nhật trạng thái Live View đã qua test bố cục tám ô trên Chromium và Quick Start với Chrome/MediaMTX trên Docker AMD64. AUD xám xuất hiện khi chưa phát tiếng và chuyển xanh khi có AAC đã giải mã. Với WHEP HTTP 201 và UDP 8189 bị chặn, Auto phát HLS và báo ICE chưa kết nối. Hồi quy ghi SD, phát clip và tải MP4 đạt. Ảnh HA1 do chủ dự án cung cấp ghi nhận phiên 2.9.2.1 trước cập nhật này đang fallback HLS trên tám luồng HD. Nguyên nhân kết nối media trên HA1 chưa được xác minh.
+Bản cập nhật trạng thái Live View đã qua test bố cục tám ô trên Chromium và Quick Start với Chrome/MediaMTX trên Docker AMD64. `selftest-ui.py` kiểm tra tooltip VI/EN, codec riêng của SD/HD và ẩn AUD khi danh sách track cập nhật còn video. `deploy/docker/test-first-recording.sh` kiểm tra luồng SD chỉ có video, AUD xám trên HLS HD có G.711 và AUD xanh khi relay AAC phát tiếng. Tooltip vẫn hiển thị G.711 của nguồn. Với WHEP HTTP 201 và UDP 8189 bị chặn, Auto phát HLS và báo ICE chưa kết nối. Hồi quy ghi SD, phát clip và tải MP4 đạt. Ảnh HA1 do chủ dự án cung cấp ghi nhận phiên 2.9.2.1 trước cập nhật này đang fallback HLS trên tám luồng HD. Nguyên nhân kết nối media trên HA1 chưa được xác minh.
 
 ## HA1 production v2.9.2, lúc 15:28 ngày 03/12/2026
 
