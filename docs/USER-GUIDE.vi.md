@@ -100,6 +100,8 @@ Standalone hỏi hard cap và tuổi tối đa lúc cài mới. Mặc định tu
 
 ## Backup, restore và chuyển máy
 
+Với bản Standalone có `nvr-backup.py`, chạy `sudo python3 "$RUNTIME_DIR/nvr-backup.py" list` hoặc `create` để quản lý snapshot cục bộ. Các lệnh `restore`, `rollback` và `delete` nhận ID hoặc phiên bản đã lưu. Chọn ID nếu một phiên bản có nhiều snapshot. Restore và rollback yêu cầu xác nhận, sau đó sao lưu runtime hiện tại trước khi phục hồi. Dùng backup dự án mã hóa để lưu ngoài máy và sao lưu video riêng. [Các lệnh snapshot](../DEPLOYMENT.md#quản-lý-snapshot-standalone)
+
 | Loại backup | Dữ liệu giữ được | Cách restore |
 | --- | --- | --- |
 | Web UI → **Cấu hình (Configuration)** → **Export encrypted backup** | Camera, thông tin RTSP, cấu hình nguồn sự kiện được hỗ trợ, mode, quota và tỉ lệ hiển thị. Video, mật khẩu Web UI, Admin hash, lịch sử event và đường dẫn mount vẫn nằm ở hệ thống cũ. | Mở **Import backup**, chọn tệp `.nvrbackup`, nhập mật khẩu backup và xác nhận Admin. Ưu tiên instance trống. Import có thể bật ghi theo mode đã lưu. Kiểm tra mapping và bật lại nguồn event cần dùng. |

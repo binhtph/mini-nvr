@@ -216,6 +216,7 @@ done
 install -m 644 "$SRC/README.md" "$BASE/README.md"
 install -m 644 "$SRC/TEST-RESULTS.md" "$BASE/TEST-RESULTS.md"
 install -m 700 "$SRC/backup-project.sh" "$BASE/backup-project.sh"
+install -m 700 "$SRC/nvr-backup.py" "$BASE/nvr-backup.py"
 install -m 700 "$SRC/resume-install.sh" "$BASE/resume-install.sh"
 install -m 700 "$SRC/uninstall.sh" "$BASE/uninstall.sh"
 install -m 644 "$SRC/VERSION" "$BASE/VERSION"

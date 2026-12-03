@@ -53,3 +53,20 @@ Systemd unit, cron, compose, MediaMTX YAML và JSON runtime được tạo hoặ
 1. Dừng nghiệm thu khi version lệch, health/Storage Guard lỗi, mất ghi hình hoặc có hồi quy nghiêm trọng. Lưu bằng chứng đã lọc rồi xác định snapshot từ đúng lần nâng cấp. Kiểm tra `paths`, marker `was-active`/`was-enabled`, trạng thái mount và `VERSION` bên trong snapshot. Điểm quay về của HA1 sau lần cài beta.3 là `2.8.3.1`. [Bằng chứng snapshot HA1](TEST-RESULTS.md#ha1-production-sau-nâng-cấp-v290-beta3--03122026)
 2. Nếu installer báo đã thử phục hồi khi lỗi, kiểm tra kết quả trước. Khi cần chạy tay, đặt `SNAPSHOT_DIR` tới snapshot đã xác minh dưới `$RUNTIME_DIR/backups/`, rồi chạy `sudo bash "$RUNTIME_DIR/backend/rollback.sh" "$SNAPSHOT_DIR"`. Ưu tiên snapshot chính xác. `backups/latest` chỉ dùng khi đã kiểm tra symlink trỏ đúng lần nâng cấp.
 3. Đối chiếu lại tệp, version, backend/UI, mount, cron, live, recording và Playback sau rollback. Snapshot phục hồi cấu hình/artefact được liệt kê và giữ bản sao cấu hình sau nâng cấp. Video đã xóa và các thay đổi qua MediaMTX runtime API cần xử lý riêng.
+
+## Quản lý snapshot Standalone
+
+Tính năng dưới đây thuộc bản đang phát triển. Sau khi cài bản có lệnh này, dùng đường dẫn runtime đã xác minh.
+
+```bash
+RUNTIME_DIR=/path/to/installed/mini-nvr
+sudo python3 "$RUNTIME_DIR/nvr-backup.py" list
+sudo python3 "$RUNTIME_DIR/nvr-backup.py" create
+sudo python3 "$RUNTIME_DIR/nvr-backup.py" restore SNAPSHOT_ID
+sudo python3 "$RUNTIME_DIR/nvr-backup.py" rollback v2.9.0
+sudo python3 "$RUNTIME_DIR/nvr-backup.py" delete SNAPSHOT_ID
+```
+
+- `list` hiển thị ID (có mốc thời gian), phiên bản và loại snapshot. `restore` và `rollback` cùng phục hồi tệp cài đặt và cấu hình trên runtime đã tạo snapshot. Cả hai thao tác, cùng `delete`, nhận ID hoặc phiên bản. Nếu có nhiều bản cùng phiên bản, chọn ID từ `list`.
+- Tạo và phục hồi có thể dừng backend trong thời gian ngắn. Gõ `RESTORE` để xác nhận phiên bản đích. Lệnh kiểm tra snapshot, yêu cầu cấu hình kho ghi khớp runtime, rồi giữ một snapshot `before-restore-…` để phục hồi khi thao tác thất bại. Gõ `DELETE` để xóa snapshot đã chọn. Nếu xóa snapshot mà `latest` đang trỏ tới, con trỏ đó cũng được gỡ.
+- Snapshot mới có checksum và được lưu ở `backups/` với quyền riêng cho root. Snapshot installer cũ được kiểm tra theo manifest và các tệp bắt buộc. Duy trì bản `backup-project.sh` mã hóa ngoài máy và sao lưu video riêng để chuẩn bị cho sự cố ổ đĩa hoặc chuyển máy.
