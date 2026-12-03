@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import subprocess
 import sys
@@ -52,6 +53,10 @@ def verify(runtime, source):
     for installed, tracked in [("VERSION", "VERSION"), ("backend/server.py", "server.py"),
                                ("webui/html/nvr.js", "web/nvr.js")]:
         assert (runtime / installed).read_bytes() == (source / tracked).read_bytes(), installed
+    version = (source / "VERSION").read_bytes().strip()
+    markers = rb'id="(?:releaseVersion|footerVersion)">([^<]+)<'
+    for html in (source / "web/index.html", runtime / "webui/html/index.html"):
+        assert re.findall(markers, html.read_bytes()) == [version, version], html
     health()
 
 
@@ -64,13 +69,13 @@ def persisted(runtime):
 if __name__ == "__main__":
     candidate = Path(__file__).resolve().parents[2]
     mode = sys.argv[1]
-    if os.geteuid() != 0 or mode not in {"candidate", "baseline"}:
-        sys.exit("Requires root on a disposable VM and a baseline or candidate argument")
+    if os.geteuid() != 0 or mode not in {"candidate", "baseline", "beta3"}:
+        sys.exit("Requires root on a disposable VM and a baseline, beta3 or candidate argument")
     initial = candidate if mode == "candidate" else candidate / "baseline"
     runtime = Path(tempfile.mkdtemp(prefix="mini-nvr-install-", dir="/opt")) / "runtime"
     fresh(initial, runtime)
     verify(runtime, initial)
-    if mode == "baseline":
+    if mode != "candidate":
         (runtime / "recordings/preservation.fixture").write_bytes(secrets.token_bytes(128))
         expected = persisted(runtime)
         subprocess.run(["bash", candidate / "install.sh", "--project-dir", runtime], check=True)

@@ -17,13 +17,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        initial: [baseline, candidate]
+        include:
+          - initial: baseline
+            ref: 52a7301cbcd8784e14087ee20c6f8a65c91cf43c
+          - initial: beta3
+            ref: 3b816ca60f87003df20691a194b3134bb02b7b67
+          - initial: candidate
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
-        if: matrix.initial == 'baseline'
+        if: matrix.ref != ''
         with:
-          ref: 52a7301cbcd8784e14087ee20c6f8a65c91cf43c
+          ref: ${{ matrix.ref }}
           path: baseline
       - name: Install disposable VM test dependencies
         timeout-minutes: 4
@@ -64,6 +69,7 @@ jobs:
           node --check web/nvr.js
           sha256sum -c UI-SHA256SUMS
           bash selftest-paths.sh
+          python3 deploy/release/package.py --output-dir "$RUNNER_TEMP/nvr-zip-check"
       - name: Check Quick CLI on the isolated runner
         run: |
           runtime=$(mktemp -d)
