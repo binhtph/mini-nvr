@@ -101,10 +101,44 @@ set_manifest() {
     guest "$port" "mkdir -p $app_path; cat > $app_path/config.yaml"
   guest "$port" 'ha store reload >/dev/null'
 }
+set_core_power() {
+  local port=$1 action=$2 expected=$3 running
+  for attempt in {1..45}; do
+    running=$(guest "$port" "docker inspect homeassistant --format '{{.State.Running}}'" 2>/dev/null || true)
+    if [[ "$running" == "$expected" ]]; then
+      echo "PASS Core power state after $action"
+      return
+    fi
+    if [[ "$action" == stop && "$running" != true ]]; then
+      sleep 3
+      continue
+    fi
+    guest "$port" "ha core $action" > "core-$action.log" 2>&1 || true
+    sleep 3
+  done
+  grep -Ei 'job group|Error:|context deadline' "core-$action.log" 2>/dev/null | tail -4 || true
+  echo "Core did not settle after $action"
+  return 1
+}
+
+wait_core_auth() {
+  local web_port=$1
+  for attempt in {1..60}; do
+    if curl -fsS --max-time 5 "http://127.0.0.1:$web_port/auth/providers" |
+       jq -e 'type == "array" and any(.[]; .type == "homeassistant")' >/dev/null 2>&1; then
+      echo 'PASS HA Core authentication endpoint ready'
+      return
+    fi
+    sleep 3
+  done
+  echo 'HA Core authentication endpoint did not become ready'
+  return 1
+}
+
 create_lab_user() {
   local port=$1 web_port=$2 core_image
   core_image=$(guest "$port" "docker inspect homeassistant --format '{{.Config.Image}}'")
-  guest "$port" 'ha core stop >/dev/null'
+  set_core_power "$port" stop false
   if [[ "$(guest "$port" "docker inspect homeassistant --format '{{.State.Running}}'")" != false ]]; then
     echo 'Core is still running'
     return 1
@@ -115,8 +149,9 @@ create_lab_user() {
   } | guest "$port" "docker run --rm -i --network none --volumes-from homeassistant --entrypoint python3 '$core_image' -" > "ha-user-$web_port"
   grep -Eq '^[a-f0-9]{32}$' "ha-user-$web_port"
   echo 'PASS isolated HA Core owner state prepared through the HA auth manager'
-  guest "$port" 'ha core start >/dev/null'
+  set_core_power "$port" start true
   wait_vm "$port" "$web_port"
+  wait_core_auth "$web_port"
 }
 client() {
   local ssh_port=$1 web_port=$2 version=$3 command=$4
