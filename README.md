@@ -1,4 +1,4 @@
-# Mini NVR v2.9.0
+# Mini NVR v2.9.1
 
 **Bắt đầu / Start here** · [Tiếng Việt](docs/USER-GUIDE.vi.md) · [English](docs/USER-GUIDE.en.md)
 
@@ -10,9 +10,9 @@ Mini NVR gồm Standalone, Docker Compose và Home Assistant App. Hướng dẫn
 - **Docker.** Hai kiến trúc AMD64 và ARM64. Có thể build ứng viên từ checkout hoặc ZIP đã kiểm tra. Image công khai theo tag được ghi trong bản phát hành tương ứng. [Compose và persistent volumes](docs/DOCKER.md)
 - **Home Assistant.** Catalog ở mức `experimental` cho AMD64 và ARM64. App dùng Ingress, lưu cấu hình khôi phục trong `/data` và mặc định ghi video vào `/media/mini-nvr` khi cài mới. [Hướng dẫn Home Assistant](docs/HOME-ASSISTANT.md)
 
-## Nghiệm thu v2.9.0
+## Nghiệm thu v2.9.1
 
-Kết quả Standalone, Docker Compose và Home Assistant được ghi theo nền tảng và phiên bản image. Xem báo cáo và ghi chú phát hành để xác nhận trạng thái cài, Ingress và restore qua Supervisor trên HAOS sạch. [Kết quả v2.9.0](TEST-RESULTS.md#nghiệm-thu-v290) · [Releases](https://github.com/binhtph/mini-nvr/releases)
+Kết quả Standalone, Docker Compose và Home Assistant được ghi theo nền tảng và phiên bản image. v2.9.1 thêm quản lý snapshot cục bộ cho Standalone. [Biên bản kiểm thử](TEST-RESULTS.md#nghiệm-thu-v291) · [Releases](https://github.com/binhtph/mini-nvr/releases)
 
 ## Kết quả lịch sử của beta.3
 

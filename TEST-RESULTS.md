@@ -1,4 +1,8 @@
-# Snapshot Standalone — thay đổi chưa phát hành
+# Nghiệm thu v2.9.1
+
+v2.9.1 đưa lệnh snapshot Standalone vào gói phát hành. Lượt nghiệm thu theo tag gồm regression, build image và kiểm tra ZIP. Kết quả HAOS v2.9.0 và xác nhận rollback của chủ dự án bên dưới thuộc các lượt trước.
+
+## Snapshot Standalone trước khi chốt phiên bản
 
 Ngày 03/12/2026. Checkout làm việc dựa trên `87de94d0b158f0c39b39feaf24fdfd235dbb6c76`. Bản đang phát triển giữ `VERSION` 2.9.0 trong lượt kiểm thử. Video và cấu hình dùng trong lab là fixture.
 
@@ -9,6 +13,8 @@ Ngày 03/12/2026. Checkout làm việc dựa trên `87de94d0b158f0c39b39feaf24fd
 | Regression backup và storage | PASS | `bash -n`, `selftest-paths.sh`, `selftest-lifecycle.py`, `selftest-backup-archive.py`, `selftest-config.py`, `selftest-platform.py`, `selftest-diagnostics.py`. Các self-test dùng fixture hoặc mock tùy phép thử. |
 | Cập nhật HAOS qua Supervisor | PASS | VM OVA 18.4 AMD64 trên WSL2/KVM, Core 2026.12.0 và Supervisor 2026.11.0. `ha apps update` từ beta.3 lên image công khai `2.9.0`, digest `sha256:a6ba54f6efa6e9b1b51393ab82ec554f5a3a51416c5190ac6b45d12c173f7a1d`. App chạy, kho ghi sẵn sàng, camera và Event Provider fixture được giữ, clip tổng hợp cũ vẫn phát qua MP4 Range. |
 | Rollback HAOS | NOT RUN | Lượt này chỉ kiểm tra cập nhật App theo phạm vi đã chốt. |
+
+**Kết quả bổ sung — Rollback HAOS PASS.** Chủ dự án xác nhận đã chạy rollback thành công trong một lượt riêng. Phiên bản đích và digest chưa được cung cấp cho biên bản này.
 
 Chủ dự án báo HA1 đã nâng cấp Standalone lên v2.9.0 thành công và quyết định bỏ qua rollback, ghi **NOT RUN**. Kết quả này do chủ dự án cung cấp. Toàn bộ thao tác kiểm thử ở trên diễn ra trong lab.
 

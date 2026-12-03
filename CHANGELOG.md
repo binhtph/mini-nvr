@@ -2,7 +2,7 @@
 
 Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiểm thử và phạm vi nghiệm thu được ghi riêng theo môi trường. [TEST-RESULTS.md](TEST-RESULTS.md)
 
-## Unreleased
+## v2.9.1
 
 - Thêm `nvr-backup.py` cho Standalone để tạo, liệt kê, xóa và phục hồi snapshot cục bộ theo ID hoặc phiên bản. Phục hồi tạo thêm snapshot dự phòng của runtime hiện tại. [Hướng dẫn](DEPLOYMENT.md#quản-lý-snapshot-standalone)
 
