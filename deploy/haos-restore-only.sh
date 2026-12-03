@@ -9,8 +9,8 @@ cleanup() {
   docker rm -f "$camera_name" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
-candidate=2.9.0-rc.1
-digest=sha256:bbf2787da0dc6159160be3c91ae872ed910e5cf94b283faba67d984904c78cd3
+candidate=2.9.0
+digest=sha256:a6ba54f6efa6e9b1b51393ab82ec554f5a3a51416c5190ac6b45d12c173f7a1d
 baseline=2.9.0-beta.3
 baseline_digest=sha256:872715345edf540de4cece250c76b98a460bea2b6afda5bd9d854d7cec7f191b
 image=ghcr.io/binhtph/mini-nvr-ha
@@ -249,8 +249,31 @@ done
 echo 'PASS both synthetic H.264 RTSP sources ready'
 run_fixture "$target_ssh" record
 
+guest "$source_ssh" 'ha backups new --name full-media-check --filename full-media-check.tar --homeassistant-exclude-database >/dev/null'
+guest "$source_ssh" "cat '$backup_path/full-media-check.tar'" > full-media-check.tar
+python3 - <<'PY'
+import json
+import tarfile
+from pathlib import PurePosixPath
+
+with tarfile.open("full-media-check.tar") as backup:
+    assert json.load(backup.extractfile("./backup.json"))["type"] == "full"
+    media_file = next(item for item in backup if PurePosixPath(item.name).name in {"media.tar", "media.tar.gz"})
+    with tarfile.open(fileobj=backup.extractfile(media_file), mode="r:*") as media:
+        assert any(PurePosixPath(item.name).parts[-3:] == ("mini-nvr", "cam01", "2026-01-02_00-00-10-000000_+0000.mp4") for item in media)
+print("PASS full Supervisor backup includes a local recording in the Media archive")
+PY
+
 set_manifest "$source_ssh" "$baseline"
 restore "$source_ssh" before-update
 verify_image "$source_ssh" "$baseline" "$baseline_digest"
 run_fixture "$source_ssh" reattached
 echo "PASS Supervisor rollback from $candidate to $baseline via pre-update backup"
+
+media_dir=/mnt/data/supervisor/media/mini-nvr
+guest "$target_ssh" "ha apps stop $slug >/dev/null && mount -o bind '$media_dir' '$media_dir' && mount -o remount,bind,ro '$media_dir'"
+start_app "$target_ssh"
+run_fixture "$target_ssh" readonly
+guest "$target_ssh" "ha apps stop $slug >/dev/null && umount '$media_dir'"
+start_app "$target_ssh"
+run_fixture "$target_ssh" reattached

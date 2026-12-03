@@ -83,8 +83,21 @@ def record_new():
     print("PASS fresh recordings after restore: REC SD before, during and after event; new EVENT HD clip and SD clip play with MP4 Range 206")
 
 
-assert api("/nvr/ready")[0]["storageOK"]
 mode = sys.argv[1]
+if mode == "readonly":
+    media = Path("/media/mini-nvr")
+    assert os.statvfs(media).f_flag & os.ST_RDONLY
+    assert api("/nvr/live-health")[0]["alive"]
+    assert not api("/nvr/storage-health")[0]["storageOK"]
+    cookie = login()
+    report, _ = api("/nvr/system/diagnostics", {})
+    assert "Storage Guard: UNSAFE" in report["text"] and "read-only" in report["text"]
+    assert json.loads(Path("/data/config/mini-nvr.json").read_text())["recordings"] == str(media)
+    assert not any(Path("/data").rglob("*.mp4"))
+    print("PASS read-only HAOS media: Diagnostics report storage failure; no fallback video under /data")
+    raise SystemExit(0)
+
+assert api("/nvr/ready")[0]["storageOK"]
 date = "2026-01-02"
 query = urlencode(dict(path="cam01", start=f"{date}T00:00:00Z", end=f"{date}T00:01:00Z"))
 if mode == "seed":
