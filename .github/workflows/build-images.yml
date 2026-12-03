@@ -57,4 +57,4 @@ jobs:
         if: matrix.runner == 'ubuntu-24.04'
         run: |
           sudo apt-get install -y mosquitto python3-websocket
-          PATH=/usr/bin:$PATH bash deploy/haos/test-core.sh
+          NVR_BROWSER_PYTHON="$RUNNER_TEMP/nvr-browser/bin/python" NVR_TEST_CHROME="$(command -v google-chrome)" PATH=/usr/bin:$PATH bash deploy/haos/test-core.sh

@@ -159,6 +159,14 @@ def run():
     frames=[line.rsplit(b',',1)[-1] for line in proc.stdout.splitlines() if line.startswith(b'0,')]
     assert proc.returncode==0 and len(frames)==2 and frames[0]!=frames[1]
     print('PASS Generic Camera authenticated JPEG and two decoded HA dashboard HLS frames',flush=True)
+    if os.environ.get('NVR_BROWSER_PYTHON'):
+        stage='Generic Camera dashboard in Chromium'
+        command(token['access_token'],{'type':'lovelace/dashboards/create','url_path':'nvr-lab-camera',
+                                      'title':'Lab camera','show_in_sidebar':False,'require_admin':True})
+        command(token['access_token'],{'type':'lovelace/config/save','url_path':'nvr-lab-camera',
+            'config':{'views':[{'title':'Camera','cards':[{'type':'picture-entity','entity':entity,'camera_view':'live'}]}]}})
+        subprocess.run([os.environ['NVR_BROWSER_PYTHON'],str(Path(__file__).with_name('test-dashboard.py')),
+                        core,os.environ.get('NVR_TEST_CHROME','')],input=owner+'\n',text=True,check=True,timeout=210)
     stage='MQTT retained cleanup'
     api('integration/mqtt',{'enabled':False})
     wait(lambda:not registry())

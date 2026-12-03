@@ -237,6 +237,9 @@ for stream in sd hd; do
 done
 echo 'PASS both synthetic H.264 RTSP sources ready'
 run_fixture "$target_ssh" record
+if [[ -n "${NVR_BROWSER_PYTHON:-}" ]]; then
+  "$NVR_BROWSER_PYTHON" "$scripts/test-ingress-live.py" "$work" "$active_web"
+fi
 
 guest "$source_ssh" 'ha backups new --name full-media-check --filename full-media-check.tar --homeassistant-exclude-database >/dev/null'
 guest "$source_ssh" "cat '$backup_path/full-media-check.tar'" > full-media-check.tar

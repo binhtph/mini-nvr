@@ -127,7 +127,8 @@ def main(address, secrets_dir):
             page.locator("#mode-cam01").select_option("SD")
             started = datetime.now(timezone.utc)
             row.get_by_role("button", name="Apply", exact=True).click()
-            expect(page.locator("#actual-cam01")).to_contain_text("REC SD", timeout=25_000)
+            # A one-minute segment and the next inventory sample can both be pending.
+            expect(page.locator("#actual-cam01")).to_contain_text("REC SD", timeout=105_000)
 
             stage = "Playback of a closed segment"
             page.locator('[data-tab="playback"]').click()
