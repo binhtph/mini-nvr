@@ -13,6 +13,9 @@ cat > "$work/compose.test.yaml" <<EOF
 services:
   nvr:
     image: mini-nvr:docker
+    ports: !override
+      - "127.0.0.1::8088"
+      - "127.0.0.1:8189:8189/udp"
     networks: [fixture]
 networks:
   fixture:
@@ -20,6 +23,13 @@ networks:
     name: $network
 EOF
 compose=(docker compose -p "$name" -f deploy/docker/compose.yaml -f "$work/compose.test.yaml")
+docker compose -f deploy/docker/compose.yaml config --format json | python3 -c '
+import json, sys
+service = json.load(sys.stdin)["services"]["nvr"]
+assert service["environment"]["MINI_NVR_WEBRTC_HOSTS"] == "127.0.0.1"
+assert any(p["target"] == 8189 and p["protocol"] == "udp" and p["host_ip"] == "127.0.0.1"
+           and str(p["published"]) == "8189" for p in service["ports"])
+'
 cleanup() {
   "${compose[@]}" down >/dev/null 2>&1 || true
   docker rm -f "$name-camera" "$name-sd" "$name-hd" >/dev/null 2>&1 || true
