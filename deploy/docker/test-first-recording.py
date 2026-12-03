@@ -76,6 +76,11 @@ def main(address, secrets_dir):
                     print(f"Live player {quality}: {state}", file=sys.stderr)
                     print(f"Live responses: {live_responses[-16:]}", file=sys.stderr)
                     raise
+            stage = "WHEP with advancing decoded frames"
+            page.locator("#liveProtocol").select_option("rtc")
+            expect(page.locator("#liveGrid .hls-state").first).to_have_text("WebRTC OK", timeout=18000)
+            rtc_video = page.frame_locator("#liveGrid iframe").locator("video")
+            assert rtc_video.evaluate("(v) => v.videoWidth > 0 && v.currentTime > 0")
             stage = "Language switch during Live View"
             page.evaluate("window.quickStartLive = document.querySelector('#liveGrid iframe')")
             expect(page.locator("html")).to_have_attribute("lang", "vi")
@@ -83,6 +88,22 @@ def main(address, secrets_dir):
             expect(page.locator("html")).to_have_attribute("lang", "en")
             assert page.evaluate("window.quickStartLive === document.querySelector('#liveGrid iframe')")
 
+            stage = "One HLS fallback on WHEP signaling failure"
+            attempts = []
+            def block_whep(route):
+                attempts.append(route.request.method)
+                route.abort()
+            page.route("**/rtc/**", block_whep)
+            page.locator("#liveProtocol").select_option("auto")
+            fallback = page.frame_locator("#liveGrid iframe").locator("video")
+            expect(fallback).to_be_visible(timeout=20000)
+            deadline = time.monotonic() + 30
+            while not fallback.evaluate("(v) => v.videoWidth > 0 && v.currentTime > 0"):
+                if time.monotonic() > deadline:
+                    raise AssertionError("HLS fallback frame missing")
+                time.sleep(0.25)
+            assert attempts.count("POST") == 1
+            page.unroute("**/rtc/**")
             stage = "Continuous SD recording"
             page.locator('[data-tab="settings"]').click()
             row = page.locator("tr:has(#mode-cam01)")

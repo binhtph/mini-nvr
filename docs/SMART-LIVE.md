@@ -1,0 +1,9 @@
+# Smart Live
+
+**VI** Chọn SD hoặc HD rồi chọn giao thức ngay cạnh. HLS là mặc định cho các máy đang chạy. Auto thử WebRTC qua WHEP, chờ khung hình đã giải mã và thời gian phát tiến. Khi codec trình duyệt không hỗ trợ, WHEP lỗi, hoặc không có frame trong 12 giây, Auto đóng phiên và chuyển HLS một lần. Nếu đang phát rồi đứng hình 8 giây, Auto cũng chuyển sang HLS. WebRTC ép buộc hiển thị lỗi để chẩn đoán. Smart Audio dùng đường HLS/AAC có sẵn khi người xem bấm nút. Ghi hình giữ codec gốc.
+
+**EN** Choose SD or HD and select a transport beside it. HLS is the default. Auto tries WHEP and waits for decoded frames and an advancing media clock. An unsupported codec, signaling failure or 12 seconds without frames releases the session and switches to HLS once. A stall after playback starts uses an eight-second timeout. Forced WebRTC shows the failure. Smart Audio switches to the existing HLS/AAC path on request. Recordings retain their original codec.
+
+**Standalone** Trong cửa sổ bảo trì, quản trị viên có thể bật `webrtc: yes` và `webrtcAddress: 127.0.0.1:8889` trong mediamtx.yml rồi chọn listener ICE riêng trên LAN/VPN. Các bản đang chạy giữ cấu hình cũ. Enable WebRTC in the installed MediaMTX configuration during a maintenance window. Bind HTTP signaling to loopback; configure ICE on a reachable private interface.
+
+**Compose / HA** Image phục vụ signaling qua proxy có xác thực ở `rtc/<path>/whep`. Trình duyệt phải đến được địa chỉ/port ICE mà MediaMTX quảng bá. Ingress chỉ chuyển HTTP signaling. Configure ICE candidates and a reachable private media port on your LAN/VPN or use HLS. The default Compose manifest publishes only the HTTP listener to loopback. For H.265, AAC and G.711, browser and device support varies. Check the actual result printed beside the camera. [MediaMTX browser playback](https://mediamtx.org/docs/read/web-browsers)
