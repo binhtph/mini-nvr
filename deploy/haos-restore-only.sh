@@ -212,13 +212,12 @@ else
 fi
 echo "PASS Supervisor cold restore to separate HAOS AMD64 with digest $digest"
 
-docker run -d --name "$camera_name" -p 127.0.0.1:18554:8554 -p 127.0.0.1:19997:9997 \
-  -e MTX_API=yes bluenviron/mediamtx:1.21.4 >/dev/null
+docker run -d --name "$camera_name" -p 127.0.0.1:18554:8554 bluenviron/mediamtx:1.21.4 >/dev/null
 for attempt in {1..20}; do
-  if curl -fsS --max-time 3 http://127.0.0.1:19997/v3/paths/list >/dev/null 2>&1; then break; fi
+  if timeout 3 bash -c ': < /dev/tcp/127.0.0.1/18554' 2>/dev/null; then break; fi
   sleep 1
 done
-curl -fsS --max-time 3 http://127.0.0.1:19997/v3/paths/list >/dev/null
+timeout 3 bash -c ': < /dev/tcp/127.0.0.1/18554'
 for stream in sd hd; do
   size=160x96
   [[ "$stream" == sd ]] || size=320x192
@@ -227,11 +226,14 @@ for stream in sd hd; do
     > "$stream.log" 2>&1 &
   echo "$!" > "$stream.pid"
 done
-for attempt in {1..25}; do
-  if curl -fsS --max-time 3 http://127.0.0.1:19997/v3/paths/list |
-      jq -e '([.items[] | select(.ready) | .name] | sort)==["hd","sd"]' >/dev/null; then break; fi
-  sleep 1
+for stream in sd hd; do
+  for attempt in {1..10}; do
+    if timeout 6 ffprobe -v error -rtsp_transport tcp -analyzeduration 1500000 -probesize 32768 -select_streams v:0 \
+         -show_entries stream=codec_name -of csv=p=0 "rtsp://127.0.0.1:18554/$stream" 2>/dev/null |
+         grep -qx h264; then break; fi
+    if [[ "$attempt" == 10 ]]; then echo "Fixture RTSP $stream did not become ready"; exit 1; fi
+    sleep 1
+  done
 done
-curl -fsS --max-time 3 http://127.0.0.1:19997/v3/paths/list |
-  jq -e '([.items[] | select(.ready) | .name] | sort)==["hd","sd"]' >/dev/null
+echo 'PASS both synthetic H.264 RTSP sources ready'
 run_fixture "$target_ssh" record
