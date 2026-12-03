@@ -4,14 +4,17 @@ umask 077
 scripts=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d "$RUNNER_TEMP/mini-nvr-haos-XXXXXX")
 camera_name="nvr-haos-camera-$GITHUB_RUN_ID"
-ice_address=10.0.2.15 # Default guest address on QEMU's isolated user network.
-ice_alias_added=false
+ice_tap=nvr-ice-test
+ice_host=192.168.253.1
+ice_address=192.168.253.2
+ice_mac=52:54:00:10:20:22
+ice_tap_added=false
 cleanup() {
   for pidfile in "$work"/*.pid; do
     if [[ -f "$pidfile" ]]; then kill "$(cat "$pidfile")" || true; fi
   done
   docker rm -f "$camera_name" >/dev/null 2>&1 || true
-  if $ice_alias_added; then ip addr del "$ice_address/32" dev lo || true; fi
+  if $ice_tap_added; then ip link del "$ice_tap" || true; fi
 }
 trap cleanup EXIT
 candidate=${NVR_HA_VERSION:?}
@@ -43,7 +46,10 @@ openssl rand -hex 24 > admin
 boot() {
   local name=$1 ssh_port=$2 web_port=$3
   local forwards="hostfwd=tcp:127.0.0.1:$ssh_port-:22222,hostfwd=tcp:127.0.0.1:$web_port-:8123,hostfwd=tcp:127.0.0.1:$((web_port+100))-:80"
-  if [[ "$name" == source ]]; then forwards+=",hostfwd=udp:$ice_address:8189-$ice_address:8189"; fi
+  local extra_nic=()
+  if [[ "$name" == target ]]; then
+    extra_nic=(-nic "tap,model=virtio-net-pci,ifname=$ice_tap,script=no,downscript=no,mac=$ice_mac")
+  fi
   qemu-img create -q -f qcow2 -F qcow2 -b "$work/haos_ova-18.4.qcow2" "$name.qcow2"
   cp /usr/share/OVMF/OVMF_VARS_4M.fd "$name.fd"
   qemu-system-x86_64 -machine q35,accel=kvm -cpu host -smp 2 -m 3072 \
@@ -52,7 +58,7 @@ boot() {
     -drive "if=virtio,format=qcow2,file=$name.qcow2" \
     -device qemu-xhci -drive if=none,id=seed,format=raw,file=seed.img,readonly=on \
     -device usb-storage,drive=seed \
-    -nic "user,model=virtio-net-pci,$forwards" \
+    -nic "user,model=virtio-net-pci,$forwards" "${extra_nic[@]}" \
     -display none -serial "file:$name-serial.log" -daemonize -pidfile "$name.pid"
 }
 guest() {
@@ -144,13 +150,20 @@ restore() {
 }
 
 curl -fsSL "https://raw.githubusercontent.com/binhtph/ha-addons/d202b3224fd63a6c31a8bcf8ba1baa8663ef7faf/mini-nvr/config.yaml" > catalog.yaml
-ip addr add "$ice_address/32" dev lo
-ice_alias_added=true
+ip tuntap add dev "$ice_tap" mode tap
+ice_tap_added=true
+ip addr add "$ice_host/24" dev "$ice_tap"
+ip link set "$ice_tap" up
 boot source "$source_ssh" "$source_web"
 boot target "$target_ssh" "$target_web"
 wait_vm "$source_ssh" "$source_web"
 wait_vm "$target_ssh" "$target_web"
 echo 'PASS two clean HAOS OVA instances'
+ice_interface=$(guest "$target_ssh" "ha network info --raw-json" | jq -er --arg mac "$ice_mac" '.data.interfaces[] | select(((.mac // "") | ascii_downcase) == $mac) | .interface')
+[[ "$ice_interface" =~ ^[a-zA-Z0-9_-]+$ ]]
+guest "$target_ssh" "ha network update '$ice_interface' --ipv4-method static --ipv4-address '$ice_address/24' --ipv6-method disabled >/dev/null"
+timeout 15 ping -c 5 -W 2 "$ice_address" >/dev/null
+echo 'PASS isolated HAOS media link without QEMU UDP NAT'
 
 find_app() {
   guest "$1" "docker ps --format '{{.Names}}' | grep -E '^(app|addon)_$slug$'"
@@ -245,10 +258,12 @@ done
 echo 'PASS both synthetic H.264 RTSP sources ready'
 run_fixture "$target_ssh" record
 if [[ -n "${NVR_BROWSER_PYTHON:-}" ]]; then
-  source_app=$(find_app "$source_ssh")
-  guest "$source_ssh" "docker exec '$source_app' curl -fsS http://127.0.0.1:9997/v3/config/global/get" |
+  target_app=$(find_app "$target_ssh")
+  guest "$target_ssh" "docker port '$target_app' 8189/udp" | grep -Eq ':8189$'
+  guest "$target_ssh" "docker exec '$target_app' curl -fsS http://127.0.0.1:9997/v3/config/global/get" |
     jq -e --arg ip "$ice_address" '.webrtc == true and .webrtcIPsFromInterfaces == false and (.webrtcAdditionalHosts | index($ip) != null)' >/dev/null
-  "$NVR_BROWSER_PYTHON" "$scripts/test-ingress-live.py" "$work" "$active_web" "$ice_address"
+  target_active_web=$(/usr/bin/python3 "$scripts/haos-lab-auth.py" "$work" "$slug" "$((target_web+100))" "$target_web")
+  "$NVR_BROWSER_PYTHON" "$scripts/test-ingress-live.py" "$work" "$target_active_web" "$ice_address"
 fi
 
 guest "$source_ssh" 'ha backups new --name full-media-check --filename full-media-check.tar --homeassistant-exclude-database >/dev/null'

@@ -28,7 +28,11 @@ def check(work, port, ice_address):
         page.locator('[data-tab="live"]').click()
         page.locator('#liveGrid iframe[data-camera="cam01"]').wait_for()
         assert page.locator("#liveProtocol").input_value() == "auto"
-        page.get_by_text("WebRTC OK", exact=True).wait_for(timeout=45000)
+        try:
+            page.get_by_text("WebRTC OK", exact=True).wait_for(timeout=45000)
+        except Exception:
+            print(f"WebRTC status: {page.locator('#liveGrid .hls-state').all_text_contents()}, WHEP HTTP: {requests}", flush=True)
+            raise
         page.wait_for_function("""() => {
             const v=document.querySelector('#liveGrid iframe')?.contentDocument?.querySelector('video');
             return v?.videoWidth > 0 && v.currentTime > 0.25;
