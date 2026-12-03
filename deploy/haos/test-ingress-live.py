@@ -1,6 +1,5 @@
 """Decode WebRTC through Ingress, then exercise HLS fallback with UDP blocked."""
 import ipaddress
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -14,24 +13,37 @@ def check(work, port, ice_address):
     prefix = (work / f"prefix-{port}").read_text().strip().rstrip("/")
     cookie = (work / f"session-{port}").read_text().strip()
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path=shutil.which("google-chrome"),
-                                    args=["--autoplay-policy=no-user-gesture-required"])
+        browser = pw.chromium.launch(args=["--autoplay-policy=no-user-gesture-required", "--no-proxy-server"])
         context = browser.new_context()
-        context.add_cookies([{"name": "ingress_session", "value": cookie, "url": origin}])
+        context.add_cookies([{"name": "ingress_session", "value": cookie, "domain": "127.0.0.1", "path": "/"}])
         page = context.new_page()
         requests = []
-        def whep(response):
-            if response.request.method == "POST" and urlsplit(response.url).path == prefix + "/rtc/cam01/whep":
+        assets = []
+        errors = []
+
+        def trace(response):
+            path = urlsplit(response.url).path
+            if response.request.method == "POST" and path == prefix + "/rtc/cam01/whep":
                 requests.append(response.status)
-        page.on("response", whep)
-        page.goto(origin + prefix + "/", wait_until="domcontentloaded")
-        page.locator('[data-tab="live"]').click()
-        page.locator('#liveGrid iframe[data-camera="cam01"]').wait_for()
-        assert page.locator("#liveProtocol").input_value() == "auto"
+            if path in {prefix + suffix for suffix in ("/", "/nvr.js", "/nvr/status", "/nvr/live-options")}:
+                assets.append((path[len(prefix):], response.status))
+
+        page.on("response", trace)
+        page.on("pageerror", lambda error: errors.append(error.name))
+        stage = "Ingress navigation"
         try:
+            response = page.goto(origin + prefix + "/", wait_until="commit", timeout=35000)
+            assert response and response.ok
+            stage = "Mini NVR Live View"
+            page.locator('#liveProtocol').wait_for(state="attached", timeout=45000)
+            assert page.locator("#liveProtocol").input_value() == "auto"
+            stage = "restored camera tile"
+            page.locator('#liveGrid iframe[data-camera="cam01"]').wait_for(state="attached", timeout=45000)
+            stage = "WebRTC first frame"
             page.get_by_text("WebRTC OK", exact=True).wait_for(timeout=45000)
         except Exception:
-            print(f"WebRTC status: {page.locator('#liveGrid .hls-state').all_text_contents()}, WHEP HTTP: {requests}", flush=True)
+            print(f"Browser stage: {stage}; HTTP: {assets[-12:]}; WHEP: {requests}; JS errors: {errors[:8]}", flush=True)
+            print(f"Live labels: {page.locator('#liveGrid .hls-state').all_text_contents()}", flush=True)
             raise
         page.wait_for_function("""() => {
             const v=document.querySelector('#liveGrid iframe')?.contentDocument?.querySelector('video');

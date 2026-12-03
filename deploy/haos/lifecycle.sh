@@ -263,6 +263,7 @@ if [[ -n "${NVR_BROWSER_PYTHON:-}" ]]; then
   guest "$target_ssh" "docker exec '$target_app' curl -fsS http://127.0.0.1:9997/v3/config/global/get" |
     jq -e --arg ip "$ice_address" '.webrtc == true and .webrtcIPsFromInterfaces == false and (.webrtcAdditionalHosts | index($ip) != null)' >/dev/null
   target_active_web=$(/usr/bin/python3 "$scripts/haos-lab-auth.py" "$work" "$slug" "$((target_web+100))" "$target_web")
+  /usr/bin/python3 "$scripts/haos-lab-client.py" "$work" "$target_active_web" "$candidate" smoke
   "$NVR_BROWSER_PYTHON" "$scripts/test-ingress-live.py" "$work" "$target_active_web" "$ice_address"
 fi
 
