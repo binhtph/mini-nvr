@@ -1,4 +1,4 @@
-name: Mini NVR HAOS cold restore lab
+name: Mini NVR HAOS Ingress lab
 on: workflow_dispatch
 permissions:
   contents: read
@@ -15,5 +15,5 @@ jobs:
             curl -fsSL --connect-timeout 5 --max-time 30 --retry 2 --retry-all-errors \
               "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/deploy/$file" -o "deploy/$file"
           done
-      - name: Exercise Supervisor install, Ingress, update and cold restore
+      - name: Verify Supervisor install and Ingress through Home Assistant sign-in
         run: bash deploy/haos-lab.sh
