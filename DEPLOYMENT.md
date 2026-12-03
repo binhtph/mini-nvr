@@ -1,4 +1,4 @@
-# Triển khai và rollback Mini NVR v2.9.0
+# Triển khai và rollback Mini NVR v2.9.1
 
 Gói bàn giao có ZIP và `SHA256SUMS`. Image phát hành Docker và Home Assistant App có manifest cho AMD64 và ARM64. Catalog Home Assistant ở mức `experimental`. Khi thử container, dùng kho video riêng của lab và ghi phiên bản/digest trong báo cáo. [Releases](https://github.com/binhtph/mini-nvr/releases) · [Kết quả kiểm thử](TEST-RESULTS.md#nghiệm-thu-v290)
 
@@ -56,7 +56,7 @@ Systemd unit, cron, compose, MediaMTX YAML và JSON runtime được tạo hoặ
 
 ## Quản lý snapshot Standalone
 
-Tính năng dưới đây thuộc bản đang phát triển. Sau khi cài bản có lệnh này, dùng đường dẫn runtime đã xác minh.
+Lệnh này có từ v2.9.1. Sau khi cài, dùng đường dẫn runtime đã xác minh.
 
 ```bash
 RUNTIME_DIR=/path/to/installed/mini-nvr

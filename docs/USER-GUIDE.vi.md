@@ -1,8 +1,8 @@
-# Mini NVR v2.9.0 — từ cài đặt đến bản ghi đầu tiên
+# Mini NVR v2.9.1 — từ cài đặt đến bản ghi đầu tiên
 
 [English](USER-GUIDE.en.md) · [README](../README.md) · [Kết quả kiểm thử](../TEST-RESULTS.md)
 
-Trang này dùng các bước của bản bàn giao v2.9.0. Xem trạng thái nghiệm thu trước khi chọn gói cho máy đang vận hành. [Releases](https://github.com/binhtph/mini-nvr/releases)
+Trang này hướng dẫn v2.9.1. Xem trạng thái nghiệm thu trước khi chọn gói cho máy đang vận hành. [Releases](https://github.com/binhtph/mini-nvr/releases)
 
 ## Chọn cách chạy
 
@@ -22,7 +22,7 @@ Tải ZIP và `SHA256SUMS` từ cùng một bản phát hành rồi chạy trong
 
 ```bash
 sha256sum --strict -c SHA256SUMS
-unzip mini-nvr-2.9.0.zip
+unzip mini-nvr-2.9.1.zip
 cd mini-nvr
 cat VERSION
 ```
