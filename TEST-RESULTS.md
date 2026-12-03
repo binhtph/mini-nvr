@@ -1,6 +1,18 @@
 # Nghiệm thu v2.9.1
 
-v2.9.1 đưa lệnh snapshot Standalone vào gói phát hành. Lượt nghiệm thu theo tag gồm regression, build image và kiểm tra ZIP. Kết quả HAOS v2.9.0 và xác nhận rollback của chủ dự án bên dưới thuộc các lượt trước.
+Tag `v2.9.1` trỏ tới commit `e0ad37b259affb4adeb855de771061a7cb1888a2`. Đã đối chiếu 98 tệp trong ZIP với blob Git. [CI của tag](https://github.com/binhtph/mini-nvr/actions/runs/47024290132)
+
+| Hạng mục | Kết quả | Phạm vi |
+| --- | --- | --- |
+| Standalone AMD64 | PASS | WSL2 lab chạy systemd và Docker thật. Cài baseline từ ZIP v2.9.0, dùng `install.sh` nâng cấp v2.9.1, đối chiếu Header/Footer, chạy `exercise_snapshots()` và rollback theo ID về v2.9.0. Health và SHA-256 tệp giả trong kho ghi khớp sau rollback. |
+| Docker và App AMD64/ARM64 | PASS | CI build native, regression, Quick Start qua Chrome và pull ẩn danh hai kiến trúc. OCI index App `sha256:da8cb89bfc3bb22af5a9f0e98809e58874194a9dbf41dc88884f1d62788afa92`. [CI](https://github.com/binhtph/mini-nvr/actions/runs/47024290132) |
+| HAOS AMD64 cập nhật, Ingress, restore sạch và rollback | PASS | Hai VM OVA 18.4 trên WSL2/KVM, Core 2026.12.0 và Supervisor 2026.11.0. Cập nhật v2.9.0 → v2.9.1, chạy Ingress với tài khoản Home Assistant thật trong lab, dùng backup chỉ chọn App và restore khi VM đích chưa có image hay Media. Cấu hình và clip cũ được xác minh, hai RTSP tổng hợp ghi SD/EVENT HD mới và phát MP4 Range. Restore backup trước nâng cấp đưa App về đúng digest v2.9.0. |
+| Backup toàn hệ thống và kho chỉ đọc trên HAOS AMD64 | PASS | Bản backup toàn hệ thống chứa clip mẫu ở Media. Kho chỉ đọc làm Diagnostics báo lỗi lưu trữ. Tệp video không rơi vào `/data` và clip cũ phát lại sau khi gắn lại kho đọc/ghi. |
+| Manifest catalog | PASS | CI xác nhận App v2.9.1 và hai kiến trúc. Phạm vi diff chỉ gồm Mini NVR. [PR catalog](https://github.com/binhtph/ha-addons/pull/5) |
+| Supervisor trên HAOS ARM64 | NOT RUN | CI đã build, kiểm thử container và pull image ARM64. |
+| HA1 production | NOT RUN | Chủ dự án đã xác nhận HA1 chạy v2.9.0 trong lượt trước. Lượt v2.9.1 chỉ dùng lab. |
+
+Các kết quả v2.9.0 và xác nhận rollback dưới đây thuộc những lượt trước.
 
 ## Snapshot Standalone trước khi chốt phiên bản
 
