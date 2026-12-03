@@ -4,6 +4,7 @@ from io import BytesIO
 import os
 from pathlib import Path
 import secrets
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from botocore.exceptions import ClientError
@@ -19,6 +20,9 @@ def check(backend,clip):
             backend.put(src,digest)
     restored=BytesIO()
     assert backend.restore(digest,restored)==digest and restored.getvalue()==data
+    decoded=subprocess.run(['ffmpeg','-v','error','-i','pipe:0','-frames:v','2','-f','framemd5','-'],
+                           input=restored.getvalue(),capture_output=True,timeout=10,check=True)
+    assert len([row for row in decoded.stdout.splitlines() if row.startswith(b'0,')])==2
     return digest
 
 
@@ -27,6 +31,18 @@ if __name__=='__main__':
     nas=NAS({'mount':str(mount),'source':'127.0.0.1:'+sys.argv[3]})
     digest=check(nas,clip)
     assert len(list(mount.glob('mini-nvr-*.mp4')))==1
+    class Interrupted(BytesIO):
+        def read(self,size=-1):
+            if self.tell():
+                raise OSError('Simulated interruption')
+            return super().read(256)
+    try:
+        nas.put(Interrupted(clip.read_bytes()),'0'*64)
+    except OSError:
+        pass
+    else:
+        raise AssertionError('Incomplete upload accepted')
+    assert len(list(mount.iterdir()))==1
     (mount/('mini-nvr-'+digest+'.mp4')).write_bytes(b'injected checksum mismatch')
     try:
         nas.put(BytesIO(clip.read_bytes()),digest)

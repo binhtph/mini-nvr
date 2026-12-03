@@ -8,6 +8,10 @@
 
 ## Operator configuration / Cấu hình quản trị
 
+**EN** In Configuration → Notification Center & Archive, open settings and choose Load settings. Adapt the example below, save and confirm. Stored credentials and notification URLs appear as `••••`. Reload before editing if another administrator changed settings. Confirm a dry-run before enabling automatic retention.
+
+**VI** Trong Configuration → Notification Center & Archive, mở phần thiết lập rồi bấm Đọc cấu hình. Chỉnh ví dụ bên dưới theo lab, bấm Lưu và xác nhận. Credential và URL thông báo đã lưu hiện thành `••••`. Đọc lại trước khi sửa nếu quản trị viên khác vừa cập nhật. Xem dry-run trước khi bật retention tự động.
+
 Place `advanced.json` in the backend state directory (`config/` in the Standalone runtime, `/data/config/` in the two images). Create with mode 0600 under the service account. Edit a private temporary file, validate with `python3 -m json.tool` directing output to /dev/null, then rename atomically. Reload takes about ten seconds. The following examples use reserved names and inactive targets. Choose a dedicated writable recording mount. Keep credentials in your private deployment configuration and encrypted backups.
 
 Đặt `advanced.json` trong thư mục state của backend (Standalone dùng `config/` của runtime, hai image dùng `/data/config/`). Tạo tệp quyền 0600 thuộc tài khoản dịch vụ. Sửa bản tạm riêng, kiểm tra bằng `python3 -m json.tool FILE >/dev/null` rồi đổi tên nguyên tử; backend đọc lại khoảng mười giây sau. Dùng mount video riêng, giữ credential trong cấu hình triển khai và backup mã hóa.
@@ -32,6 +36,8 @@ Place `advanced.json` in the backend state directory (`config/` in the Standalon
 **VI** Mount NFS/SMB trước khi bật NAS. Dùng đúng SOURCE mà backend thấy qua `findmnt`; container cần được map mount này. App HA chỉ dùng được mount Supervisor và manifest cho phép. S3 cần HTTPS có CA tin cậy, bucket đã tạo và quyền list/get/put. Cài python3-boto3 trên Standalone khi dùng S3. Mở Configuration → Notification Center & Archive, đọc lịch sử, chọn đích đã bật và gửi thử. Có thể thử lại tác vụ lỗi. Webhook gửi JSON, ntfy gửi văn bản. Nếu đích đã nhận trước khi mất kết nối, thông báo có thể tới lại.
 
 **Retention.** Start with Retention dry-run. Review identifiers, reasons and protected clips. Apply runs the same planner again under the cleanup lock. Enable automatic runs explicitly with `autoRetention`. Event HD classification uses available event history (up to seven days). The existing global quotas and MediaMTX age policy continue to apply. Chạy dry-run, xem lý do từng clip và những clip đang bảo vệ trước khi bấm Áp dụng retention. Chọn `autoRetention` mới chạy tự động. Phân loại EVENT HD cần lịch sử sự kiện còn giữ. Quota tổng và chính sách tuổi hiện có của MediaMTX vẫn áp dụng.
+
+Before applying deletion, select **Bind retention to this volume** on the intended recording mount. The volume marker and the copy in the backend state must match. Khi thay ổ, kiểm tra mount mới, chạy dry-run và bấm **Gắn retention với kho hiện tại** để cho phép áp dụng quy tắc lên đúng ổ.
 
 **Archive restore / Khôi phục video.** The queue starts with newly completed clips after enabling a backend. History shows the SHA-256 after the remote copy is read back. A restore verifies the downloaded bytes and creates a new file. Choose a separate staging directory and play that file with a media player. Hàng đợi lấy clip mới sau khi bật đích. Chỉ báo hoàn tất sau khi đọc lại và đối chiếu SHA-256. Lấy digest ở lịch sử, khôi phục ra tệp mới tại thư mục staging rồi mở bằng trình phát.
 

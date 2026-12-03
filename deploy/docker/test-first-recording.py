@@ -2,6 +2,8 @@
 
 from datetime import datetime, timezone
 import os
+import ipaddress
+import subprocess
 from pathlib import Path
 import sys
 import time
@@ -103,6 +105,22 @@ def main(address, secrets_dir):
             }""", timeout=45000)
             assert attempts.count("POST") == 1
             page.unroute("**/rtc/**")
+            stage = "ICE media blocked after successful WHEP signaling"
+            address_ip = ipaddress.IPv4Address(os.environ["NVR_TEST_ICE_IP"])
+            assert address_ip.is_private and not address_ip.is_loopback
+            rule = ["OUTPUT", "-p", "udp", "-d", str(address_ip), "--dport", "8189", "-j", "DROP"]
+            subprocess.run(["sudo", "iptables", "-I", *rule], check=True)
+            try:
+                page.locator("#liveProtocol").select_option("hls")
+                with page.expect_response(lambda r: "/rtc/" in r.url and r.request.method=="POST" and r.status==201):
+                    page.locator("#liveProtocol").select_option("auto")
+                page.wait_for_function("""() => {
+                    const f=document.querySelector('#liveGrid iframe');
+                    const v=f?.contentDocument?.querySelector('video');
+                    return f?.contentWindow.location.pathname.startsWith('/live/') && v?.videoWidth && v.currentTime>0;
+                }""",timeout=50000)
+            finally:
+                subprocess.run(["sudo", "iptables", "-D", *rule], check=True)
             stage = "Continuous SD recording"
             page.locator('[data-tab="settings"]').click()
             row = page.locator("tr:has(#mode-cam01)")

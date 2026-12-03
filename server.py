@@ -1068,7 +1068,7 @@ class NVR:
         self.cfg=cfg; self.root=Path(cfg['recordings']); self.mount=Path(cfg['mount']); self.hard=float(cfg['hardGiB'])
         self.state=Path(cfg['state']); self.state.mkdir(parents=True,exist_ok=True)
         self.cache=Path(cfg['cache']); self.cache.mkdir(parents=True,exist_ok=True)
-        self.settings_file=self.state/'settings.json'; self.lock=threading.RLock(); self.scan_lock=threading.Lock(); self.smart_lock=threading.Lock(); self.remux_lock=threading.Lock(); self.mode_lock=threading.Lock()
+        self.settings_file=self.state/'settings.json'; self.lock=threading.RLock(); self.scan_lock=threading.Lock(); self.smart_lock=threading.Lock(); self.remux_lock=threading.Lock(); self.mode_lock=threading.RLock()
         self.snapshot=[]; self.scan_at=0; self.probes=collections.OrderedDict(); self.sessions={}; self.plans={}; self.last_quota='Chưa chạy'; self.last_mode=''; self.cpu_prev=None; self.admin_failures=[]; self.admin_sessions={}; self.audio_lock=threading.Lock(); self.audio_relay=None
         self.registry_file=self.state/'cameras.json'; self.registry=json.loads(self.registry_file.read_text()) if self.registry_file.exists() else {}
         self.legacy=[] if cfg.get('fresh') else list(CAMS)
@@ -1088,7 +1088,7 @@ class NVR:
         self.gallery = Gallery(self, camera_snapshot, atomic_json)
         self.wizard = Wizard()
         from nvr_features.advanced import Advanced
-        self.advanced = Advanced(self,mtx)
+        self.advanced = Advanced(self,mtx,atomic_json)
         from nvr_features.discovery import Discovery
         self.discovery = Discovery(self, mtx, atomic_json)
         self.segment_evidence = ({}, 0)
@@ -1549,7 +1549,12 @@ class NVR:
             while len(self.probes)>4096: self.probes.popitem(last=False)
         return result
     def status(self):
-        valid=self.storage_ok(); rows=self.scan() if valid else []
+        valid=self.storage_ok()
+        # The quota worker refreshes the same immutable inventory every 30 seconds.
+        # A cold start, an explicit invalidation or a stalled worker needs a new sample.
+        rows = []
+        if valid:
+            rows = self.snapshot if self.scan_at and time.monotonic()-self.scan_at < 35 else self.scan()
         with self.lock:
             vals=[int(x) for x in Path('/proc/stat').read_text().splitlines()[0].split()[1:9]]; idle=vals[3]+vals[4]; total=sum(vals); cpu=None
             if self.cpu_prev and total>self.cpu_prev[0]: cpu=round(100*(1-(idle-self.cpu_prev[1])/(total-self.cpu_prev[0])),1)

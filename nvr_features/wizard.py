@@ -180,10 +180,11 @@ class Wizard:
                 if not entry:
                     raise ValueError('Preview expired')
                 urls = {k:v['url'] for k,v in entry[1].items()}
-                if any(stream_key(v)==stream_key(u) for cam in nvr.registry.values()
-                       for u in (cam.get('sd'),cam.get('hd')) if u for v in urls.values()):
-                    raise ValueError('Camera profile already registered')
-                return nvr.add_camera({**urls,'label':data.get('label'),'mode':'OFF','confirm':'ADD'})
+                with nvr.mode_lock:
+                    if any(stream_key(v)==stream_key(u) for cam in nvr.registry.values()
+                           for u in (cam.get('sd'),cam.get('hd')) if u for v in urls.values()):
+                        raise ValueError('Camera profile already registered')
+                    return nvr.add_camera({**urls,'label':data.get('label'),'mode':'OFF','confirm':'ADD'})
             raise ValueError('Invalid wizard action')
         finally:
             self.lock.release()

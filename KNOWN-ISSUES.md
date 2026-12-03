@@ -1,4 +1,10 @@
-# Vấn đề đang theo dõi — Mini NVR v2.9.0
+# Vấn đề đang theo dõi — Mini NVR
+
+## Phạm vi v2.9.2
+
+- Camera Wizard cần dịch vụ ONVIF Media và hai profile RTSP để xác nhận SD/HD. Khi multicast không đi qua mạng container, nhập địa chỉ ONVIF IPv4 riêng của camera và kiểm tra lại các profile. [Camera Wizard](docs/OPERATIONS.md)
+- Smart Live phụ thuộc codec mà trình duyệt giải mã được và đường mạng từ trình duyệt tới ICE candidate của MediaMTX. Khi VPN hoặc HA Ingress chỉ chuyển HTTP, Auto có thể chuyển sang HLS. Safari trên thiết bị Apple thật chưa được nghiệm thu cho candidate. [Smart Live](docs/SMART-LIVE.md)
+- Retention phân loại EVENT HD theo lịch sử sự kiện đang giữ. Khi đổi ổ, quản trị viên cần kiểm tra mount, chạy dry-run và xác nhận volume mới trước khi áp dụng retention. [Hướng dẫn vận hành](docs/OPERATIONS.md)
 
 Nghiệm thu v2.9.0 đã xác nhận cài, Ingress, nâng cấp, rollback và restore qua Supervisor trên HAOS sạch AMD64. Nghiệm thu Supervisor trên HAOS ARM64 ghi **NOT RUN**, cùng kết quả Docker Desktop bind thư mục Windows ghi **FAIL**. Catalog ở mức `experimental`. Các quan sát production bên dưới thuộc HA1 chạy beta.3. [TEST-RESULTS.md](TEST-RESULTS.md)
 

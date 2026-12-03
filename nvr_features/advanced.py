@@ -2,7 +2,9 @@
 import contextlib
 import hashlib
 import json
+import math
 import os
+from pathlib import Path
 import re
 import sqlite3
 import time
@@ -11,7 +13,80 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from .archive import copy_digest, destination
-from .retention import run as retention
+from .retention import bind_volume, run as retention
+
+MASK = '••••'
+PRIVATE_FIELDS = {'token','accessKey','secretKey','url'}
+EVENT_TYPES = {'offline','recovery','event','storage_ok','storage_error','storage_near_full','backup_error'}
+
+
+def public_config(config):
+    result=json.loads(json.dumps(config))
+    for group in ('notifications','archives'):
+        for target in result.get(group,{}).values():
+            for key in PRIVATE_FIELDS.intersection(target):
+                if target[key]:
+                    target[key]=MASK
+    return result
+
+
+def revised_config(data, old, cameras):
+    if not isinstance(data,dict) or set(data)-{'notifications','archives','retention','autoRetention'}:
+        raise ValueError('Invalid operation settings')
+    result=json.loads(json.dumps(data))
+    if type(result.get('autoRetention',False)) is not bool:
+        raise ValueError('Invalid automatic retention flag')
+    for group,kinds in [('notifications',{'ntfy','webhook'}),('archives',{'nas','s3'})]:
+        targets=result.get(group,{})
+        if not isinstance(targets,dict) or len(targets)>16:
+            raise ValueError('Invalid destinations')
+        for name,target in targets.items():
+            if not re.fullmatch(r'[A-Za-z0-9_-]{1,48}',name) or not isinstance(target,dict):
+                raise ValueError('Invalid destination')
+            kind=target.get('kind')
+            if not isinstance(kind,str) or kind not in kinds or type(target.get('enabled',False)) is not bool:
+                raise ValueError('Invalid destination kind')
+            cams=target.get('cameras',[])
+            if not isinstance(cams,list) or any(not isinstance(c,str) or c not in cameras for c in cams):
+                raise ValueError('Invalid camera selection')
+            previous=old.get(group,{}).get(name,{})
+            address_changed=any(target.get(k) not in (previous.get(k),MASK) for k in ('endpoint','url','kind'))
+            for field in PRIVATE_FIELDS.intersection(target):
+                if not isinstance(target[field],str):
+                    raise ValueError('Invalid destination credential or URL')
+                if target[field]!=MASK: continue
+                if field not in previous or (field!='url' and address_changed):
+                    raise ValueError('Enter credentials for the new destination')
+                target[field]=previous[field]
+            if kind=='nas':
+                if not isinstance(target.get('mount'),str) or not Path(target['mount']).is_absolute() or not isinstance(target.get('source'),str) or not target['source']:
+                    raise ValueError('Invalid NAS source or mount')
+            else:
+                address=target.get('endpoint' if kind=='s3' else 'url')
+                if not isinstance(address,str):
+                    raise ValueError('Invalid destination URL')
+                u=urlsplit(address)
+                if not u.hostname or u.username or u.password or u.fragment or u.scheme not in ('http','https'):
+                    raise ValueError('Invalid destination URL')
+                if (kind=='s3' or target.get('token')) and u.scheme!='https':
+                    raise ValueError('TLS required for credentials')
+            if kind=='s3' and target.get('enabled') and not all(isinstance(target.get(k),str) and target[k] for k in ('region','bucket','accessKey','secretKey')):
+                raise ValueError('Incomplete S3 destination')
+            if group=='notifications':
+                types=target.get('types',[])
+                if not isinstance(types,list) or any(not isinstance(t,str) or t not in EVENT_TYPES for t in types) or type(target.get('cooldown',60)) is not int:
+                    raise ValueError('Invalid notification rules')
+    rules=result.get('retention',[])
+    if not isinstance(rules,list) or len(rules)>64:
+        raise ValueError('Invalid retention rules')
+    for rule in rules:
+        if not isinstance(rule,dict) or not isinstance(rule.get('camera'),str) or rule['camera'] not in cameras or rule.get('type') not in ('sd','event_hd'):
+            raise ValueError('Invalid retention target')
+        for key in ('days','gib','freeGiB'):
+            value=rule.get(key,0)
+            if type(value) not in (int,float) or not math.isfinite(value) or value<0:
+                raise ValueError('Invalid retention threshold')
+    return result
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -48,8 +123,9 @@ def fingerprint(cfg):
 
 
 class Advanced:
-    def __init__(self,nvr,media_api):
+    def __init__(self,nvr,media_api,save=None):
         self.nvr,self.media_api=nvr,media_api
+        self.save=save
         self.path=nvr.state/'advanced.json'
         self.db_path=nvr.state/'operations.sqlite3'
         self.last_retention=0
@@ -232,6 +308,19 @@ class Advanced:
     def action(self,data):
         cfg=self.config()
         op=data.get('action','history')
+        if op=='bind-volume' and data.get('confirm')=='BIND':
+            bind_volume(self.nvr,self.save)
+            return {'bound':True}
+        if op in ('settings','save-settings'):
+            with self.nvr.lock:
+                cfg=self.config()
+                revision=lambda value:hashlib.sha256(json.dumps(value,sort_keys=True).encode()).hexdigest()
+                if op=='save-settings':
+                    if data.get('confirm')!='SAVE' or data.get('revision')!=revision(cfg):
+                        raise ValueError('Reload current settings before saving')
+                    cfg=revised_config(data.get('config'),cfg,self.nvr.cams)
+                    self.save(self.path,cfg)
+                return {'config':public_config(cfg),'revision':revision(cfg)}
         if op=='dry-run':
             return retention(self.nvr,cfg.get('retention',[]))
         if op=='retention' and data.get('confirm')=='APPLY':

@@ -71,6 +71,7 @@ jobs:
           node --check web/nvr.js
           sha256sum -c UI-SHA256SUMS
           bash selftest-paths.sh
+          sudo unshare --mount --propagation private python3 deploy/standalone/test-retention.py
           python3 deploy/release/package.py --output-dir "$RUNNER_TEMP/nvr-zip-check"
       - name: Check Quick CLI on the isolated runner
         run: |

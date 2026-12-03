@@ -1,11 +1,51 @@
 """Optional per-camera age/size/free-space rules with a common dry-run planner."""
 import math
 import os
+import secrets
+import re
 import stat
 import time
 from pathlib import Path
 
 GIB = 1024**3
+MARKER = '.mini-nvr-retention-volume'
+
+
+def bind_volume(nvr, save):
+    """Bind destructive advanced retention to the operator-selected recording store."""
+    with nvr.cleanup_lock():
+        if nvr.mount == Path('/') or not nvr.mount.is_mount():
+            raise ValueError('Dedicated recording mount required')
+        root=os.open(nvr.root,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+        try:
+            fs=os.fstatvfs(root)
+            if fs.f_flag & os.ST_RDONLY or fs.f_bavail==0 or not nvr.storage_ok() or not os.path.samestat(os.fstat(root),nvr.root.stat()):
+                raise OSError('Recording mount unavailable')
+            try:
+                fd=os.open(MARKER,os.O_CREAT|os.O_EXCL|os.O_WRONLY|os.O_NOFOLLOW,0o600,dir_fd=root)
+            except FileExistsError:
+                token=volume_token(root)
+            else:
+                token=secrets.token_hex(32)
+                with os.fdopen(fd,'w') as stream:
+                    stream.write(token)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.fsync(root)
+            save(nvr.state/'retention-volume.json',token)
+        finally:
+            os.close(root)
+
+
+def volume_token(root):
+    fd=os.open(MARKER,os.O_RDONLY|os.O_NONBLOCK|os.O_NOFOLLOW,dir_fd=root)
+    with os.fdopen(fd,'rb') as stream:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError('Invalid retention volume marker')
+        token=stream.read(65)
+    if not re.fullmatch(b'[a-f0-9]{64}',token):
+        raise OSError('Invalid retention volume marker')
+    return token.decode('ascii')
 
 
 def plan(records, rules, event_windows, free, now):
@@ -55,6 +95,11 @@ def run(nvr,rules,apply=False):
             fs=os.fstatvfs(root)
             if fs.f_flag & os.ST_RDONLY or fs.f_bavail==0 or not nvr.storage_ok() or not os.path.samestat(os.fstat(root),nvr.root.stat()):
                 raise OSError('Recording mount unavailable, full or read-only')
+            if apply:
+                import json
+                expected=json.loads((nvr.state/'retention-volume.json').read_text())
+                if not secrets.compare_digest(volume_token(root),expected):
+                    raise OSError('Recording mount identity mismatch')
             rows=nvr.scan(True)
             now=time.time()
             windows={cam:nvr.events.intervals(cam,now-7*86400,now) for cam in

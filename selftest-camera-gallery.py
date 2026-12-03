@@ -1,6 +1,7 @@
 """Synthetic ONVIF SOAP profiles, evidence for gallery selection and media safety."""
 import os
 import tempfile
+import threading
 import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -32,7 +33,7 @@ def run(root):
     mapping=profiles(fixture,soap)
     assert mapping['sd']['width']==320 and mapping['hd']['width']==1280
     wizard=Wizard()
-    n=SimpleNamespace(registry={},add_camera=lambda d:{'name':'cam01'})
+    n=SimpleNamespace(registry={},mode_lock=threading.RLock(),add_camera=lambda d:{'name':'cam01'})
     with patch('nvr_features.wizard.probe_stream') as probe:
         r=wizard.run('preview',fixture,n,soap)
         assert probe.call_count==2 and 'rtsp' not in str(r)

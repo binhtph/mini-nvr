@@ -11,8 +11,12 @@ Checkpoint `dcbb894` trên nhánh tích hợp. Baseline v2.9.1 là `e0ad37b`. C�
 | Camera và gallery | PASS | Fixture SOAP kiểm tra main/sub và camera trùng. Gallery kiểm tra clip HD, fallback SD, thiếu clip và hết hạn ảnh. |
 | Thông báo và retention | PASS | HTTP receiver trên loopback, cooldown, chọn camera, queue sau restart, retry, dry-run theo loại clip và bảo vệ file. Đây là fixture metadata cho retention. |
 | NAS và S3 | PASS | NFSv3 mount thật và MinIO qua HTTPS trên runner AMD64. Clip H.264 tổng hợp, đọc lại đúng SHA-256, khôi phục byte-for-byte, retry không tạo clip trùng, từ chối checksum sai và S3 credentials sai. |
-| HA Core dashboard, Smart Live qua Ingress/VPN và mất UDP | NOT RUN | Cần quan sát entity khi Core restart, Generic Camera phát ảnh/video, frame qua proxy và trường hợp ICE bị chặn. |
-| HAOS Supervisor trên image 2.9.2 | NOT RUN | Chờ image staged đúng digest để xác nhận upgrade, restore lạnh, SD/EVENT HD, gallery, mount chỉ đọc và rollback trên hai VM. |
+| HA Core 2026.12.0, Mosquitto thật, WSL2 AMD64 | PASS | Discovery qua TLS, REC SD lên `on` sau khi có segment mới, giữ nguyên entity sau restart Core và xóa entity khi tắt Discovery. Generic Camera trả JPEG qua API xác thực và giải mã được hai frame HLS khác nhau từ endpoint của HA camera card. |
+| Camera Wizard, mạng Docker riêng trên WSL2 AMD64 | PASS | WS-Discovery multicast, SOAP xác thực, hai publisher RTSP H.264 tổng hợp. Kiểm tra preview main/sub, lưu OFF, sau đó bật ghi SD. |
+| HAOS 18.4 AMD64, nâng cấp và Ingress | PASS | Hai VM QEMU/KVM độc lập, Supervisor 2026.11.0. Cài v2.9.1, tạo backup chỉ App, nâng lên RC, xác nhận cấu hình và clip cũ. Qua phiên Ingress của tài khoản HA trong lab đã xác nhận phiên bản, Admin và Storage Guard. |
+| HAOS 18.4 AMD64, restore lạnh RC | PASS | App-only backup chứa cấu hình và không có clip. VM đích ban đầu thiếu cả image và media. Sau restore, index digest `sha256:379c4fd5e678fd36168656af9f133072d7dee52a5a19da4ba6a6711ef1aef2e7` khớp GHCR. Mapping SD/EVENT HD và provider khôi phục đúng, timeline trống đến khi gắn kho cũ; clip mẫu trả MP4 Range 206. [CI của tag RC](https://github.com/binhtph/mini-nvr/actions/runs/47036912129) |
+| HAOS RC, sự kiện và kiểm tra sau restore | NOT RUN | Lượt đầu dừng khi fixture đăng nhập bằng mật khẩu lấy từ tùy chọn mặc định. Chưa xác minh ghi SD xuyên sự kiện, gallery, kho chỉ đọc hay rollback ở lượt đó. |
+| Bản stable staged 2.9.2 | NOT RUN | Kết quả trên thuộc RC. Cần lặp lại trên digest của image stable trước khi công bố hoặc cập nhật catalog. |
 
 # Nghiệm thu v2.9.1
 

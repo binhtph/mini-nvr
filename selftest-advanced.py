@@ -7,12 +7,27 @@ import threading
 import time
 from types import SimpleNamespace
 from unittest.mock import patch
-from nvr_features.advanced import Advanced
+from nvr_features.advanced import Advanced, public_config, revised_config
 from nvr_features.archive import NAS
 from nvr_features.retention import plan
 
 
 def run(root):
+    target={'kind':'webhook','enabled':True,'url':'https://example.invalid/alerts','token':'fixture'}
+    old={'notifications':{'ops':target}}
+    masked=public_config(old)
+    assert all(masked['notifications']['ops'][field]=='••••' for field in ('url','token'))
+    assert revised_config(masked,old,{})==old
+    masked['notifications']['ops']['url']='https://other.invalid/alerts'
+    try:
+        revised_config(masked,old,{})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError('A stored token followed an endpoint change')
+    inactive={'archives':{'objects':{'kind':'s3','enabled':False,'endpoint':'https://s3.example.invalid',
+              'bucket':'nvr','region':'us-east-1','accessKey':'','secretKey':''}}}
+    assert revised_config(inactive,{},{})==inactive
     received=[]
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args):
