@@ -37,10 +37,16 @@ jobs:
           awk '$1 == "Digest:" {print $2; exit}' "$RUNNER_TEMP/manifest" > "$RUNNER_TEMP/app.digest"
           grep -Ex 'sha256:[0-9a-f]{64}' "$RUNNER_TEMP/app.digest"
       - name: Prepare the disposable KVM runner
+        timeout-minutes: 8
         run: |
           test -c /dev/kvm
-          sudo apt-get update -qq
-          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf mtools dosfstools ffmpeg python3-websocket fdisk
+          apt_opts=(-o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20)
+          if [[ -f /etc/apt/sources.list.d/ubuntu.sources ]]; then
+            sed -E 's|^URIs: mirror\+file:.*|URIs: https://archive.ubuntu.com/ubuntu/|' /etc/apt/sources.list.d/ubuntu.sources > "$RUNNER_TEMP/nvr-haos.sources"
+            apt_opts+=(-o "Dir::Etc::sourcelist=$RUNNER_TEMP/nvr-haos.sources" -o "Dir::Etc::sourceparts=-")
+          fi
+          sudo apt-get "${apt_opts[@]}" update -qq
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get "${apt_opts[@]}" install -y qemu-system-x86 qemu-utils ovmf mtools dosfstools ffmpeg python3-websocket fdisk
           python3 -m venv "$RUNNER_TEMP/haos-browser"
           "$RUNNER_TEMP/haos-browser/bin/pip" install playwright
           sudo "$RUNNER_TEMP/haos-browser/bin/playwright" install --with-deps chromium
