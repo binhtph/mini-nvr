@@ -220,7 +220,8 @@ elif mode == "dedicated-play":
 elif mode == "dedicated-delete-plan":
     assert media == Path("/media/camera/mini-nvr")
     seed_clip(media)
-    play, _ = api("/nvr/timeline?" + query)
+    play = wait_for(lambda: api("/nvr/timeline?" + query)[0],
+                    "waiting for newly seeded media to appear after the timeline cache expires", 15)
     playback(play[0])
     plan, _ = api("/nvr/delete/preview", {"method":"oldest","camera":"cam01","quality":"sd","gib":0.001})
     assert plan["count"] > 0
