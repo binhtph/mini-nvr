@@ -10,7 +10,24 @@ Kỳ vọng nâng cấp tại chỗ từ v2.9.4 trên cùng broker. Telemetry h�
 | Nâng cấp MQTT v2.9.4 → v2.9.5 | PASS | Home Assistant Core 2026.12.0 và Mosquitto thật trên WSL2 AMD64. Hai camera chuyển vào device Mini NVR cũ. Registry ID, entity ID đã đổi tên, `unique_id` và tập topic retained đều khớp. |
 | Automation Home Assistant | PASS | Trigger trạng thái và trigger device của binary sensor theo UUID entity vẫn chạy sau reload. Template chỉ gọi `device_entities()` bằng ID camera cũ hết khớp sau khi HA bỏ device riêng. Chọn lại device Mini NVR hoặc chọn entity tương ứng khôi phục automation. |
 | CI đa nền tảng và nghiệm thu image | NOT RUN | Chờ kiểm thử theo tag và digest. |
-| HA1 production | NOT RUN | Phạm vi triển khai chỉ dùng lab. |
+| HA1 production ở giai đoạn ứng viên | NOT RUN | Nghiệm thu ứng viên dùng lab. Kết quả sau nâng cấp được ghi riêng trong mục HA1 production bên dưới. |
+
+## HA1 production sau nâng cấp lên v2.9.5
+
+Ngày 04/12/2026 lúc 14:31 (GMT+7), chủ dự án cung cấp Diagnostics 1.2 Quick và danh sách snapshot sau khi tự nâng Standalone từ v2.9.3 lên v2.9.5. Kết quả kiểm tra chỉ đọc ghi 58 PASS, 5 WARN, 0 FAIL và tổng trạng thái WARN.
+
+| Bài kiểm tra | Kết quả | Bằng chứng |
+|---|---|---|
+| Phiên bản runtime và dịch vụ | PASS | `VERSION=2.9.5`. Backend, Web UI, MediaMTX và cron đang chạy. MediaMTX có uptime 19 giờ tại thời điểm đọc. |
+| Mount, bind và Storage Guard | PASS | Mount kho ghi khớp cấu hình, bind MediaMTX khớp device/inode và `storageOK=true`. Cleanup cron báo Safety Guard OK. Ổ hệ thống còn 4,92 GiB, kho ghi còn 9,95 GiB và đang dùng 18,82/20 GiB quota. |
+| Ghi liên tục SD và HD | PASS | REC SD ở CAM02, CAM07, CAM08, CAM09 và CAM11, cùng REC HD ở CAM01 và CAM06, đều báo `record=True` và `recent=True`. |
+| Event Provider CAM09 | PASS | ISAPI kết nối, báo `READY`, `phase=IDLE` và `fallback=False`. REC SD có segment mới. |
+| EVENT HD và playback CAM09 | NOT RUN | Luồng HD báo `record=False` khi sự kiện ở `IDLE`. Lượt Quick chỉ quan sát trạng thái và log. |
+| CAM09 HD đóng path | WARN | Ba lần `path closing` trong mẫu log 10 phút bao trùm thời điểm nâng cấp. Cần đối chiếu với thời điểm sự kiện và kết nối OnDemand để xác định nguyên nhân. |
+| CAM11 timestamp và RTSP | WARN | Mẫu log 10 phút có 4 lỗi và 643 cảnh báo MediaMTX, gồm 641 mẫu đến trễ bị loại, RTSP timeout, EOF và mất gói RTP. CAM11 có segment SD gần đây. Kiểm tra chất lượng phát lại **NOT RUN**. |
+| Dịch vụ cấp host | WARN | Diagnostics ghi nhận các systemd unit Proxmox thất bại. |
+| Snapshot installer trước nâng cấp | PASS | `backups/latest` trỏ đến `20261204-143004-Kft77M`. `nvr-backup.py list` xác nhận snapshot loại `installer` chứa v2.9.3. |
+| Thử rollback về v2.9.3 | NOT RUN | Chỉ đối chiếu con trỏ và phiên bản snapshot. |
 
 ## Ứng viên v2.9.4
 
