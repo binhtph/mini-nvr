@@ -16,7 +16,6 @@ from websocket import create_connection
 work=Path(sys.argv[1])
 core,broker,cam=sys.argv[2:5]
 nvr=''
-nvr_config=work/'config/config'
 viewer=(work/'viewer_password').read_text().strip()
 admin=(work/'admin_password').read_text().strip()
 password=(work/'camera_password').read_text().strip()
@@ -145,7 +144,9 @@ def observe_triggers(rec, expected):
 
 
 def topic_ledger():
-    return set(json.loads((nvr_config/'mqtt-discovery-topics.json').read_text()))
+    topics=subprocess.check_output(['docker','exec',os.environ['NVR_FIXTURE_CONTAINER'],
+                                    'cat','/data/config/mqtt-discovery-topics.json'],text=True)
+    return set(json.loads(topics))
 
 
 def run():
