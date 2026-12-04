@@ -6,12 +6,13 @@ import ipaddress
 import json
 import math
 import os
+import re
 import secrets
 import subprocess
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from platform_runtime import mount_identity, storage_safe
+from platform_runtime import fd_mount_id, mount_identity, storage_safe
 from server import atomic_json
 
 os.umask(0o077)
@@ -77,15 +78,33 @@ runtime.mkdir(exist_ok=True)
 target = state/'mini-nvr.json'
 cfg = json.loads(target.read_text()) if target.exists() else {}
 root = mount
+dedicated_media = opts.get('recording_storage', '') if ha else ''
 if ha:
     root = mount/'mini-nvr'
     legacy = root/'recordings'
-    if cfg.get('recordings') == str(legacy):
+    if cfg.get('recordings') == str(legacy) or cfg.get('haLegacyRecordings') is True:
+        cfg['haLegacyRecordings'] = True
         root = legacy
+    if dedicated_media:
+        if not isinstance(dedicated_media, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}', dedicated_media):
+            raise SystemExit('recording_storage must be a Home Assistant Media storage name.')
+        mount = Path('/media')/dedicated_media
+        root = mount/'mini-nvr'
 identity = mount_identity(mount)
 if identity:
     try:
-        if root.resolve() == root:
+        if dedicated_media:
+            fd = os.open(mount, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                if mount.resolve(strict=True) != mount or fd_mount_id(fd) != identity:
+                    raise OSError('Selected Media mount changed')
+                try:
+                    os.mkdir(root.name, dir_fd=fd)
+                except FileExistsError:
+                    pass
+            finally:
+                os.close(fd)
+        elif root.resolve() == root:
             root.mkdir(parents=True, exist_ok=True)
     except OSError:
         # Leave the backend and Diagnostics available to explain the storage error.
@@ -105,7 +124,11 @@ hard = float(opts.get('quota_gib',os.environ.get('MINI_NVR_QUOTA_GIB','20')))
 if not math.isfinite(hard) or hard < 0.05:
     raise SystemExit('Invalid hard quota')
 cfg.update(recordings=str(root),mount=str(mount),mountID=identity,state=str(state),cache=str(runtime/'cache'),lock='/run/camera-backup.lock',hardGiB=hard,fresh=True)
-cfg['recordingInode']=root.stat().st_ino if identity and root.is_dir() and root.resolve()==root else None
+cfg['haDedicatedMedia'] = bool(dedicated_media)
+try:
+    cfg['recordingInode'] = root.stat().st_ino if identity and root.is_dir() and root.resolve() == root else None
+except OSError:
+    cfg['recordingInode'] = None
 atomic_json(target,cfg)
 for lock in ['/run/camera-backup.lock','/run/mini-nvr-maintenance.lock']:
     Path(lock).touch()

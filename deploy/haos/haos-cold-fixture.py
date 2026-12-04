@@ -8,6 +8,7 @@ import time
 from datetime import datetime, timezone
 from http.cookies import SimpleCookie
 from pathlib import Path
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
@@ -101,9 +102,40 @@ def record_new():
     print("PASS fresh recordings after restore: REC SD before, during and after event; new EVENT HD clip and SD clip play with MP4 Range 206")
 
 
+def seed_clip(media):
+    date = "2026-01-02"
+    path = media / "cam01" / f"{date}_00-00-10-000000_+0000.mp4"
+    if path.is_file():
+        return
+    path.parent.mkdir(exist_ok=True, parents=True)
+    subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","testsrc2=size=160x96:rate=10",
+                    "-t","4","-c:v","libx264","-threads","1",str(path)], check=True)
+    old = datetime(2026, 1, 2, 0, 0, 14, tzinfo=timezone.utc).timestamp()
+    os.utime(path, (old, old))
+
+
+def ready():
+    try:
+        return api("/nvr/ready")[0]["storageOK"]
+    except (URLError, TimeoutError):
+        return False
+
+
+def mediamtx_stopped():
+    for path in Path("/proc").glob("[0-9]*/comm"):
+        try:
+            if path.read_text().strip() == "mediamtx":
+                return False
+        except FileNotFoundError:
+            continue
+    return True
+
+
 mode = sys.argv[1]
+config = json.loads(Path("/data/config/mini-nvr.json").read_text())
+media = Path(config["recordings"])
 if mode == "readonly":
-    media = Path("/media/mini-nvr")
+    assert media == Path("/media/mini-nvr")
     assert os.statvfs(media).f_flag & os.ST_RDONLY
     assert api("/nvr/live-health")[0]["alive"]
     assert not api("/nvr/storage-health")[0]["storageOK"]
@@ -115,7 +147,27 @@ if mode == "readonly":
     print("PASS read-only HAOS media: Diagnostics report storage failure; no fallback video under /data")
     raise SystemExit(0)
 
-assert api("/nvr/ready")[0]["storageOK"]
+if mode == "dedicated-blocked":
+    assert media == Path("/media/camera/mini-nvr")
+    wait_for(lambda: not api("/nvr/storage-health")[0]["storageOK"], "waiting for unsafe mount", 30)
+    assert api("/nvr/live-health")[0]["alive"]
+    cookie = login()
+    report, _ = api("/nvr/system/diagnostics", {})
+    assert "Storage Guard: UNSAFE" in report["text"]
+    assert f"Recording storage blocked: {media}" in report["text"]
+    try:
+        api("/nvr/delete/commit", {"confirm":"DELETE","token":Path("/tmp/nvr-delete-token").read_text()})
+    except HTTPError as error:
+        assert error.code == 503 and "Storage" in json.load(error)["error"]
+    else:
+        raise AssertionError("Storage Guard did not block the prepared deletion")
+    wait_for(mediamtx_stopped, "MediaMTX still running after mount loss", 30)
+    assert not any(Path("/data").rglob("*.mp4"))
+    assert not any(media.rglob("*.mp4"))
+    print("PASS dedicated Media loss: Diagnostics alive, MediaMTX stopped, deletion rejected and no fallback")
+    raise SystemExit(0)
+
+wait_for(ready, "waiting for the MediaMTX control API and Storage Guard", 45)
 date = "2026-01-02"
 query = urlencode(dict(path="cam01", start=f"{date}T00:00:00Z", end=f"{date}T00:01:00Z"))
 if mode == "seed":
@@ -131,12 +183,7 @@ if mode == "seed":
         "enabled":True, "mapping":{"cam01":"manual"}, "post":15,
     })
     assert api("/nvr/mode", {"camera": "cam01", "mode": "SD_EVENT_HD", "acceptHD": True, "confirm": "APPLY"})[0]["ok"]
-    path = Path("/media/mini-nvr/cam01") / f"{date}_00-00-10-000000_+0000.mp4"
-    path.parent.mkdir(exist_ok=True, parents=True)
-    subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","testsrc2=size=160x96:rate=10",
-                    "-t","4","-c:v","libx264","-threads","1",str(path)], check=True)
-    old = datetime(2026, 1, 2, 0, 0, 14, tzinfo=timezone.utc).timestamp()
-    os.utime(path, (old, old))
+    seed_clip(media)
     time.sleep(5)
     rows, _ = api("/nvr/timeline?" + query)
     assert len(rows) == 1 and rows[0]["playable"]
@@ -149,13 +196,35 @@ elif mode in {"restored", "reattached"}:
     time.sleep(5)
     rows, _ = api("/nvr/timeline?" + query)
     if mode == "restored":
-        assert not rows and not Path("/media/mini-nvr/cam01").exists()
+        assert not rows and not (media / "cam01").exists()
     else:
         assert len(rows) == 1 and rows[0]["playable"]
         playback(rows[0])
 elif mode == "record":
     cookie = login()
     record_new()
+elif mode == "dedicated-record":
+    assert media == Path("/media/camera/mini-nvr")
+    assert config["haDedicatedMedia"]
+    cookie = login()
+    record_new()
+    assert all(any((media / name).glob("*.mp4")) for name in ("cam01", "cam01hd"))
+elif mode == "dedicated-play":
+    assert media == Path("/media/camera/mini-nvr")
+    for name in ("cam01", "cam01hd"):
+        now = time.time()
+        period = {key:datetime.fromtimestamp(value,timezone.utc).isoformat()
+                  for key,value in (("start",now-3600),("end",now))}
+        rows, _ = api("/nvr/timeline?" + urlencode(dict(path=name, **period)))
+        playback(next(row for row in rows if row["playable"]))
+elif mode == "dedicated-delete-plan":
+    assert media == Path("/media/camera/mini-nvr")
+    seed_clip(media)
+    play, _ = api("/nvr/timeline?" + query)
+    playback(play[0])
+    plan, _ = api("/nvr/delete/preview", {"method":"oldest","camera":"cam01","quality":"sd","gib":0.001})
+    assert plan["count"] > 0
+    Path("/tmp/nvr-delete-token").write_text(plan["token"])
 else:
     raise SystemExit("Unknown fixture operation")
 print(f"PASS fixture {mode}: camera and event mapping, timeline and separate media")

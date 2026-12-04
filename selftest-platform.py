@@ -13,11 +13,13 @@ with tempfile.TemporaryDirectory() as tmp:
     for flags, fs, super_flags, expected in [
         ('rw','ext4','rw','42'), ('ro','ext4','rw',None),
         ('rw','ext4','ro',None), ('rw','overlay','rw',None),
-        ('rw','tmpfs','rw',None)
+        ('rw','tmpfs','rw',None), ('rw','autofs','rw',None)
     ]:
-        table.write_text(f'42 1 8:1 / /media {flags} - {fs} /dev/example {super_flags}\n')
-        assert adapter.mount_identity('/media',table)==expected
-        assert adapter.mount_identity('/recordings',table) is None
+        table.write_text('41 1 0:2 / /media rw - autofs systemd-1 rw\n'
+                         f'42 41 8:1 / /media {flags} - {fs} /dev/example {super_flags}\n')
+        assert adapter.writable_mount_id('/media','42',table)==expected
+        assert adapter.writable_mount_id('/media','41',table) is None
+        assert adapter.writable_mount_id('/recordings','42',table) is None
     root=directory/'recordings'
     root.mkdir()
     cfg=dict(recordings=str(root),mount=str(directory),mountID='42',recordingInode=root.stat().st_ino)
