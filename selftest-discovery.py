@@ -37,6 +37,15 @@ def test(folder, tls):
     assert not d.config()
     d.configure({'enabled':True,'host':'localhost','tls':tls})
     assert d.config()['port'] == (8883 if tls else 1883)
+    d.configure({'enabled': True, 'username': 'fixture', 'password': 'fixture-only'})
+    restarted = Discovery(nvr, media, atomic_json)
+    assert restarted.public_settings()['passwordSet'] and 'password' not in restarted.public_settings()
+    restarted.configure({'enabled': True, 'password': ''})
+    assert restarted.config()['username'] == 'fixture' and restarted.config()['password'] == 'fixture-only'
+    restarted.configure({'enabled': True, 'password': 'replacement'})
+    assert d.config()['password'] == 'replacement'
+    restarted.configure({'enabled': True, 'clearPassword': True, 'username': ''})
+    assert not d.public_settings()['passwordSet']
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0))
         port = sock.getsockname()[1]

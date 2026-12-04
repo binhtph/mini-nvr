@@ -36,6 +36,14 @@ Chụp ảnh sự kiện|Capture event snapshots
 Lưu cài đặt ảnh|Save snapshot settings
 Chưa có clip|Clip pending or expired
 Chưa có sự kiện|No events in this interval
+Đọc cấu hình MQTT trước khi lưu.|Load MQTT settings before saving.
+Đã lưu mật khẩu|Password saved
+Xóa mật khẩu đã lưu|Clear saved password
+Lưu và bật Discovery|Save and enable discovery
+Chưa cấu hình|Not configured
+Đang dọn topic|Cleaning retained topics
+Đã kết nối|Online
+Lỗi kết nối MQTT|MQTT offline or authentication failed
 Trạng thái MQTT|MQTT status
 Bật Discovery|Enable discovery
 Tắt Discovery|Disable discovery
@@ -777,12 +785,12 @@ function percent(n,d){return d?Math.max(0,Math.min(100,n/d*100)):0;}
 function notice(s,bad=false){$('notice').hidden=!s;$('notice').textContent=s;$('notice').className=bad?'bad':'';}
 async function api(path,body,signal){const options={cache:'no-store',signal};if(body!==undefined){options.method='POST';options.headers={'Content-Type':'application/json','X-NVR-Action':'1'};options.body=JSON.stringify(body);}const r=await fetch('/nvr/'+path,options);let j;try{j=await r.json();}catch{throw Error('HTTP '+r.status);}if(!r.ok){if(r.status===403&&body?.adminPassword===true)adminIndicator(false);const error=new Error(j.error||'HTTP '+r.status);error.status=r.status;throw error;}return j;}
 let adminPending=null;
-function adminIndicator(active){$('adminSession').textContent=active?'Admin Logout':'Admin Login';$('adminSession').dataset.active=active?'1':'0';if(!active){$('diagnosticsOutput').textContent='Chưa chạy.';clearOperations();$('mqttPass').value='';$('wizPass').value='';invalidatePreview();}}
+function adminIndicator(active){const wasActive=$('adminSession').dataset.active==='1';if(active && !wasActive && $('mqttPanel').open)queueMicrotask(()=>mqttDiscovery(undefined,true));$('adminSession').textContent=active?'Admin Logout':'Admin Login';$('adminSession').dataset.active=active?'1':'0';if(!active){$('diagnosticsOutput').textContent='Chưa chạy.';clearOperations();clearMqttForm();$('wizPass').value='';invalidatePreview();}}
 async function sessionStatus(){try{const r=await api('auth/status',{});adminIndicator(r.active);return r.active;}catch(e){adminIndicator(false);notice(e.message,true);return false;}}
 function askAdmin(){return new Promise(resolve=>{const dialog=$('adminDialog'),input=$('adminInput');input.value='';dialog.returnValue='cancel';dialog.addEventListener('close',()=>{const value=dialog.returnValue==='ok'?input.value:null;input.value='';resolve(value);},{once:true});dialog.showModal();input.focus();});}
 // Existing call sites use a truthy marker only. Password goes to auth/login once; cookie is HttpOnly.
 function adminPassword(){if(adminPending)return adminPending;adminPending=(async()=>{if(await sessionStatus())return true;const value=await askAdmin();if(!value)return null;try{await api('auth/login',{adminPassword:value});if(!await sessionStatus())throw Error('Không lưu được phiên Admin (cookie bị chặn).');return true;}catch(e){notice(e.message,true);return null;}})().finally(()=>{adminPending=null;});return adminPending;}
-$('adminSession').onclick=async()=>{if(await sessionStatus()){try{await api('auth/logout',{});adminIndicator(false);notice('Đã khóa quyền Admin. Quyền xem camera vẫn giữ nguyên.');}catch(e){notice(e.message,true);}}else await adminPassword();};
+$('adminSession').onclick=async()=>{if(await sessionStatus()){try{await api('auth/logout',{});adminIndicator(false);notice('Đã khóa quyền Admin. Quyền xem camera vẫn giữ nguyên.');}catch(e){notice(e.message,true);}}else if(await adminPassword() && $('mqttPanel').open)await mqttDiscovery();};
 sessionStatus();setInterval(sessionStatus,60000);
 function button(txt,fn,key){const b=document.createElement('button');b.textContent=txt;b.onclick=fn;if(key)uiWrap(b,key,txt);return b;}
 function cell(tr,v){const c=document.createElement('td');if(v instanceof Node)c.append(v);else c.textContent=v;tr.append(c);return c;}
@@ -943,30 +951,56 @@ $('galleryLoad').onclick=async()=>{
 for(const [id,ago] of [['galleryStart',1],['galleryEnd',0]]){
  const d=new Date(Date.now()-ago*3600000);d.setMinutes(d.getMinutes()-d.getTimezoneOffset());$(id).value=d.toISOString().slice(0,16);
 }
-async function mqttDiscovery(enabled) {
- if (!await adminPassword()) return;
- const tls = $('mqttTls').checked;
- const data = enabled === undefined ? {} : {enabled};
- if (enabled) Object.assign(data, {host:$('mqttHost').value.trim(), tls,
-   port:Number($('mqttPort').value || (tls ? 8883 : 1883)),
-   username:$('mqttUser').value, password:$('mqttPass').value});
- try {
-   const cfg = await api('integration/mqtt',data);
-   $('mqttState').textContent = cfg.status;
-   $('mqttHost').value = cfg.host || '';
-   $('mqttTls').checked = cfg.tls !== false;
-   $('mqttPort').value = cfg.port || ($('mqttTls').checked ? 8883 : 1883);
-   $('mqttUser').value = cfg.username || '';
- } catch (error) {notice(error.message,true);}
- finally {$('mqttPass').value='';}
+let mqttLoaded=false, mqttDirty=false, mqttEpoch=0, mqttBusy=false;
+function clearMqttForm(){
+ mqttEpoch++;mqttLoaded=false;mqttDirty=false;
+ for(const id of ['mqttHost','mqttUser','mqttPass'])$(id).value='';
+ $('mqttPort').value='8883';$('mqttTls').checked=true;$('mqttClear').checked=false;
+ $('mqttSecretState').textContent='';$('mqttState').textContent='';$('mqttState').className='';
 }
-$('mqttTls').onchange=()=>{
- const tls = $('mqttTls').checked, port = $('mqttPort');
- if (!port.value || Number(port.value) === (tls ? 1883 : 8883)) port.value = tls ? 8883 : 1883;
-};
+function mqttStatus(value){
+ const states={online:['Đã kết nối','ok'],disabled:['Đã tắt',''],unconfigured:['Chưa cấu hình',''],
+   connecting:['Đang kết nối',''],cleaning:['Đang dọn topic','']};
+ const [label,tone]=states[value]||['Lỗi kết nối MQTT','bad'];
+ $('mqttState').textContent=label;$('mqttState').className='pill '+tone;
+}
+$('mqttPanel').addEventListener('input',()=>{mqttDirty=true;});
+$('mqttPanel').addEventListener('toggle',()=>{
+ if($('mqttPanel').open && $('adminSession').dataset.active==='1')mqttDiscovery();
+});
+async function mqttDiscovery(enabled, background=false) {
+ if(mqttBusy || (background && $('adminSession').dataset.active!=='1'))return;
+ mqttBusy=true;
+ try {
+   if(!background && !await adminPassword())return;
+   const epoch=mqttEpoch;
+   const data=enabled===undefined?{}:{enabled};
+   if(enabled){
+     if(!mqttLoaded){notice('Đọc cấu hình MQTT trước khi lưu.',true);return;}
+     Object.assign(data,{host:$('mqttHost').value.trim(),port:Number($('mqttPort').value),
+       tls:$('mqttTls').checked,username:$('mqttUser').value});
+     if($('mqttClear').checked)data.clearPassword=true;
+     if($('mqttPass').value)data.password=$('mqttPass').value;
+   }
+   const fields=['mqttHost','mqttPort','mqttTls','mqttUser','mqttPass','mqttClear'];
+   if(enabled!==undefined)for(const id of fields)$(id).disabled=true;
+   const cfg=await api('integration/mqtt',data);
+   if(epoch!==mqttEpoch || $('adminSession').dataset.active!=='1')return;
+   mqttStatus(cfg.status);
+   $('mqttSecretState').textContent=cfg.passwordSet?'Đã lưu mật khẩu':'';
+   if(!mqttDirty || enabled===true){
+     $('mqttHost').value=cfg.host||'';$('mqttUser').value=cfg.username||'';
+     $('mqttTls').checked=cfg.tls!==false;$('mqttPort').value=cfg.port??(cfg.tls===false?1883:8883);
+     $('mqttPass').value='';$('mqttClear').checked=false;mqttDirty=false;
+   }
+   mqttLoaded=true;
+ }catch(error){mqttStatus('error');if(!background)notice(error.message,true);}
+ finally{mqttBusy=false;for(const id of ['mqttHost','mqttPort','mqttTls','mqttUser','mqttPass','mqttClear'])$(id).disabled=false;}
+}
 $('mqttRead').onclick=()=>mqttDiscovery();
 $('mqttEnable').onclick=()=>mqttDiscovery(true);
 $('mqttDisable').onclick=()=>mqttDiscovery(false);
+setInterval(()=>{if(!document.hidden && $('mqttPanel').open && $('mqttPanel').getClientRects().length)mqttDiscovery(undefined,true);},10000);
 let audioRelay=null,audioGeneration=0,audioBusy=false;
 function updateAudioButton(){const b=$('liveAudio');b.disabled=audioBusy||!state.live||state.layout!==1||!LIVE.includes(state.cam);b.textContent=audioRelay?'Tắt audio relay':audioBusy?'Đang kiểm tra audio…':'Audio thông minh';}
 function stopAudioRelay(){audioGeneration++;audioBusy=false;const r=audioRelay;audioRelay=null;if(r){clearInterval(r.timer);api('audio/stop',{token:r.token}).catch(()=>{});}updateAudioButton();}

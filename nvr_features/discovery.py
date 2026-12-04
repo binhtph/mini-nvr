@@ -125,32 +125,55 @@ class Discovery:
     def config(self):
         return json.loads(self.file.read_text()) if self.file.exists() else {}
 
+    def public_settings(self):
+        with self.lock:
+            cfg = self.config()
+            status = self.message
+            if not cfg:
+                status = 'unconfigured'
+            elif cfg.get('enabled') and status == 'disabled':
+                status = 'connecting'
+            elif not cfg.get('enabled') and self.ledger.exists() and status != 'broker unavailable, MQTT transport or authentication failed':
+                status = 'cleaning'
+            return {k: cfg.get(k) for k in ('enabled', 'host', 'port', 'username', 'id')} | {
+                'tls': cfg.get('tls', True), 'passwordSet': bool(cfg.get('password')), 'status': status}
+
     def configure(self, data):
         with self.lock:
             cfg = self.config()
             if data.get('enabled') is False and cfg:
                 cfg['enabled'] = False
             elif data.get('enabled') is True:
-                host = data.get('host', '')
+                host = data.get('host', cfg.get('host', ''))
                 saved_tls = cfg.get('tls', True)
                 tls = data.get('tls', saved_tls)
                 if type(tls) is not bool:
                     raise ValueError('Invalid MQTT TLS setting')
-                port = data.get('port', 8883 if tls else 1883)
+                port = data.get('port', cfg.get('port', 8883 if tls else 1883))
                 if not isinstance(host, str) or not re.fullmatch(r'[A-Za-z0-9.:-]{1,253}', host):
                     raise ValueError('Invalid broker host')
                 if type(port) is not int or not 1 <= port <= 65535:
                     raise ValueError('Invalid broker port')
                 if self.ledger.exists() and (host, port, tls) != (cfg.get('host'), cfg.get('port'), saved_tls):
                     raise ValueError('Disable discovery and wait for retained cleanup before changing broker or TLS')
-                cfg.update(enabled=True, host=host, port=port, tls=tls, username=str(data.get('username', ''))[:256],
-                           password=str(data.get('password') or cfg.get('password', ''))[:2048])
+                password = data.get('password', '')
+                clear = data.get('clearPassword', False)
+                if not isinstance(password, str) or type(clear) is not bool or (clear and password):
+                    raise ValueError('Invalid password action')
+                if password in ('••••', '********'):
+                    raise ValueError('Enter a new password')
+                username = data.get('username', cfg.get('username', ''))
+                if not isinstance(username, str) or len(username) > 256 or len(password) > 2048:
+                    raise ValueError('Invalid MQTT credentials')
+                cfg.update(enabled=True, host=host, port=port, tls=tls, username=username,
+                           password='' if clear else password or cfg.get('password', ''))
                 cfg.setdefault('id', uuid.uuid4().hex)
             elif data.get('enabled') is False:
                 return
             else:
                 raise ValueError('Invalid discovery settings')
             self.save(self.file, cfg)
+            self.message = 'connecting' if cfg.get('enabled') else 'disabled'
             self.wake.set()
 
     def serve(self):
@@ -231,6 +254,8 @@ class Discovery:
                     self.message = 'online'
                     last = time.monotonic()
                 self.wake.wait(0.5)
+            if not client.is_connected() and not self.wake.is_set():
+                self.message = 'broker unavailable, MQTT transport or authentication failed'
             if client.is_connected() and old:
                 publish(base + '/availability', 'offline')
         finally:
