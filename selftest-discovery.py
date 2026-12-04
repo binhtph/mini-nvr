@@ -11,7 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from nvr_features.discovery import Discovery, telemetry
+from nvr_features.discovery import Discovery, descriptors, telemetry
 from server import atomic_json
 
 
@@ -123,6 +123,16 @@ def test(folder, tls):
 
 
 if __name__ == '__main__':
+    identity = 'fixture_installation'
+    keys = ('storage_ok', 'cam01_rec_sd', 'cam02_rec_hd')
+    topics = descriptors(identity, dict.fromkeys(keys, True))
+    assert set(topics) == {f'homeassistant/binary_sensor/{identity}/{key}/config' for key in keys}
+    for key in keys:
+        payload = topics[f'homeassistant/binary_sensor/{identity}/{key}/config']
+        assert payload['device'] == {'identifiers':[identity], 'name':'Mini NVR fixture_'}
+        assert payload['unique_id'] == f'{identity}_{key}'
+        assert payload['state_topic'] == f'mini_nvr/{identity}/state'
+        assert payload['availability_topic'] == f'mini_nvr/{identity}/availability'
     for tls in (False, True):
         with tempfile.TemporaryDirectory() as tmp:
             test(Path(tmp), tls)

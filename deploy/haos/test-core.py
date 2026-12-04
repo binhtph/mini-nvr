@@ -14,7 +14,8 @@ from urllib.request import HTTPCookieProcessor, Request, build_opener, urlopen
 from websocket import create_connection
 
 work=Path(sys.argv[1])
-core,nvr,broker,cam=sys.argv[2:6]
+core,broker,cam=sys.argv[2:5]
+nvr=''
 nvr_config=work/'config/config'
 viewer=(work/'viewer_password').read_text().strip()
 admin=(work/'admin_password').read_text().strip()
@@ -80,8 +81,71 @@ def command(token,msg):
 
 
 def discover_entities(token,identity):
-    return {e['unique_id']:e['entity_id'] for e in command(token,{'type':'config/entity_registry/list'})
+    return {e['unique_id']:e for e in command(token,{'type':'config/entity_registry/list'})
             if e.get('platform')=='mqtt' and str(e.get('unique_id','')).startswith(identity+'_')}
+
+
+def start_nvr(image):
+    global nvr
+    instance=os.environ['NVR_FIXTURE_CONTAINER']
+    mounts=(
+        ('config','/data'), ('media','/recordings'),
+        ('admin_password','/run/secrets/admin_password:ro'),
+        ('viewer_password','/run/secrets/viewer_password:ro'),
+        ('tls.crt','/usr/local/share/ca-certificates/fixture.crt:ro'),
+    )
+    args=['docker','run','-d','--name',instance,'--network',os.environ['NVR_FIXTURE_NETWORK'],
+          '--network-alias','nvr','-p','127.0.0.1::8088']
+    for source,target in mounts:
+        args += ['-v',str(work/source)+':'+target]
+    subprocess.run(args+[image],stdout=subprocess.DEVNULL,check=True)
+    subprocess.run(['docker','exec',instance,'update-ca-certificates'],stdout=subprocess.DEVNULL,check=True)
+    listener=subprocess.check_output(['docker','port',instance,'8088/tcp'],text=True).strip()
+    assert listener.startswith('127.0.0.1:')
+    nvr='http://'+listener
+    wait(lambda:api('auth/login',{'adminPassword':admin})['ok'])
+
+
+automation_ids={
+    'state':'automation.nvr_lab_entity_trigger',
+    'device':'automation.nvr_lab_device_trigger',
+    'reference':'automation.nvr_lab_device_reference',
+}
+
+
+def automation_config(rec, old_device, device_reference):
+    state_trigger={'platform':'state','entity_id':rec['entity_id'],'from':'off','to':'on'}
+    device_trigger={'platform':'device','domain':'binary_sensor','type':'turned_on',
+                    'entity_id':rec['id'],'device_id':old_device}
+    member="{{ " + repr(rec['entity_id']) + " in device_entities(" + repr(device_reference) + ") }}"
+    definitions=[
+        ('state','NVR lab entity trigger',state_trigger,[]),
+        ('device','NVR lab device trigger',device_trigger,[]),
+        ('reference','NVR lab device reference',state_trigger,[{'condition':'template','value_template':member}]),
+    ]
+    storage=work/'core/automations.yaml'
+    storage.write_text(json.dumps([{
+        'id':'nvr_fixture_'+key, 'alias':alias, 'triggers':[trigger],
+        'conditions':conditions, 'actions':[{'event':'nvr_fixture_'+key}],
+    } for key,alias,trigger,conditions in definitions]))
+    ha('/api/services/automation/reload',{})
+    wait(lambda:all(ha('/api/states/'+entity)['state']=='on' for entity in automation_ids.values()))
+
+
+def observe_triggers(rec, expected):
+    assert api('mode',{'camera':'cam01','mode':'OFF','confirm':'APPLY'})['ok']
+    wait(lambda:ha('/api/states/'+rec)['state']=='off')
+    def last_triggered(key):
+        return ha('/api/states/'+automation_ids[key])['attributes'].get('last_triggered')
+    before={key:last_triggered(key) for key in automation_ids}
+    assert api('mode',{'camera':'cam01','mode':'SD','confirm':'APPLY'})['ok']
+    wait(lambda:ha('/api/states/'+rec)['state']=='on',100)
+    wait(lambda:all(last_triggered(key) and last_triggered(key)!=before[key] for key in expected))
+    assert all(last_triggered(key)==before[key] for key in automation_ids.keys()-expected)
+
+
+def topic_ledger():
+    return set(json.loads((nvr_config/'mqtt-discovery-topics.json').read_text()))
 
 
 def run():
@@ -98,7 +162,10 @@ def run():
         if isinstance(pending,list) and any(x.get('step')==step and not x.get('done') for x in pending):
             ha('/api/onboarding/'+step,data)
     stage='Admin and scoped ONVIF'
-    assert api('auth/login',{'adminPassword':admin})['ok']
+    start_nvr(os.environ['NVR_BASELINE_IMAGE'])
+    assert api('health')['storageOK']
+    assert subprocess.check_output(['docker','exec',os.environ['NVR_FIXTURE_CONTAINER'],
+                                    'cat','/opt/mini-nvr/VERSION'],text=True).strip()=='2.9.4'
     interfaces=api('wizard/interfaces',{})['interfaces']
     iface=next(name for name in interfaces if name!='lo')
     devices=api('wizard/discover',{'interface':iface})['devices']
@@ -106,6 +173,8 @@ def run():
     preview=api('wizard/preview',{'url':devices[devices.index(f'http://{cam}:8800/device')],'username':'fixture','password':password})
     assert preview['profiles']=={'sd':{'width':160,'height':96},'hd':{'width':320,'height':192}}
     assert api('wizard/save',{'token':preview['token'],'label':'Lab ONVIF','confirm':'ADD'})['name']=='cam01'
+    assert api('cameras/add',{'label':'Lab substream','channel':'2','mode':'OFF','confirm':'ADD',
+                              'sd':'rtsp://testcam:8554/sd'})['name']=='cam02'
     assert api('mode',{'camera':'cam01','mode':'SD','confirm':'APPLY'})['ok']
     print('PASS solicited WS-Discovery, authenticated SOAP, real SD/HD RTSP probes, confirmed OFF then SD',flush=True)
     stage='MQTT Core config flow'
@@ -115,13 +184,50 @@ def run():
     identity=cfg['id']
     stage='HA entities and REC SD evidence'
     registry=lambda:discover_entities(token['access_token'],identity)
-    listed=wait(lambda:(lst if identity+'_cam01_rec_sd' in (lst:=registry()) else None))
-    rec=listed[identity+'_cam01_rec_sd']
+    wait(lambda:api('integration/mqtt',{})['status']=='online')
+    before_topics=topic_ledger()
+    listed=wait(lambda:(items if len(items:=registry())==len(before_topics) else None))
+    rec_key=identity+'_cam01_rec_sd'
+    rec='binary_sensor.nvr_lab_preserved_rec_sd'
+    command(token['access_token'],{'type':'config/entity_registry/update',
+                                  'entity_id':listed[rec_key]['entity_id'],'new_entity_id':rec})
     wait(lambda:ha('/api/states/'+rec)['state']=='on',100)
-    print('PASS HA Core discovered entities and REC SD became on with a fresh synthetic segment',flush=True)
-    previous=set(listed.values())
-    stage='MQTT last will and reconnect'
+    listed=registry()
+    source_device=listed[identity+'_storage_ok']['device_id']
+    camera_device=listed[rec_key]['device_id']
+    old_devices={row['device_id'] for row in listed.values()}-{source_device}
+    assert len(old_devices)==2 and camera_device in old_devices
+    assert listed[rec_key]['entity_id']==rec
+    stage='v2.9.4 automations'
+    automation_config(listed[rec_key],camera_device,camera_device)
+    observe_triggers(rec,set(automation_ids))
+    print('PASS v2.9.4 has two camera devices and all three lab automations fired',flush=True)
+
+    stage='Upgrade MQTT discovery in place'
     instance=os.environ['NVR_FIXTURE_CONTAINER']
+    subprocess.run(['docker','stop','--time','10',instance],stdout=subprocess.DEVNULL,check=True)
+    subprocess.run(['docker','rm',instance],stdout=subprocess.DEVNULL,check=True)
+    start_nvr(os.environ['NVR_FIXTURE_IMAGE'])
+    wait(lambda:api('integration/mqtt',{})['status']=='online')
+    assert api('integration/mqtt',{})['id']==identity and topic_ledger()==before_topics
+    merged=wait(lambda:(rows if (rows:=registry()) and
+                        set(rows)==set(listed) and
+                        {row['device_id'] for row in rows.values()}=={source_device} else None))
+    previous={key:(row['id'],row['entity_id']) for key,row in listed.items()}
+    assert {key:(row['id'],row['entity_id']) for key,row in merged.items()}==previous
+    devices=lambda:{item['id'] for item in command(token['access_token'],{'type':'config/device_registry/list'})}
+    wait(lambda:not old_devices & devices())
+    print('PASS in-place v2.9.4 upgrade groups two cameras into the original NVR device and preserves topics and entity IDs',flush=True)
+
+    stage='Automations after regrouping'
+    ha('/api/services/automation/reload',{})
+    wait(lambda:ha('/api/states/'+rec)['state']=='on',100)
+    observe_triggers(rec,{'state','device'})
+    automation_config(merged[rec_key],source_device,source_device)
+    observe_triggers(rec,set(automation_ids))
+    print('PASS state and binary sensor device triggers survive reload; device-only camera reference works after rebinding',flush=True)
+
+    stage='MQTT last will and reconnect'
     subprocess.run(['docker','stop','--time','10',instance],stdout=subprocess.DEVNULL,check=True)
     wait(lambda:ha('/api/states/'+rec)['state']=='unavailable',60)
     subprocess.run(['docker','start',instance],stdout=subprocess.DEVNULL,check=True)
@@ -141,7 +247,7 @@ def run():
     wait(lambda:bool(ha('/api/')),180)
     stage='discovered REC state after Core restart'
     wait(lambda:ha('/api/states/'+rec)['state']=='on',180)
-    assert set(registry().values())==previous
+    assert {key:(row['id'],row['entity_id']) for key,row in registry().items()}==previous
     print('PASS real HA Core MQTT discovery, REC SD, Core restart with stable entities',flush=True)
     stage='Generic Camera config flow'
     ha_view='http://nvr:8088'
@@ -175,7 +281,7 @@ def run():
     cfg=api('integration/mqtt',{'enabled':True,'host':broker,'port':1884,'tls':False})
     assert cfg['tls'] is False and cfg['id']==identity and 'password' not in cfg
     wait(lambda:api('integration/mqtt',{})['status']=='online' and identity+'_cam01_rec_sd' in registry())
-    plain_rec=registry()[identity+'_cam01_rec_sd']
+    plain_rec=registry()[identity+'_cam01_rec_sd']['entity_id']
     wait(lambda:ha('/api/states/'+plain_rec)['state']=='on',100)
     api('integration/mqtt',{'enabled':False})
     wait(lambda:api('integration/mqtt',{})['status']=='disabled' and not registry())

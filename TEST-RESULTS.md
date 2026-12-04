@@ -1,5 +1,16 @@
 # Kiểm thử Mini NVR
 
+## Ứng viên v2.9.5
+
+Kỳ vọng nâng cấp tại chỗ từ v2.9.4 trên cùng broker. Telemetry hệ thống và camera chuyển vào device Mini NVR hiện có, giữ nguyên từng `unique_id`, topic và entity ID đã lưu trong Home Assistant. Kiểm tra riêng automation theo entity, device trigger và tham chiếu chỉ dùng device ID cũ.
+
+| Bài kiểm tra | Kết quả | Bằng chứng |
+|---|---|---|
+| MQTT thường và TLS | PASS | `selftest-discovery.py` trên WSL2 AMD64 dùng Mosquitto thật, xác minh kết nối hai giao thức, REC, birth và dọn retained. |
+| Nâng cấp MQTT và tương thích automation | NOT RUN | Chờ fixture Home Assistant Core với image v2.9.4 và v2.9.5, broker và dữ liệu cấu hình giữ lại trong lần nâng cấp. |
+| CI đa nền tảng và nghiệm thu image | NOT RUN | Chờ kiểm thử theo tag và digest. |
+| HA1 production | NOT RUN | Phạm vi triển khai chỉ dùng lab. |
+
 ## Ứng viên v2.9.4
 
 | Bài kiểm tra | Kết quả | Bằng chứng |

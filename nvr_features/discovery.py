@@ -95,18 +95,13 @@ def telemetry(nvr, media_api, previous):
 
 def descriptors(identity, values):
     base = 'mini_nvr/' + identity
+    device = {'identifiers': [identity], 'name': 'Mini NVR ' + identity[:8]}
     units = {'cpu': '%', 'ram_bytes': 'B', 'disk_free': 'B', 'inodes_free': 'inodes'}
     result = {}
     for key in values:
         sensor = key in units or key.endswith('_provider')
         domain = 'sensor' if sensor else 'binary_sensor'
-        group, _, detail = key.partition('_')
-        camera = bool(re.fullmatch(r'cam[0-9]{2}', group))
-        device_id = identity + '_' + group if camera else identity
-        device = {'identifiers': [device_id], 'name': 'Mini NVR ' + (group if camera else identity[:8])}
-        if camera:
-            device['via_device'] = identity
-        payload = {'name': (detail if camera else key).replace('_', ' '), 'unique_id': identity + '_' + key,
+        payload = {'name': key.replace('_', ' '), 'unique_id': identity + '_' + key,
                    'state_topic': base + '/state', 'availability_topic': base + '/availability',
                    'value_template': "{{ value_json." + key + " if value_json." + key + " is not none else 'None' }}",
                    'device': device}

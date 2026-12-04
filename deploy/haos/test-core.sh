@@ -33,7 +33,12 @@ mosquitto -c "$work/broker.conf" >"$work/broker.log" 2>&1 &
 broker_pid=$!
 export NVR_CORE_CONTAINER="$name-ha"
 export NVR_FIXTURE_CONTAINER="$name-nvr"
-printf 'default_config:\nhttp:\n  server_port: 8123\n' >"$work/core/configuration.yaml"
+export NVR_FIXTURE_NETWORK="$name"
+export NVR_FIXTURE_IMAGE="$image"
+export NVR_BASELINE_IMAGE=ghcr.io/binhtph/mini-nvr@sha256:366543d843bc64661a6a5a90f2fc5e3a9380f629427b0a8c9c474cd176e41836
+docker pull "$NVR_BASELINE_IMAGE" >/dev/null
+printf 'default_config:\nhttp:\n  server_port: 8123\nautomation: !include automations.yaml\n' >"$work/core/configuration.yaml"
+printf '[]\n' >"$work/core/automations.yaml"
 docker run -d --name "$name-ha" --network "$name" -p 127.0.0.1::8123 \
   -v "$work/core:/config" "$core_image" >/dev/null
 docker run -d --name "$name-cam" --network "$name" --network-alias testcam bluenviron/mediamtx:1.21.4 >/dev/null
@@ -48,11 +53,5 @@ for quality in sd hd; do
     -nostdin -v error -re -f lavfi -i "testsrc2=size=$size:rate=10" -t 1200 \
     -c:v libx264 -threads 1 -g 10 -bf 0 -f rtsp -rtsp_transport tcp "rtsp://testcam:8554/$quality" >/dev/null
 done
-docker run -d --name "$name-nvr" --network "$name" --network-alias nvr -p 127.0.0.1::8088 \
-  -v "$work/config:/data" -v "$work/media:/recordings" \
-  -v "$work/admin_password:/run/secrets/admin_password:ro" -v "$work/viewer_password:/run/secrets/viewer_password:ro" \
-  -v "$work/tls.crt:/usr/local/share/ca-certificates/fixture.crt:ro" "$image" >/dev/null
-docker exec "$name-nvr" update-ca-certificates >/dev/null
 core=$(docker port "$name-ha" 8123/tcp)
-nvr=$(docker port "$name-nvr" 8088/tcp)
-python3 deploy/haos/test-core.py "$work" "http://$core" "http://$nvr" "$gateway" "$camera"
+python3 deploy/haos/test-core.py "$work" "http://$core" "$gateway" "$camera"

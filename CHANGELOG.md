@@ -2,6 +2,10 @@
 
 Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiểm thử và phạm vi nghiệm thu được ghi riêng theo môi trường. [TEST-RESULTS.md](TEST-RESULTS.md)
 
+## v2.9.5
+
+- MQTT Discovery đưa các entity hệ thống và camera vào cùng device Mini NVR. Giữ installation ID, `unique_id`, topic khám phá, trạng thái và availability. Tên entity mới có mã camera để phân biệt trong cùng device. [Nâng cấp và kiểm tra automation](docs/INTEGRATIONS.md#nâng-cấp-lên-v295--upgrade-to-v295)
+
 ## v2.9.4
 
 - MQTT Discovery hỗ trợ MQTT thường và MQTT qua TLS trên cả ba nền tảng. Nút **Dùng TLS** độc lập với cổng và mặc định bật cho cấu hình đã lưu. [Thiết lập MQTT](docs/INTEGRATIONS.md)
