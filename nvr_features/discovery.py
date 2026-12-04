@@ -137,14 +137,18 @@ class Discovery:
                 cfg['enabled'] = False
             elif data.get('enabled') is True:
                 host = data.get('host', '')
-                port = data.get('port', 8883)
+                saved_tls = cfg.get('tls', True)
+                tls = data.get('tls', saved_tls)
+                if type(tls) is not bool:
+                    raise ValueError('Invalid MQTT TLS setting')
+                port = data.get('port', 8883 if tls else 1883)
                 if not isinstance(host, str) or not re.fullmatch(r'[A-Za-z0-9.:-]{1,253}', host):
                     raise ValueError('Invalid broker host')
                 if type(port) is not int or not 1 <= port <= 65535:
                     raise ValueError('Invalid broker port')
-                if self.ledger.exists() and (host, port) != (cfg.get('host'), cfg.get('port')):
-                    raise ValueError('Disable discovery and wait for retained cleanup before changing broker')
-                cfg.update(enabled=True, host=host, port=port, username=str(data.get('username', ''))[:256],
+                if self.ledger.exists() and (host, port, tls) != (cfg.get('host'), cfg.get('port'), saved_tls):
+                    raise ValueError('Disable discovery and wait for retained cleanup before changing broker or TLS')
+                cfg.update(enabled=True, host=host, port=port, tls=tls, username=str(data.get('username', ''))[:256],
                            password=str(data.get('password') or cfg.get('password', ''))[:2048])
                 cfg.setdefault('id', uuid.uuid4().hex)
             elif data.get('enabled') is False:
@@ -165,7 +169,7 @@ class Discovery:
                 else:
                     self.message = 'disabled'
             except Exception:
-                self.message = 'broker unavailable, TLS or authentication failed'
+                self.message = 'broker unavailable, MQTT transport or authentication failed'
             self.wake.wait(5)
 
     def session(self, cfg):
@@ -173,7 +177,8 @@ class Discovery:
         identity = cfg['id']
         base = 'mini_nvr/' + identity
         client = mqtt.Client(client_id='nvr-' + identity)
-        client.tls_set_context(ssl.create_default_context())
+        if cfg.get('tls', True):
+            client.tls_set_context(ssl.create_default_context())
         if cfg.get('username'):
             client.username_pw_set(cfg['username'], cfg['password'])
         client.will_set(base + '/availability', 'offline', qos=1, retain=True)
@@ -214,7 +219,10 @@ class Discovery:
                     active = set(topics)
                     # Persist intent before the first retained write so interruption is recoverable.
                     if active != old:
-                        self.save(self.ledger, sorted(old | active))
+                        with self.lock:
+                            if self.wake.is_set():
+                                break
+                            self.save(self.ledger, sorted(old | active))
                     for topic in old - active:
                         publish(topic, b'')
                     for topic in active if force else active - old:
@@ -228,7 +236,7 @@ class Discovery:
                     self.message = 'online'
                     last = time.monotonic()
                 self.wake.wait(0.5)
-            if client.is_connected():
+            if client.is_connected() and old:
                 publish(base + '/availability', 'offline')
         finally:
             client.disconnect()

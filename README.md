@@ -1,4 +1,6 @@
-# Mini NVR v2.9.3
+# Mini NVR v2.9.4
+
+MQTT Discovery có tùy chọn **Dùng TLS** cho broker MQTT thường trên cổng 1883 và TLS trên cổng 8883. MQTT Discovery supports plain and TLS listeners with a separate TLS setting. [Hướng dẫn MQTT](docs/INTEGRATIONS.md)
 
 Bản 2.9.2 bổ sung MQTT Discovery, Smart Live, Camera Wizard và lưu trữ video từ xa. This version adds opt-in integrations, Smart Live, camera discovery and archive operations. See the [MQTT / Generic Camera guide](docs/INTEGRATIONS.md), [Smart Live guide](docs/SMART-LIVE.md) and [camera, retention and archive guide](docs/OPERATIONS.md).
 

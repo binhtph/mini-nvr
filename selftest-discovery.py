@@ -1,8 +1,8 @@
-"""Discovery contract with a TLS Mosquitto lab. Uses only loopback and temporary state."""
+"""Discovery contract for plain MQTT and TLS on isolated loopback listeners."""
 import json
 import os
-import shutil
 import socket
+import ssl
 import subprocess
 import tempfile
 import threading
@@ -24,7 +24,7 @@ def wait(predicate, timeout=12):
     raise AssertionError('Timed out waiting for discovery state')
 
 
-def test(folder):
+def test(folder, tls):
     nvr = SimpleNamespace(state=folder, root=folder, storage_ok=lambda:True,
                           segment_evidence=({}, time.monotonic()), cams=['cam01'], paths=['cam01'],
                           registry={}, events=SimpleNamespace(status=lambda:{'cameras':{}}))
@@ -35,16 +35,22 @@ def test(folder):
     assert telemetry(nvr, media, None)[1]['cam01_rec_sd'] is True
     d = Discovery(nvr, media, atomic_json)
     assert not d.config()
+    d.configure({'enabled':True,'host':'localhost','tls':tls})
+    assert d.config()['port'] == (8883 if tls else 1883)
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0))
         port = sock.getsockname()[1]
     crt, key = folder/'cert', folder/'key'
-    subprocess.run(['openssl','req','-x509','-newkey','rsa:2048','-nodes','-days','1',
-                    '-subj','/CN=localhost','-addext','subjectAltName=DNS:localhost',
-                    '-keyout',str(key),'-out',str(crt)], check=True,capture_output=True)
     import getpass
-    (folder/'broker.conf').write_text(f'user {getpass.getuser()}\nlistener {port} 127.0.0.1\n'
-        f'allow_anonymous true\ncertfile {crt}\nkeyfile {key}\n')
+    broker_config = f'user {getpass.getuser()}\nlistener {port} 127.0.0.1\nallow_anonymous true\n'
+    client_tls = []
+    if tls:
+        subprocess.run(['openssl','req','-x509','-newkey','rsa:2048','-nodes','-days','1',
+                        '-subj','/CN=localhost','-addext','subjectAltName=DNS:localhost',
+                        '-keyout',str(key),'-out',str(crt)], check=True,capture_output=True)
+        broker_config += f'certfile {crt}\nkeyfile {key}\n'
+        client_tls = ['--cafile', str(crt)]
+    (folder/'broker.conf').write_text(broker_config)
     broker = subprocess.Popen(['mosquitto','-c',str(folder/'broker.conf')],stderr=subprocess.DEVNULL)
     def open_port():
         try:
@@ -54,10 +60,16 @@ def test(folder):
             return False
     def sub(topic):
         return subprocess.check_output(['mosquitto_sub','-h','localhost','-p',str(port),
-            '--cafile',str(crt),'-C','1','-W','4','-t',topic], text=True, stderr=subprocess.DEVNULL).strip()
+            *client_tls,'-C','1','-W','4','-t',topic], text=True, stderr=subprocess.DEVNULL).strip()
     try:
         wait(open_port)
         d.configure({'enabled':True,'host':'localhost','port':port})
+        assert d.config()['tls'] is tls
+        assert d.config()['port'] == port
+        if tls:
+            legacy = d.config()
+            del legacy['tls']
+            atomic_json(d.file, legacy)
         discovery_id = d.config()['id']
         other = folder/'other'
         other.mkdir()
@@ -67,15 +79,29 @@ def test(folder):
         assert other_d.config()['id'] != discovery_id
         d.wake.clear()
         with patch.dict(os.environ, SSL_CERT_FILE=str(crt)):
+            wrong = dict(d.config(), host='127.0.0.1') if tls else dict(d.config(), tls=True)
+            try:
+                d.session(wrong)
+            except (ssl.SSLCertVerificationError if tls else OSError):
+                pass
+            else:
+                raise AssertionError('TLS unexpectedly accepted the wrong hostname or the plain listener')
             t = threading.Thread(target=d.session, args=(d.config(),),daemon=True)
             t.start()
             wait(lambda:d.message=='online')
+            for attempted in (not tls, 'false'):
+                try:
+                    d.configure({'enabled':True,'host':'localhost','port':port,'tls':attempted})
+                except ValueError:
+                    pass
+                else:
+                    raise AssertionError('Invalid or unsafe change of MQTT transport was accepted')
             base = 'mini_nvr/' + discovery_id
             assert json.loads(sub(base+'/state'))['cam01_rec_sd']=='ON'
             config_topic = f'homeassistant/binary_sensor/{discovery_id}/cam01_rec_sd/config'
             assert json.loads(sub(config_topic))['unique_id']==discovery_id+'_cam01_rec_sd'
             nvr.cams = []
-            subprocess.run(['mosquitto_pub','-h','localhost','-p',str(port),'--cafile',str(crt),
+            subprocess.run(['mosquitto_pub','-h','localhost','-p',str(port),*client_tls,
                             '-t','homeassistant/status','-m','online'],check=True)
             wait(lambda:config_topic not in json.loads(d.ledger.read_text()))
             d.configure({'enabled':False})
@@ -97,6 +123,7 @@ def test(folder):
 
 
 if __name__ == '__main__':
-    with tempfile.TemporaryDirectory() as tmp:
-        test(Path(tmp))
-    print('PASS real TLS Mosquitto, installation IDs, observed REC, birth, retained removal and disable')
+    for tls in (False, True):
+        with tempfile.TemporaryDirectory() as tmp:
+            test(Path(tmp), tls)
+        print(f'PASS real Mosquitto TLS={tls}, observed REC, birth, retained cleanup and transport validation')

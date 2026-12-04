@@ -111,6 +111,7 @@ def run():
     stage='MQTT Core config flow'
     flow('mqtt',{'broker':broker,'port':1884,'protocol':'3.1.1','other_settings':{'set_ca_cert':'off','set_client_cert':False}})
     cfg=api('integration/mqtt',{'enabled':True,'host':broker,'port':8884})
+    assert cfg['tls'] is True and 'password' not in cfg
     identity=cfg['id']
     stage='HA entities and REC SD evidence'
     registry=lambda:discover_entities(token['access_token'],identity)
@@ -169,8 +170,16 @@ def run():
                         core,os.environ.get('NVR_TEST_CHROME','')],input=owner+'\n',text=True,check=True,timeout=210)
     stage='MQTT retained cleanup'
     api('integration/mqtt',{'enabled':False})
-    wait(lambda:not registry())
-    print('PASS disabled Discovery removes entities in HA Core',flush=True)
+    wait(lambda:api('integration/mqtt',{})['status']=='disabled' and not registry())
+    stage='MQTT plain listener and stable identity'
+    cfg=api('integration/mqtt',{'enabled':True,'host':broker,'port':1884,'tls':False})
+    assert cfg['tls'] is False and cfg['id']==identity and 'password' not in cfg
+    wait(lambda:api('integration/mqtt',{})['status']=='online' and identity+'_cam01_rec_sd' in registry())
+    plain_rec=registry()[identity+'_cam01_rec_sd']
+    wait(lambda:ha('/api/states/'+plain_rec)['state']=='on',100)
+    api('integration/mqtt',{'enabled':False})
+    wait(lambda:api('integration/mqtt',{})['status']=='disabled' and not registry())
+    print('PASS HA Core discovery over TLS and plain MQTT, stable identity and retained cleanup',flush=True)
 
 
 if __name__=='__main__':

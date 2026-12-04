@@ -1,5 +1,15 @@
 # Kiểm thử Mini NVR
 
+## Ứng viên v2.9.4
+
+| Bài kiểm tra | Kết quả | Bằng chứng |
+|---|---|---|
+| MQTT Discovery và cấu hình cũ | PASS | `selftest-discovery.py` trên WSL2 AMD64 dùng Mosquitto thật với hai listener riêng. Xác minh MQTT thường và TLS, cổng mặc định 1883/8883, cấu hình cũ thiếu trường TLS, kiểm tra tên chứng chỉ, từ chối đổi giao thức khi topic retained còn tồn tại, REC SD, birth và dọn topic. |
+| Web UI MQTT Discovery | PASS | `selftest-ui-language.py` chạy Chromium với API mock. Kiểm tra nhãn VI/EN, TLS mặc định, đổi cổng gợi ý bằng bàn phím, giữ cổng tùy chỉnh và tải lại cấu hình MQTT thường. |
+| Home Assistant Core và MQTT Discovery | PASS | `deploy/haos/test-core.sh` trên Docker WSL2 AMD64 chạy Home Assistant Core, MediaMTX và Mosquitto thật. REC SD lên `on` qua cả TLS và MQTT thường. Installation ID giữ nguyên khi đổi listener. Entity được dọn khi tắt. |
+| CI và nghiệm thu image | NOT RUN | Chờ regression đa nền tảng, build/pull hai kiến trúc và nghiệm thu App theo đúng digest. |
+| Broker HA của người dùng và HA1 production | NOT RUN | Các phép thử MQTT ở trên dùng broker lab. |
+
 ## Ứng viên v2.9.3
 
 Lab ngày 04/12/2026 dùng HAOS 18.4 AMD64, Supervisor và Core 2026.12.0, image App build tại chỗ, ổ ext4 riêng và luồng RTSP H.264 tổng hợp. Các bài thử production và bài kiểm tra image GHCR theo digest được ghi riêng.
