@@ -6,7 +6,11 @@
 
 **VI** Vào Configuration → Home Assistant MQTT Discovery, nhập tên broker khớp chứng chỉ TLS, cổng (thường 8883) và tài khoản riêng. Backend phải tin cậy CA. Cho phép đọc topic `homeassistant/status`, ghi topic discovery và trạng thái của installation này. Bật Discovery rồi đọc trạng thái. Tích hợp MQTT của HA cần dùng cùng broker, prefix discovery mặc định. Trước khi đổi broker, tắt Discovery và đợi trạng thái `disabled` khi broker cũ còn kết nối được. Mỗi NVR độc lập cần state riêng. Khi chuyển máy, giữ installation ID và dừng máy cũ trước.
 
-REC SD/HD combines the configured recorder flag with fresh, nonempty segment evidence from the existing quota scan. Missing or stale telemetry is unknown. REC SD/HD dùng cờ ghi thực tế cùng mtime của segment có dữ liệu trong vòng ba phút. Telemetry thiếu hoặc cũ hiển thị unknown. CPU is sampled over an interval, memory is bytes, and inode capacity depends on the filesystem. CPU tính theo khoảng lấy mẫu, RAM theo byte, inode tùy filesystem. Discovery uses a dedicated MQTT client independent of the Event Provider.
+**VI** Nếu broker HA đang nghe MQTT thường ở cổng `1883`, Mini NVR Discovery cần thêm listener TLS trên cùng broker, thường ở `8883`. Discovery luôn dùng TLS kể cả khi đổi số cổng. Event Provider có cấu hình riêng và dùng được `mqtt://<broker>:1883`.
+
+**EN** If the HA broker listens for plain MQTT on port `1883`, Mini NVR Discovery needs a TLS listener on the same broker, conventionally `8883`. Changing the Discovery port still uses TLS. The separately configured Event Provider supports `mqtt://<broker>:1883`.
+
+REC SD/HD combines the configured recorder flag with fresh, nonempty segment evidence from the existing quota scan. Missing or stale telemetry is unknown. REC SD/HD dùng cờ ghi thực tế cùng mtime của segment có dữ liệu trong vòng ba phút. Telemetry thiếu hoặc cũ hiển thị unknown. CPU is sampled over an interval, memory is bytes, and inode capacity depends on the filesystem. CPU tính theo khoảng lấy mẫu, RAM theo byte, inode tùy filesystem.
 
 ## Generic Camera
 

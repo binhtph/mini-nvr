@@ -1,8 +1,10 @@
-# Mini NVR v2.9.2.2
+# Mini NVR v2.9.3
 
 Bản 2.9.2 bổ sung MQTT Discovery, Smart Live, Camera Wizard và lưu trữ video từ xa. This version adds opt-in integrations, Smart Live, camera discovery and archive operations. See the [MQTT / Generic Camera guide](docs/INTEGRATIONS.md), [Smart Live guide](docs/SMART-LIVE.md) and [camera, retention and archive guide](docs/OPERATIONS.md).
 
-v2.9.2.2 tự bật WebRTC trên Docker và Home Assistant App. Sau khi cài Standalone mới, dùng `standalone-webrtc.py` từ bộ cài để chọn một hoặc nhiều IP LAN/VPN. Bản vá cũng phục hồi Smart Audio sau khi RTSP kết nối lại và phân biệt ba trạng thái AUD. Docker and the Home Assistant App enable WebRTC by default. Standalone operators can stage a WebRTC override for one or more LAN/VPN addresses. [Thiết lập WebRTC](docs/SMART-LIVE.md#standalone-trên-lanvpn)
+Home Assistant App hỗ trợ chọn ổ Media riêng bằng `recording_storage` và mở Mini NVR từ sidebar bằng tài khoản HA thường. The Home Assistant App supports a dedicated Media mount and sidebar access for regular HA users. [Ổ ghi và sidebar](docs/HOME-ASSISTANT.md)
+
+Docker và Home Assistant App tự bật WebRTC. Sau khi cài Standalone mới, dùng `standalone-webrtc.py` để chọn một hoặc nhiều IP LAN/VPN. Docker and the Home Assistant App enable WebRTC by default. Standalone operators can stage a WebRTC override for one or more LAN/VPN addresses. [Thiết lập WebRTC](docs/SMART-LIVE.md#standalone-trên-lanvpn)
 
 **Bắt đầu / Start here** · [Tiếng Việt](docs/USER-GUIDE.vi.md) · [English](docs/USER-GUIDE.en.md)
 

@@ -2,6 +2,12 @@
 
 Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiểm thử và phạm vi nghiệm thu được ghi riêng theo môi trường. [TEST-RESULTS.md](TEST-RESULTS.md)
 
+## v2.9.3
+
+- Home Assistant App hỗ trợ ghi hình lên ổ Media riêng với `recording_storage`. Storage Guard dừng ghi và chặn xóa khi mount đã chọn mất hoặc không ghi được.
+- Quản trị viên Home Assistant có thể bật **Show in sidebar** để tài khoản HA thường xem Mini NVR qua Ingress. Các tác vụ quản trị NVR vẫn yêu cầu đăng nhập Mini NVR Admin.
+- Tài liệu MQTT Discovery phân biệt TLS của Discovery với cổng MQTT 1883 thường dùng cho Event Provider. [Home Assistant](docs/HOME-ASSISTANT.md) · [MQTT](docs/INTEGRATIONS.md)
+
 ## v2.9.2.2
 
 - Docker và Home Assistant App tự bật WebRTC và dùng Auto khi trình duyệt chưa lưu giao thức. Docker publish UDP 8189 cùng địa chỉ với Web UI. App dùng IP host từ Supervisor và có tùy chọn `webrtc_hosts`.

@@ -29,6 +29,13 @@ app_name=mini_nvr_handoff_lab
 slug=local_mini_nvr_handoff_lab
 app_path=/mnt/data/supervisor/apps/local/$app_name
 backup_path=/mnt/data/supervisor/backup
+supervisor_socket=/run/supervisor/supervisor/core/supervisor.sock
+app_api="http://supervisor/addons/$slug"
+dedicated_media=false
+if grep -Fxq "version: \"$candidate\"" "$scripts/catalog.yaml" &&
+   grep -q '^  recording_storage:' "$scripts/catalog.yaml"; then
+  dedicated_media=true
+fi
 
 test -c /dev/kvm
 cd "$work"
@@ -40,6 +47,11 @@ ssh-keygen -q -t ed25519 -N '' -f guest.key
 truncate -s 8M seed.img
 mkfs.vfat -n CONFIG seed.img
 mcopy -i seed.img guest.key.pub ::authorized_keys
+if $dedicated_media; then
+  truncate -s 4G camera.img
+  printf 'label: gpt\nstart=2048, type=linux\n' | sfdisk camera.img >/dev/null
+  mkfs.ext4 -q -L nvr-test-camera -E offset=1048576 camera.img 4092M
+fi
 umask 077
 openssl rand -hex 24 > admin
 
@@ -50,6 +62,10 @@ boot() {
   if [[ "$name" == source ]]; then
     extra_nic=(-nic "tap,model=virtio-net-pci,ifname=$ice_tap,script=no,downscript=no,mac=$ice_mac")
   fi
+  local extra_disk=()
+  if [[ "$name" == target ]] && $dedicated_media; then
+    extra_disk=(-drive if=virtio,format=raw,file=camera.img)
+  fi
   qemu-img create -q -f qcow2 -F qcow2 -b "$work/haos_ova-18.4.qcow2" "$name.qcow2"
   cp /usr/share/OVMF/OVMF_VARS_4M.fd "$name.fd"
   qemu-system-x86_64 -machine q35,accel=kvm -cpu host -smp 2 -m 3072 \
@@ -58,7 +74,7 @@ boot() {
     -drive "if=virtio,format=qcow2,file=$name.qcow2" \
     -device qemu-xhci -drive if=none,id=seed,format=raw,file=seed.img,readonly=on \
     -device usb-storage,drive=seed \
-    -nic "user,model=virtio-net-pci,$forwards" "${extra_nic[@]}" \
+    -nic "user,model=virtio-net-pci,$forwards" "${extra_nic[@]}" "${extra_disk[@]}" \
     -display none -serial "file:$name-serial.log" -daemonize -pidfile "$name.pid"
 }
 guest() {
@@ -195,6 +211,12 @@ start_app "$source_ssh"
 verify_image "$source_ssh" "$candidate" "$digest"
 run_fixture "$source_ssh" reattached
 echo "PASS Supervisor update from $baseline to $candidate preserves App configuration and media"
+if $dedicated_media; then
+  printf '%s' '{"ingress_panel":true}' |
+    guest "$source_ssh" "curl -fsS --unix-socket '$supervisor_socket' -H 'Content-Type: application/json' -d @- '$app_api/options'" |
+    jq -e '.result == "ok"' >/dev/null
+  export NVR_TEST_VIEWER=1
+fi
 active_web=$(/usr/bin/python3 "$scripts/haos-lab-auth.py" "$work" "$slug" "$((source_web+100))" "$source_web")
 /usr/bin/python3 "$scripts/haos-lab-client.py" "$work" "$active_web" "$candidate" smoke
 backup "$source_ssh" cold-restore
@@ -294,4 +316,54 @@ run_fixture "$target_ssh" readonly
 guest "$target_ssh" "ha apps stop $slug >/dev/null && umount '$media_dir'"
 start_app "$target_ssh"
 run_fixture "$target_ssh" reattached
+
+if $dedicated_media; then
+  app_options() {
+    guest "$target_ssh" "curl -fsS --unix-socket '$supervisor_socket' '$app_api/info'" |
+      jq --arg media "$1" '{options:(.data.options | .recording_storage=$media)}' |
+      guest "$target_ssh" "curl -fsS --unix-socket '$supervisor_socket' -H 'Content-Type: application/json' -d @- '$app_api/options'" |
+      jq -e '.result == "ok"' >/dev/null
+  }
+  uuid=$(guest "$target_ssh" 'blkid -s UUID -o value /dev/disk/by-label/nvr-test-camera')
+  [[ "$uuid" =~ ^[a-f0-9-]+$ ]]
+  guest "$target_ssh" "ha mounts add camera --type disk --usage media --uuid '$uuid' >/dev/null"
+  guest "$target_ssh" 'ha mounts info --raw-json' | jq -e '
+    any(.data.mounts[]; .name == "camera" and .type == "disk" and .state == "active" and .user_path == "/media/camera")' >/dev/null
+  app_options camera
+  guest "$target_ssh" "ha apps restart '$slug' >/dev/null"
+  run_fixture "$target_ssh" dedicated-record
+  boot_id=$(guest "$target_ssh" 'cat /proc/sys/kernel/random/boot_id')
+  guest "$target_ssh" 'ha host reboot >/dev/null'
+  for attempt in {1..80}; do
+    running_id=$(guest "$target_ssh" 'cat /proc/sys/kernel/random/boot_id' 2>/dev/null || true)
+    if [[ -n "$running_id" && "$running_id" != "$boot_id" ]]; then break; fi
+    sleep 3
+  done
+  [[ -n "$running_id" && "$running_id" != "$boot_id" ]]
+  wait_vm "$target_ssh" "$target_web"
+  start_app "$target_ssh"
+  run_fixture "$target_ssh" dedicated-play
+  echo 'PASS HAOS host reboot: Supervisor remounted the dedicated disk and retained both clips'
+  legacy_clip="$media_dir/cam01/2026-01-02_00-00-10-000000_+0000.mp4"
+  legacy_sha=$(guest "$target_ssh" "sha256sum '$legacy_clip'")
+  run_fixture "$target_ssh" dedicated-delete-plan
+  # Supervisor deliberately refuses a normal removal with active recording handles.
+  guest "$target_ssh" 'umount -l /mnt/data/supervisor/media/camera'
+  target_app=$(find_app "$target_ssh")
+  for attempt in {1..30}; do
+    if guest "$target_ssh" "docker exec '$target_app' supervisorctl -c /opt/mini-nvr/supervisord.conf status mediamtx || true" |
+      grep -Eq '(STOPPED|EXITED)'; then break; fi
+    sleep 1
+  done
+  guest "$target_ssh" 'ha mounts delete camera >/dev/null'
+  run_fixture "$target_ssh" dedicated-blocked
+  [[ "$(guest "$target_ssh" "sha256sum '$legacy_clip'")" == "$legacy_sha" ]]
+  guest "$target_ssh" "ha mounts add camera --type disk --usage media --uuid '$uuid' >/dev/null"
+  guest "$target_ssh" "ha apps restart '$slug' >/dev/null"
+  run_fixture "$target_ssh" dedicated-play
+  app_options ""
+  guest "$target_ssh" "ha apps restart '$slug' >/dev/null"
+  run_fixture "$target_ssh" reattached
+  echo 'PASS selected disk reattached and previous default library still playable'
+fi
 exit "$browser_status"

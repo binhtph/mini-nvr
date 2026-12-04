@@ -1,4 +1,22 @@
-# Kiểm thử v2.9.2.2
+# Kiểm thử Mini NVR
+
+## Ứng viên v2.9.3
+
+Lab ngày 04/12/2026 dùng HAOS 18.4 AMD64, Supervisor và Core 2026.12.0, image App build tại chỗ, ổ ext4 riêng và luồng RTSP H.264 tổng hợp. Các bài thử production và bài kiểm tra image GHCR theo digest được ghi riêng.
+
+| Bài kiểm tra | Kết quả | Bằng chứng |
+|---|---|---|
+| HAOS Media riêng, REC SD và EVENT HD | PASS | Supervisor mount ổ theo UUID tại `/media/camera`. SD online và ghi trước, trong và sau sự kiện. Clip mới của hai luồng nằm trên ổ riêng, trả HTTP 206 và giải mã được khung hình. Sự kiện có ảnh và liên kết clip HD trong Gallery. |
+| HAOS reboot và gắn lại ổ | PASS | Boot ID đổi. Supervisor tự mount lại ổ riêng. Cả clip REC SD và EVENT HD còn phát được sau reboot và sau khi gắn lại ổ. |
+| Mất mount trong lúc ghi | PASS | Storage Guard báo UNSAFE, dừng MediaMTX, từ chối lệnh xóa đã xem trước với HTTP 503. Diagnostics vẫn chạy. Không có clip xuất hiện dưới mount bị tháo hoặc trong `/data`. |
+| Sidebar HA và phân quyền | PASS | Tài khoản thuộc `system-users` thấy panel, mở Mini NVR qua Ingress và nhận HTTP 403 khi gửi yêu cầu đổi chế độ ghi. Home Assistant Admin mở Ingress và đăng nhập Mini NVR Admin thành công. |
+| MQTT Discovery và cổng 1883 | PASS (lab) | `selftest-discovery.py` chạy trên Mosquitto TLS thật, xác minh entity REC, birth, retained cleanup và disable. Listener plaintext 1883 trên lab không thương lượng TLS. |
+| Broker HA của người dùng | NOT RUN | Chưa xác minh giao thức và cấu hình listener 1883 từ Mini NVR App trên đúng host. |
+| Hồi quy Python và UI | PASS (lab) | Các self-test backend, Event, Storage Guard và Diagnostics chạy trên WSL AMD64. Hồi quy Chromium dùng API mock cho UI, gồm VI/EN, AUD, playback và mobile. |
+| Staging GHCR, ARM64 và vòng đời phát hành | NOT RUN | Chờ CI và bài Supervisor với image theo digest, gồm clean restore, nâng cấp và rollback. |
+| HA1 production | NOT RUN | Phạm vi v2.9.3 hiện chỉ gồm lab. |
+
+## Kiểm thử v2.9.2.2
 
 ## HA1 production sau khi áp dụng override trên v2.9.2.1
 

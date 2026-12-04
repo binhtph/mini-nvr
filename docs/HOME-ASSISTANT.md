@@ -8,6 +8,22 @@ After the catalog and image are approved, add https://github.com/binhtph/ha-addo
 
 WebRTC is enabled by default. Keep the App network mapping at UDP 8189 and allow it from the viewing network. The App discovers IPv4 addresses using Supervisor's read-only `default` role. Configure `webrtc_hosts` and restart the App if the browser reaches the host via an address that discovery misses. Auto falls back to HLS when the browser can reach Ingress but cannot reach the UDP media listener. [Smart Live](SMART-LIVE.md)
 
+## Ổ Media riêng / Dedicated Media storage
+
+**VI** Gắn ổ phụ vào host hoặc VM HAOS. Vào **Settings → System → Storage**, thêm **Local disk storage**, chọn **Media** và đặt tên `camera`. Trong tab **Configuration** của Mini NVR App, đặt `recording_storage: camera`, lưu rồi khởi động lại App. Kiểm tra Diagnostics và thử phát một clip mới từ `/media/camera/mini-nvr`. Tính năng Local disk storage yêu cầu Home Assistant 2026.11 trở lên. [Hướng dẫn ổ đĩa HAOS](https://www.home-assistant.io/common-tasks/os/#local-disk-storage)
+
+**EN** Attach a second disk to the HAOS host or VM. In **Settings → System → Storage**, add **Local disk storage**, select **Media**, and name it `camera`. Set `recording_storage: camera` on the Mini NVR App **Configuration** tab, save, and restart the App. Check Diagnostics and play a new clip from `/media/camera/mini-nvr`. Local disk storage requires Home Assistant 2026.11 or later. [HAOS local disk instructions](https://www.home-assistant.io/common-tasks/os/#local-disk-storage)
+
+**VI** Để trống `recording_storage` để dùng kho mặc định hoặc kho `recordings` lồng đã có. Đổi kho giữ các clip tại vị trí cũ. Kho ghi cần duy trì ít nhất 2 GiB trống. Khi mount riêng bị mất hoặc chuyển sang chỉ đọc, Storage Guard chặn ghi và xóa. Sau khi Media hoạt động lại, khởi động lại App. Sao lưu clip riêng với bản sao lưu chỉ chọn App.
+
+**EN** Leave `recording_storage` empty to use the default or existing nested `recordings` library. Switching libraries leaves clips in their original location. Keep at least 2 GiB free on the recording volume. If the selected mount disappears or becomes read-only, Storage Guard blocks recording and deletion. Restart the App after restoring Media. Back up clips separately from the App-only backup.
+
+## Sidebar cho tài khoản HA thường / Sidebar for regular HA users
+
+**VI** Quản trị viên HA bật **Show in sidebar** trong trang Mini NVR App. Tài khoản HA thường có thể dùng mục **Mini NVR** để xem live và phát lại. Cấu hình, đổi chế độ ghi và xóa bản ghi yêu cầu đăng nhập **Mini NVR Admin**. Chỉ cấp tài khoản HA cho người được phép xem các camera này.
+
+**EN** A Home Assistant administrator can enable **Show in sidebar** on the Mini NVR App page. Regular HA users can then open **Mini NVR** to view live streams and play recordings. Settings, recording mode changes, and clip deletion require a **Mini NVR Admin** login. Give HA accounts to people authorized to view these cameras.
+
 ## HAOS acceptance in an isolated lab
 
 For 2.9.2, follow the real Supervisor lifecycle check with a staged image digest. It uses two new guests, App-only and full backups, synthetic SD/HD streams, the actual HA owner login, Ingress, and a rollback to 2.9.1. See [Release process](RELEASE-PROCESS.md#repeat-the-supervisor-gate). Để cấu hình Discovery và Generic Camera, xem [tích hợp Home Assistant](INTEGRATIONS.md).
