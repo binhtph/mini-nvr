@@ -2,6 +2,10 @@
 
 Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiểm thử và phạm vi nghiệm thu được ghi riêng theo môi trường. [TEST-RESULTS.md](TEST-RESULTS.md)
 
+## v2.9.4
+
+- MQTT Discovery hỗ trợ MQTT thường và MQTT qua TLS trên cả ba nền tảng. Nút **Dùng TLS** độc lập với cổng và mặc định bật cho cấu hình đã lưu. [Thiết lập MQTT](docs/INTEGRATIONS.md)
+
 ## v2.9.3
 
 - Home Assistant App hỗ trợ ghi hình lên ổ Media riêng với `recording_storage`. Storage Guard dừng ghi và chặn xóa khi mount đã chọn mất hoặc không ghi được.

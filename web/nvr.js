@@ -39,6 +39,10 @@ Chưa có sự kiện|No events in this interval
 Trạng thái MQTT|MQTT status
 Bật Discovery|Enable discovery
 Tắt Discovery|Disable discovery
+Máy chủ MQTT|MQTT broker
+Cổng MQTT|MQTT port
+Dùng TLS|Use TLS
+MQTT thường mặc định 1883. TLS mặc định 8883 và cần chứng chỉ hợp lệ. Dùng MQTT thường trong mạng tin cậy.|Plain MQTT defaults to 1883. TLS defaults to 8883 and requires a trusted certificate. Use plain MQTT on trusted networks.
 Không nhận được frame|No advancing video frames
 WHEP không phản hồi|WHEP did not respond
 Không kết nối được ICE|ICE connection failed
@@ -453,6 +457,9 @@ Timestamp (mẫu log đã tải, có giới hạn): HLS {0} · Recorder late {1}
 Đã xóa log khỏi giao diện.|Cleared the displayed logs.
 `, 'vi');
 uiCatalog(`
+Invalid MQTT TLS setting|Tùy chọn TLS không hợp lệ
+Disable discovery and wait for retained cleanup before changing broker or TLS|Tắt Discovery và đợi dọn dữ liệu MQTT đã lưu trước khi đổi broker hoặc TLS
+broker unavailable, MQTT transport or authentication failed|Không kết nối được broker. Kiểm tra cổng, TLS và tài khoản MQTT
 Light|Sáng
 Dark|Tối
 System|Hệ thống
@@ -938,16 +945,25 @@ for(const [id,ago] of [['galleryStart',1],['galleryEnd',0]]){
 }
 async function mqttDiscovery(enabled) {
  if (!await adminPassword()) return;
- const data = enabled === undefined ? {} : {enabled, host:$('mqttHost').value.trim(),
-   port:Number($('mqttPort').value), username:$('mqttUser').value, password:$('mqttPass').value};
+ const tls = $('mqttTls').checked;
+ const data = enabled === undefined ? {} : {enabled};
+ if (enabled) Object.assign(data, {host:$('mqttHost').value.trim(), tls,
+   port:Number($('mqttPort').value || (tls ? 8883 : 1883)),
+   username:$('mqttUser').value, password:$('mqttPass').value});
  try {
    const cfg = await api('integration/mqtt',data);
    $('mqttState').textContent = cfg.status;
-   $('mqttHost').value = cfg.host || ''; $('mqttPort').value = cfg.port || 8883;
+   $('mqttHost').value = cfg.host || '';
+   $('mqttTls').checked = cfg.tls !== false;
+   $('mqttPort').value = cfg.port || ($('mqttTls').checked ? 8883 : 1883);
    $('mqttUser').value = cfg.username || '';
  } catch (error) {notice(error.message,true);}
  finally {$('mqttPass').value='';}
 }
+$('mqttTls').onchange=()=>{
+ const tls = $('mqttTls').checked, port = $('mqttPort');
+ if (!port.value || Number(port.value) === (tls ? 1883 : 8883)) port.value = tls ? 8883 : 1883;
+};
 $('mqttRead').onclick=()=>mqttDiscovery();
 $('mqttEnable').onclick=()=>mqttDiscovery(true);
 $('mqttDisable').onclick=()=>mqttDiscovery(false);

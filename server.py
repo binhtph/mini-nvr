@@ -2224,7 +2224,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise Problem(str(exc))
                 cfg = self.n.discovery.config()
                 return self.send_data({k:cfg.get(k) for k in ('enabled','host','port','username','id')}
-                                      | {'status':self.n.discovery.message})
+                                      | {'status':self.n.discovery.message, 'tls':cfg.get('tls', True)})
             if p=='/nvr/system/diagnostics':
                 if not self.n.admin_session(self.admin_cookie(),True): raise Problem('Cần đăng nhập Admin để chạy Diagnostics.',403)
                 return self.send_data(quick_diagnostics(self.n.cfg,data,self.n))
