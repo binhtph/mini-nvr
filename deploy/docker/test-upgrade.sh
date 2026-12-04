@@ -4,7 +4,7 @@ set -euo pipefail
 umask 077
 work=$(mktemp -d)
 project=nvr-migrate-$$
-baseline=ghcr.io/binhtph/mini-nvr@sha256:b747e49b397c4025b8bf3b5ac690161b11eb36a70b853159d59a1e6247800890
+baseline=ghcr.io/binhtph/mini-nvr@sha256:366543d843bc64661a6a5a90f2fc5e3a9380f629427b0a8c9c474cd176e41836
 export RECORDINGS_DIR="$work/media" ADMIN_PASSWORD_FILE="$work/admin" VIEWER_PASSWORD_FILE="$work/viewer"
 mkdir "$work/config" "$RECORDINGS_DIR"
 openssl rand -hex 24 > "$work/admin"
@@ -42,7 +42,7 @@ files=[(p/name).read_bytes() for name in ("cameras.json","settings.json","event-
 files += [json.loads((p/"mini-nvr.json").read_text())["adminHash"].encode(), Path("/recordings/fixture.mp4").read_bytes()]
 print(hashlib.sha256(b"".join(files)).hexdigest())'
 }
-start "$baseline" 2.9.1
+start "$baseline" 2.9.4
 "${compose[@]}" exec -T nvr ffmpeg -v error -f lavfi -i testsrc2=size=160x96:rate=10 -t 2 -threads 1 -c:v libx264 /recordings/fixture.mp4
 "${compose[@]}" exec -T nvr python3 -c 'from pathlib import Path; Path("/data/config/event-source-fixture.json").write_text("{}")'
 original=$(fingerprint)
@@ -55,6 +55,6 @@ start mini-nvr:docker "$(cat VERSION)"
 sudo mv "$work/config" "$work/post-upgrade"
 mkdir "$work/config"
 sudo tar -C "$work/config" -xf "$work/config.tar"
-start "$baseline" 2.9.1
+start "$baseline" 2.9.4
 [[ "$(fingerprint)" == "$original" ]]
 echo 'PASS Compose upgrade, preserved configuration and clip, rollback with the previous image digest and offline state'

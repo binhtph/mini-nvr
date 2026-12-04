@@ -12,6 +12,16 @@
 
 REC SD/HD combines the configured recorder flag with fresh, nonempty segment evidence from the existing quota scan. Missing or stale telemetry is unknown. REC SD/HD dùng cờ ghi thực tế cùng mtime của segment có dữ liệu trong vòng ba phút. Telemetry thiếu hoặc cũ hiển thị unknown. CPU is sampled over an interval, memory is bytes, and inode capacity depends on the filesystem. CPU tính theo khoảng lấy mẫu, RAM theo byte, inode tùy filesystem.
 
+### Nâng cấp lên v2.9.5 / Upgrade to v2.9.5
+
+**VI** Giữ Discovery bật trên broker hiện tại trong lúc nâng cấp. Khi Mini NVR kết nối lại, nó đăng lại cấu hình MQTT trên các topic cũ và giữ `unique_id` của từng entity. Home Assistant chuyển telemetry camera vào device Mini NVR hiện có. Tên hiển thị mới có mã camera, ví dụ `cam01 rec sd`.
+
+**EN** Leave Discovery enabled on the current broker during the upgrade. Mini NVR republishes configuration on its original topics when it reconnects and keeps each entity's `unique_id`. Home Assistant moves the camera telemetry to the existing Mini NVR device. The new display names include the camera's code, such as `cam01 rec sd`.
+
+**VI** Rà automation và template đang chọn device camera cũ. Trong Automation Editor, chọn đúng entity camera dưới device Mini NVR hoặc dùng trigger **Trạng thái** với entity ID cũ. Với template dùng `device_entities()`, tham chiếu entity camera cụ thể khi quy tắc chỉ áp dụng cho một camera. Chạy thử automation sau khi lưu.
+
+**EN** Review automations and templates that select an old camera device. In the Automation Editor, select the intended camera entity under Mini NVR or use a **State** trigger with the existing entity ID. For templates using `device_entities()`, reference the specific camera entity when the rule applies to one camera. Test the automation after saving.
+
 ## Generic Camera
 
 | HA Generic Camera field | Value |

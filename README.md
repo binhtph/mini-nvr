@@ -1,4 +1,6 @@
-# Mini NVR v2.9.4
+# Mini NVR v2.9.5
+
+MQTT Discovery đưa trạng thái hệ thống và camera vào cùng device Mini NVR. Mỗi entity giữ nguyên định danh và topic. MQTT Discovery groups host and camera telemetry under one Mini NVR device. [Hướng dẫn MQTT và nâng cấp](docs/INTEGRATIONS.md)
 
 MQTT Discovery có tùy chọn **Dùng TLS** cho broker MQTT thường trên cổng 1883 và TLS trên cổng 8883. MQTT Discovery supports plain and TLS listeners with a separate TLS setting. [Hướng dẫn MQTT](docs/INTEGRATIONS.md)
 
