@@ -1,7 +1,7 @@
 name: Mini NVR
 slug: mini_nvr
 description: RTSP camera recording, live view, events and playback
-version: "2.9.5"
+version: "2.9.6"
 url: https://github.com/binhtph/mini-nvr
 image: ghcr.io/binhtph/mini-nvr-ha
 arch: [amd64, aarch64]

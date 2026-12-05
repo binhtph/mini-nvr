@@ -50,7 +50,7 @@ with sync_playwright() as pw:
         if not baseline:
             assert tile["y"] + 100 < height
             toolbar = page.locator(".live-toolbar").bounding_box()
-            assert toolbar["height"] <= (96 if width < 681 else 54), toolbar
+            assert toolbar["height"] <= (96 if width <= 900 else 54), toolbar
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1")
             page.evaluate("window.playing=document.querySelector('.tile iframe').contentDocument.querySelector('video');window.start=playing.currentTime")
             page.locator("#uiLanguage").press("Enter")

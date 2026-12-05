@@ -71,4 +71,6 @@ else:
     raise AssertionError('Offline S3 accepted')
 PY
 test "$(sha256sum "$work/clip.mp4")" = "$original"
+ffmpeg -loglevel error -f lavfi -i testsrc2=size=160x96:rate=10 -t 1 -threads 1 -c:v libx264 "$work/next.mp4"
+ffmpeg -loglevel error -i "$work/next.mp4" -frames:v 1 -f null -
 echo 'PASS read-only NAS, missing mount and offline S3 preserve the local fixture clip'
