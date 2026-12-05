@@ -1,5 +1,21 @@
 # Kiểm thử Mini NVR
 
+## HA1 production sau nâng cấp lên v2.9.7
+
+Ngày 05/12/2026 lúc 13:18 (GMT+7), chủ dự án cung cấp Diagnostics 1.2 Quick sau khi tự nâng cấp Standalone trên HA1. Báo cáo ghi **OVERALL: FAIL**, với **27 PASS, 13 WARN, 1 FAIL, 2 SKIP, 2 INFO**. Lỗi duy nhất được Diagnostics xếp FAIL là timeout của API trạng thái backend. Lượt đọc bổ sung sau đó lấy được trạng thái từng luồng và danh mục snapshot.
+
+| Bài kiểm tra | Kết quả | Bằng chứng |
+|---|---|---|
+| Phiên bản runtime và dịch vụ | PASS | Runtime `VERSION=2.9.7`. Backend, Web UI, MediaMTX và cron đang chạy. Backend health báo `ok=true`. |
+| Mount, bind và Storage Guard | PASS | `storageOK=true`. Mount kho ghi đúng cấu hình và bind thực tế của MediaMTX khớp device/inode. Cleanup cron báo `Safety guard OK` trong 5 phút gần nhất. Kho ghi còn 9,60 GiB với hard quota 20 GiB. |
+| API trạng thái backend | PASS khi đọc lại | Lượt Quick ban đầu báo `TimeoutError` và bỏ qua mục camera. Yêu cầu đọc trực tiếp `/nvr/status` với timeout 60 giây sau đó trả đủ trạng thái từng luồng. |
+| REC SD và HD tại thời điểm đọc lại | PASS cho các luồng có file gần đây | CAM02, CAM07, CAM08 và CAM09 SD cùng CAM01 và CAM06 HD báo `ONLINE`, `record=True`, `recent=True`. CAM10 ở `EVENT_SD` cũng có SD gần đây. CAM11 SD được ghi riêng bên dưới. |
+| EVENT HD và playback CAM09 | NOT RUN | CAM09 ở `SD_EVENT_HD`. Lượt đọc lại thấy SD `record=True`, `recent=True` và HD `ONLINE`, `record=True`, `recent=False`. Mốc `last` của HD khoảng 13:28:02 (GMT+7). Chưa xác minh clip EVENT HD mới phát được hoặc REC SD liên tục xuyên suốt sự kiện. |
+| CAM09 HD đóng path | WARN | Có 5 lần `path closing` trong mẫu log 10 phút. Chưa có mốc sự kiện và bằng chứng segment để xác định ảnh hưởng. |
+| CAM11 RTSP và CAM08 recorder | WARN | CAM11 SD báo `ONLINE`, `record=True`, `recent=False`, mốc `last` khoảng 10:54:04 (GMT+7). Mẫu Quick trước đó có 83 lỗi CAM11 SD, gồm RTSP 404 lặp lại. CAM08 có một lỗi DTS không tăng đơn điệu trong lượt Quick và SD có file gần đây khi đọc lại. |
+| Snapshot installer trước nâng cấp | PASS | `backups/latest` trỏ tới `20261205-131004-S1cRn9`. Kết quả `nvr-backup.py list` xác nhận đúng ID, phiên bản rollback **v2.9.5** và loại `installer`. |
+| Thử rollback | NOT RUN | Phạm vi lượt kiểm tra là chỉ đọc. |
+
 ## Ứng viên v2.9.7 · 05/12/2026
 
 Baseline v2.9.6. Test ứng viên dùng dữ liệu tổng hợp và môi trường cô lập.
