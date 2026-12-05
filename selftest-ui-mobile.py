@@ -28,6 +28,9 @@ def mock(route):
         body = subprocess.check_output(["git", "show", baseline + ":" + name]) if baseline else Path(name).read_bytes()
         mime = {"/": "text/html", "/nvr.js": "text/javascript", "/nvr.css": "text/css"}[path]
         route.fulfill(body=body, content_type=mime+"; charset=utf-8")
+    elif path == "/nvr/integration/mqtt":
+        route.fulfill(json={"status":"disabled","enabled":False,"host":"broker.example.invalid",
+                            "username":"fixture-account","tls":False,"port":1883,"passwordSet":True})
     elif path.startswith("/live/"):
         route.fulfill(body=player, content_type="text/html; charset=utf-8")
     else:
@@ -59,5 +62,25 @@ with sync_playwright() as pw:
             page.set_viewport_size({"width":width+1,"height":height})
             page.evaluate("refreshStatus()")
             page.wait_for_function("document.querySelector('.tile iframe').contentDocument.querySelector('video')===playing && playing.currentTime>start+.3")
+        if width == 1440 and baseline:
+            page.locator('[data-tab=configuration]').click()
+            page.get_by_text("Home Assistant MQTT Discovery",exact=True).click()
+            expect(page.locator('#mqttHost')).to_have_value('')
+            page.locator('#mqttRead').click()
+            expect(page.locator('#mqttHost')).to_have_value('broker.example.invalid')
+            expect(page.locator('#mqttPass')).to_have_value('')
+            print('Reproduced baseline: stored fields are absent until manual status read', flush=True)
+        if width == 360 and not baseline:
+            page.locator('#uiNavToggle').click()
+            page.locator('[data-tab=configuration]').click()
+            group=page.locator('#configGroup')
+            for key in ('camera','events','storage','ha','display','advanced'):
+                group.select_option(key)
+                expect(page.locator('#config-'+key)).to_be_visible()
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1"), key
+            group.select_option('ha')
+            page.reload()
+            expect(group).to_have_value('ha')
+            expect(group).to_be_visible()
         page.close()
     browser.close()

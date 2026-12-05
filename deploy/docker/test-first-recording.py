@@ -71,6 +71,20 @@ def main(address, secrets_dir):
             expect(page.locator('#mqttUser')).to_have_value('lab-view')
             expect(page.locator('#mqttPass')).to_have_value('')
             expect(page.locator('#mqttTls')).not_to_be_checked()
+            stage = "Read saved Discovery configuration after a lab backend restart"
+            subprocess.run(["docker", "exec", os.environ["NVR_TEST_CONTAINER"], "supervisorctl",
+                            "-c", "/opt/mini-nvr/supervisord.conf", "restart", "backend"],
+                           check=True, capture_output=True, timeout=90)
+            page.reload()
+            expect(page.locator('#adminSession')).to_have_attribute('data-active','0')
+            page.locator('#adminSession').click()
+            page.locator('#adminInput').fill(admin)
+            page.locator('#adminForm button[value="ok"]').click()
+            expect(page.locator('#adminSession')).to_have_attribute('data-active','1')
+            page.locator('#mqttPanel > summary').click()
+            expect(page.locator('#mqttUser')).to_have_value('lab-view')
+            expect(page.locator('#mqttSecretState')).not_to_be_empty()
+            expect(page.locator('#mqttPass')).to_have_value('')
             page.locator('#mqttDisable').click()
             page.locator('[data-config="camera"]').click()
             stage = "Camera registration"
