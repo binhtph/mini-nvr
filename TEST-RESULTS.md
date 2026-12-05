@@ -16,6 +16,21 @@ Ngày 05/12/2026 lúc 13:18 (GMT+7), chủ dự án cung cấp Diagnostics 1.2 Q
 | Snapshot installer trước nâng cấp | PASS | `backups/latest` trỏ tới `20261205-131004-S1cRn9`. Kết quả `nvr-backup.py list` xác nhận đúng ID, phiên bản rollback **v2.9.5** và loại `installer`. |
 | Thử rollback | NOT RUN | Phạm vi lượt kiểm tra là chỉ đọc. |
 
+### HA1 production sau cập nhật commit `cc28ad0`
+
+Ngày 05/12/2026, chủ dự án cập nhật Standalone từ bản phát hành `v2.9.7` lên commit `cc28ad0` và cung cấp kết quả cài đặt cùng lượt kiểm tra chỉ đọc sau cập nhật. Runtime mang phiên bản `2.9.7`. [Commit cập nhật](https://github.com/binhtph/mini-nvr/commit/cc28ad0f419e4e5047fe29b0d5e50783d7f268c6)
+
+| Bài kiểm tra | Kết quả | Bằng chứng |
+|---|---|---|
+| Cập nhật Standalone và backend | PASS | Checkout đúng `cc28ad0`, installer hoàn tất và backend báo `active`. Hai lượt thăm dò cổng 8091 bị từ chối lúc dịch vụ khởi động. Lượt đọc health sau cài đã thành công. Kiểm tra cấu hình Nginx đạt và container Web UI đã khởi động. |
+| Storage Guard | PASS | Health trả `storageOK=true` sau cập nhật. |
+| Tệp bản vá ONVIF Wizard | PASS | `cmp` xác nhận tệp runtime khớp với checkout và trả `ONVIF_PATCH=OK`. |
+| Liệt kê giao diện LAN trong ONVIF Wizard | PASS | Ảnh Web UI HA1 sau cập nhật hiển thị giao diện LAN có địa chỉ IPv4 và tiền tố `/24` trong danh sách. |
+| Tìm camera ONVIF | PASS | Cùng ảnh cho thấy danh sách kết quả có ít nhất một camera và ô **ONVIF URL** đã nhận địa chỉ dịch vụ của camera. |
+| Thư viện MQTT | PASS | `/usr/bin/python3` import được `paho.mqtt.client` và in `PAHO=OK`. |
+| Kết nối MQTT Discovery sau cập nhật | PASS | Chủ dự án xác nhận Web UI HA1 báo **Đã kết nối** sau cập nhật lên `cc28ad0`. |
+| Snapshot của lần cập nhật | PASS (installer báo đã tạo) | Installer in ID `20261205-160249-1oCjKc`. Chưa đối chiếu `VERSION` bên trong snapshot hoặc thử rollback. |
+
 ## Ứng viên v2.9.7 · 05/12/2026
 
 Baseline v2.9.6. Test ứng viên dùng dữ liệu tổng hợp và môi trường cô lập.
