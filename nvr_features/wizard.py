@@ -1,7 +1,9 @@
 """Admin-invoked WS-Discovery and ONVIF Media profile preview."""
+import errno
 import fcntl
 import ipaddress
 import json
+import os
 import re
 import secrets
 import socket
@@ -26,9 +28,16 @@ def lan(address):
 
 
 def interfaces():
+    try:
+        names = [name for _, name in socket.if_nameindex()]
+    except OSError as exc:
+        if exc.errno != errno.EAFNOSUPPORT:
+            raise
+        # Standalone's systemd unit blocks the AF_NETLINK socket used by if_nameindex().
+        names = os.listdir('/sys/class/net')
     result = {}
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-        for _, name in socket.if_nameindex():
+        for name in names:
             request = struct.pack('256s', name.encode()[:15])
             try:
                 ip, mask = [socket.inet_ntoa(fcntl.ioctl(sock, op, request)[20:24]) for op in (0x8915,0x891b)]
