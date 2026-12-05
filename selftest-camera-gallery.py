@@ -1,5 +1,7 @@
-"""Synthetic ONVIF SOAP profiles, evidence for gallery selection and media safety."""
+"""Synthetic ONVIF interfaces and profiles, gallery selection and media safety."""
+import errno
 import os
+import socket
 import tempfile
 import threading
 import time
@@ -11,6 +13,27 @@ from unittest.mock import patch
 from nvr_features.gallery import Gallery
 from nvr_features.wizard import Wizard, profiles
 from server import atomic_json
+
+
+def test_wizard_interfaces(wizard):
+    def interface_ioctl(sock, operation, request):
+        name = request.split(b'\0', 1)[0]
+        addresses = {b'eth0': '192.168.5.2', b'wan0': '203.0.113.5', b'lo': '127.0.0.1'}
+        if name not in addresses:
+            raise OSError(errno.EADDRNOTAVAIL, 'No IPv4 address')
+        address = addresses[name] if operation == 0x8915 else '255.255.255.0'
+        return bytes(20) + socket.inet_aton(address)
+
+    names = ['eth0', 'wan0', 'lo', 'unconfigured0']
+    with patch('nvr_features.wizard.fcntl.ioctl', side_effect=interface_ioctl), \
+         patch('nvr_features.wizard.os.listdir', return_value=names) as sysfs, \
+         patch('nvr_features.wizard.socket.if_nameindex', return_value=list(enumerate(names, 1))) as index:
+        expected = {'interfaces': {'eth0': '192.168.5.2/24'}}
+        assert wizard.run('interfaces', {}, None, None) == expected
+        sysfs.assert_not_called()
+        index.side_effect = OSError(errno.EAFNOSUPPORT, 'AF_NETLINK blocked')
+        assert wizard.run('interfaces', {}, None, None) == expected
+        sysfs.assert_called_once_with('/sys/class/net')
 
 
 def soap(cfg,url,action,body):
@@ -33,6 +56,7 @@ def run(root):
     mapping=profiles(fixture,soap)
     assert mapping['sd']['width']==320 and mapping['hd']['width']==1280
     wizard=Wizard()
+    test_wizard_interfaces(wizard)
     n=SimpleNamespace(registry={},mode_lock=threading.RLock(),add_camera=lambda d:{'name':'cam01'})
     with patch('nvr_features.wizard.probe_stream') as probe:
         r=wizard.run('preview',fixture,n,soap)
@@ -73,4 +97,4 @@ def run(root):
 if __name__=='__main__':
     with tempfile.TemporaryDirectory() as tmp:
         run(Path(tmp))
-    print('PASS fixture ONVIF profile mapping/duplicates and gallery HD/SD/missing/retention')
+    print('PASS fixture ONVIF interfaces/profile mapping/duplicates and gallery HD/SD/missing/retention')
