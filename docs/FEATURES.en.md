@@ -1,4 +1,4 @@
-# Mini NVR 2.9.7 · Feature guide
+# Mini NVR 2.9.8 · Feature guide
 
 [Installation and first recording](USER-GUIDE.en.md) · [Tiếng Việt](FEATURES.vi.md)
 

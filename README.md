@@ -1,6 +1,6 @@
-# Mini NVR v2.9.7
+# Mini NVR v2.9.8
 
-Nút Live gọn hơn và Enter xác nhận đăng nhập Admin. Home Assistant App có thể đóng tác vụ bảo trì chưa xác định sau khi xác minh dịch vụ và khởi động MediaMTX đã dừng nếu ổ ghi an toàn. Live has more compact controls, Enter submits Admin sign-in, and the Home Assistant App can recover a stopped MediaMTX service after checking storage.
+ONVIF Wizard dò lại giao diện LAN trên Standalone với giới hạn systemd hiện có. Cài mới Standalone tự cài Paho nếu thiếu sau khi xác nhận `FRESH`. ONVIF Wizard restores LAN discovery under the existing Standalone systemd restrictions. Fresh Standalone installs add Paho when needed after `FRESH` confirmation.
 
 **Cài đặt và bản ghi đầu tiên / Install and play your first recording** · [Tiếng Việt](docs/USER-GUIDE.vi.md) · [English](docs/USER-GUIDE.en.md)
 
