@@ -89,6 +89,11 @@ def fresh(source, runtime):
     assert child.exitstatus == 0, "Fresh installer failed"
 
 
+def paho_available():
+    return subprocess.run(["/usr/bin/python3", "-c", "import paho.mqtt.client"],
+                          stderr=subprocess.DEVNULL).returncode == 0
+
+
 def verify(runtime, source):
     for installed, tracked in [("VERSION", "VERSION"), ("backend/server.py", "server.py"),
                                ("webui/html/nvr.js", "web/nvr.js")]:
@@ -165,9 +170,17 @@ if __name__ == "__main__":
         sys.exit("Requires root on a disposable VM and a candidate or configured baseline argument")
     initial = candidate if mode == "candidate" else candidate / "baseline"
     runtime = Path(tempfile.mkdtemp(prefix="mini-nvr-install-", dir="/opt")) / "runtime"
+    if mode == "candidate":
+        paho_before = paho_available()
+        cancelled = subprocess.run(["bash", candidate / "fresh-install.sh", "--project-dir", runtime],
+                                   input="CANCEL\n", text=True, capture_output=True, timeout=30)
+        assert cancelled.returncode == 1 and "Fresh install: creates" in cancelled.stdout
+        assert not runtime.exists() and paho_available() == paho_before
     fresh(initial, runtime)
     verify(runtime, initial)
     if mode == "candidate":
+        assert paho_available(), "Fresh installer did not make Paho available to the system Python"
+        print("PASS cancelled fresh install leaves Paho unchanged; confirmed install has Paho")
         exercise_webrtc(candidate, runtime)
         exercise_snapshots(runtime)
     if mode != "candidate":

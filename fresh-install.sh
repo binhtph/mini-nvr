@@ -3,17 +3,7 @@ set -Eeuo pipefail
 umask 077
 SRC=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 [[ $EUID == 0 ]] || { echo 'Run as root: sudo bash fresh-install.sh'; exit 1; }
-# Opt-in install only missing packages; do not upgrade working FFmpeg.
-if [[ ${NVR_INSTALL_DEPS:-0} == 1 ]]; then
-  packages=()
-  if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then packages+=(ffmpeg); fi
-  if [[ ${NVR_INSTALL_EVENT_DEPS:-0} == 1 ]]; then
-    /usr/bin/python3 -c 'import websocket' 2>/dev/null || packages+=(python3-websocket)
-    /usr/bin/python3 -c 'import paho.mqtt.client' 2>/dev/null || packages+=(python3-paho-mqtt)
-  fi
-  if (( ${#packages[@]} )); then apt-get update; apt-get install -y --no-install-recommends "${packages[@]}"; fi
-fi
-for cmd in docker python3 curl ffmpeg ffprobe flock findmnt mountpoint systemctl openssl htpasswd ss realpath; do command -v "$cmd" >/dev/null || { echo "Missing $cmd; see README"; exit 1; }; done
+for cmd in docker python3 curl flock findmnt mountpoint systemctl openssl htpasswd ss realpath; do command -v "$cmd" >/dev/null || { echo "Missing $cmd; see README"; exit 1; }; done
 source "$SRC/project-path.sh"
 select_project fresh "$@"
 exec 9>/run/mini-nvr-maintenance.lock; flock -n 9 || { echo "Another NVR maintenance operation is running"; exit 1; }
@@ -32,6 +22,23 @@ python3 -c 'from cryptography.hazmat.primitives.ciphers.aead import AESGCM' || {
 echo 'Fresh install: creates MediaMTX, Nginx, safety cron, and Mini NVR backend.'
 echo 'Does NOT remove any recordings or replace an existing instance. Use upgrade/resume instead.'
 read -rp 'Type FRESH to continue: ' confirm; [[ $confirm == FRESH ]] || exit 1
+
+# Install missing MQTT support for fresh instances. FFmpeg and WebSocket stay opt-in.
+packages=()
+/usr/bin/python3 -c 'import paho.mqtt.client' 2>/dev/null || packages+=(python3-paho-mqtt)
+if [[ ${NVR_INSTALL_DEPS:-0} == 1 ]]; then
+  if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then packages+=(ffmpeg); fi
+  if [[ ${NVR_INSTALL_EVENT_DEPS:-0} == 1 ]]; then
+    /usr/bin/python3 -c 'import websocket' 2>/dev/null || packages+=(python3-websocket)
+  fi
+fi
+if (( ${#packages[@]} )); then
+  apt-get update
+  apt-get install -y --no-install-recommends "${packages[@]}"
+fi
+/usr/bin/python3 -c 'import paho.mqtt.client' 2>/dev/null || { echo 'MQTT support unavailable: install python3-paho-mqtt and retry.' >&2; exit 1; }
+for cmd in ffmpeg ffprobe; do command -v "$cmd" >/dev/null || { echo "Missing $cmd; see README"; exit 1; }; done
+
 # Check ports not owned by the two replaceable containers before deployment later.
 read -rp "Recording directory [$BASE/recordings]: " REC; REC=${REC:-$BASE/recordings}
 [[ "$REC" =~ ^/[a-zA-Z0-9_./-]+$ && "$REC" != / && "$REC" == "$(realpath -m "$REC")" ]] || { echo 'Invalid storage path'; exit 1; }
