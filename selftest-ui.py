@@ -26,6 +26,26 @@ with sync_playwright() as p:
     page.locator('#liveSD').click()
     assert 'REC SD+HD' in page.locator('.tile-status').inner_text()
     assert 'EVT ?' in page.locator('.tile-status').inner_text()
+    audio = page.locator('#liveAudio')
+    expect(audio).not_to_have_class('audio-active')
+    idle_color = audio.evaluate("(button) => getComputedStyle(button).color")
+    page.evaluate("""() => {
+        const fallback=window.fetch;
+        window.fetch=(url, options)=>{
+            if (url==='/nvr/audio/start') {
+                return Promise.resolve(new Response(JSON.stringify({path:'mini_nvr_audio',token:'fixture-relay'})));
+            }
+            return fallback(url,options);
+        };
+    }""")
+    audio.click()
+    expect(audio).to_have_class('audio-active')
+    expect(audio).to_have_text('Tắt audio relay')
+    assert audio.evaluate("(button) => getComputedStyle(button).color") != idle_color
+    audio.click()
+    expect(audio).not_to_have_class('audio-active')
+    expect(audio).to_have_text('Audio thông minh')
+    expect(audio).to_have_css('color',idle_color)
     page.locator('button[data-layout="8"]').click();assert page.locator('.tile').count()==8
     expect(badge).to_have_count(1)
     page.evaluate('window.fixture.cameras[0].streams[0].tracks=["H265"]; refreshStatus()')

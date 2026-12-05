@@ -52,17 +52,50 @@ with sync_playwright() as pw:
         print(f"{width}x{height} first tile y={tile['y']:.0f}", flush=True)
         if not baseline:
             assert tile["y"] + 100 < height
+            summary = page.locator("#summary")
+            heading = page.get_by_role("heading", name="Xem trực tiếp")
+            expect(page.locator("footer")).to_have_css("font-size", "10px")
+            expect(page.locator("#apiState")).to_have_css("font-size", "10px")
+            expect(heading).to_be_visible()
+            expect(heading).to_have_css("font-size", "16px")
+            expect(page.locator("#playback h2").first).to_have_css("font-size", "16px")
+            expect(page.locator("#stopLive")).to_have_css("font-size", "12px")
+            expect(page.locator("#saveQuota")).to_have_css("font-size", "12px")
+            expect(summary.locator('[data-metric="ram"] label')).to_have_text("RAM")
+            expect(summary.locator('[data-metric="storage"] label')).to_have_text("Video / quota")
+            assert heading.bounding_box()["y"] < tile["y"] < summary.bounding_box()["y"]
             toolbar = page.locator(".live-toolbar").bounding_box()
-            assert toolbar["height"] <= (96 if width <= 900 else 54), toolbar
+            assert toolbar["height"] <= (76 if width <= 900 else 36), toolbar
+            button = page.locator("button[data-layout='1']").bounding_box()
+            assert 30 <= button["width"] <= 38 and button["height"] <= 36
+            for selector in ("#liveSummary", "#liveHint"):
+                expect(page.locator(selector)).to_have_css("font-size", "11px")
+                expect(page.locator(selector)).to_have_css("font-style", "italic")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1")
             page.evaluate("window.playing=document.querySelector('.tile iframe').contentDocument.querySelector('video');window.start=playing.currentTime")
             page.locator("#uiLanguage").press("Enter")
+            expect(page.get_by_role("heading", name="Live View")).to_be_visible()
             page.locator("#uiThemeButton").click()
             page.locator('[data-theme-choice=dark]').click()
             page.set_viewport_size({"width":width+1,"height":height})
             page.evaluate("refreshStatus()")
             page.wait_for_function("document.querySelector('.tile iframe').contentDocument.querySelector('video')===playing && playing.currentTime>start+.3")
-        if width == 1440 and baseline:
+        if width == 390 and not baseline:
+            expect(page.locator("#liveNext")).to_have_attribute("aria-label", "Next page")
+            page.locator("#liveNext").press("Enter")
+            expect(page.locator("#livePageInfo")).to_have_text("2/10")
+            expect(page.locator("#liveGrid iframe")).to_have_attribute("data-camera", "cam02")
+            assert page.locator("#liveGrid iframe").count() == 1
+            page.locator("#livePrev").press("Enter")
+            expect(page.locator("#livePageInfo")).to_have_text("1/10")
+            fixture["storageOK"] = False
+            try:
+                page.evaluate("refreshStatus()")
+                expect(page.locator("#liveAlert")).to_be_visible()
+                expect(page.locator("#liveAlert")).to_have_css("font-style", "normal")
+            finally:
+                fixture["storageOK"] = True
+        if width == 1440 and baseline == "v2.9.5":
             page.locator('[data-tab=configuration]').click()
             page.get_by_text("Home Assistant MQTT Discovery",exact=True).click()
             expect(page.locator('#mqttHost')).to_have_value('')

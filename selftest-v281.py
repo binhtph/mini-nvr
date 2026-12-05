@@ -20,7 +20,7 @@ with tempfile.TemporaryDirectory() as tmp:
     def schedule(args,timeout=8):calls.append(args);assert args[0]=='/usr/bin/systemd-run';assert '--on-active=2s' in args and args[-2]=='--service-action';return ''
     action={'target':'backend','confirm':'RESTART BACKEND'}
     try:
-        assert req('system/services')[1]=={'state':'idle'}
+        assert req('system/services')[1]=={'state':'idle','cooldownSeconds':0}
         assert req('system/restart',action)[0]==403
         assert req('system/restart',{**action,'adminPassword':'test-password'})[0]==403
         _,_,h=req('auth/login',{'adminPassword':'test-password'});cookie=h['Set-Cookie'].split(';')[0]
@@ -32,7 +32,9 @@ with tempfile.TemporaryDirectory() as tmp:
             code,j,_=req('system/restart',action,cookie);assert code==202 and j['state']=='queued'
             assert req('system/restart',action,cookie)[0]==409
         assert len(calls)==1 and calls[0][-1]==j['id']
-        assert req('system/services')[1]==j
+        state = req('system/services')[1]
+        assert 0 < state.pop('cooldownSeconds') <= server.SERVICE_JOB_COOLDOWN
+        assert state == j
         assert server.service_job(cfg)==j and server.service_job_path(cfg).stat().st_mode&0o777==0o600
         print('PASS real loopback auth, CSRF, allowlist/confirmation, single-flight, 202 and persistent safe status')
         def cmd(args,timeout=8):calls.append(args);return 'active' if 'is-active' in args else ''

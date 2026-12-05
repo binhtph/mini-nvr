@@ -2,6 +2,13 @@
 
 Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiểm thử và phạm vi nghiệm thu được ghi riêng theo môi trường. [TEST-RESULTS.md](TEST-RESULTS.md)
 
+## v2.9.7
+
+- Live khôi phục tiêu đề VI/EN. Thu gọn nút 1/4/8 ô, SD/HD và phân trang. Dùng cỡ chữ nhất quán, chú thích dịu và footer 10 px. Thanh phần cứng ở cuối trang với RAM và Video / quota.
+- Enter trong trường mật khẩu gửi form đăng nhập Admin. Hủy và Escape đóng hộp thoại.
+- Nút Smart Audio nổi màu xanh khi AAC relay bật. Live Auto vẫn có thể nhận audio gốc của camera.
+- Home Assistant App xử lý PID 0 của MediaMTX đã dừng. Admin có thể xác minh trạng thái hiện tại và đóng tác vụ chưa xác định trước khi gửi lệnh restart mới. Backend tính thời gian chờ và hiển thị log bảo trì trong App.
+
 ## v2.9.6
 
 - Live ưu tiên video trên mobile, gom các điều khiển và phân trang. Playback đặt camera và ngày cạnh player. Sáu nhóm cấu hình giữ bản nháp khi chuyển nhóm.

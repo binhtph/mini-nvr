@@ -44,3 +44,9 @@ Use an isolated camera for this sequence:
 5. Record a test event, note settings, recreate, restore backup to a second lab instance, and verify event ownership, admin login, quota and playable recordings. Record actual hardware, digest, outcomes and timestamps.
 
 With the optional authenticated direct listener, configure Generic Camera's Still Image URL as `http://<app-host>:<direct-port>/nvr/snapshot/cam01.jpg` and its stream source as the protected HLS playlist at `/live/cam01/index.m3u8` if supported by the client, or the camera's own RTSP stream. Supply credentials in HA privately. A snapshot can wake an OnDemand source. The endpoint allows one short-lived FFmpeg capture at a time. MediaMTX upstream ports are loopback-only. The v2.9.2 candidate provides [MQTT Discovery](INTEGRATIONS.md), [Smart Live](SMART-LIVE.md) and an [event gallery](OPERATIONS.md).
+
+## Kiểm tra tác vụ restart / Restart maintenance
+
+**VI** Trong Mini NVR, mở **Hệ thống → Tổng quan**. Khi tác vụ cũ hiện **Chưa xác định**, Admin có thể bấm **Kiểm tra để mở khóa**. App xác minh tiến trình bảo trì, trạng thái dịch vụ và kho ghi trước khi đóng tác vụ cũ. Nếu MediaMTX đã dừng và kho ghi an toàn, chờ hết thời gian chờ rồi bấm **Restart MediaMTX** để khởi động nó. Xem chi tiết ở **Hệ thống → Logs → Service restart**.
+
+**EN** Open **System → Overview** in Mini NVR. For an **Unknown** maintenance job, an Admin can select **Check and unlock**. The App verifies the maintenance process, service and recording storage before closing the old job. When MediaMTX is stopped and storage is safe, wait for the cooldown and select **Restart MediaMTX** to start it. See **System → Logs → Service restart** for details.

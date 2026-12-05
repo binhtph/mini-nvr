@@ -71,6 +71,9 @@ Kiểm tra dry-run trước khi áp dụng.|Review the dry run before applying r
 Gửi cảnh báo đến webhook hoặc ntfy theo quy tắc đã bật.|Send alerts to webhook or ntfy destinations using enabled rules.
 Mặc định Live trên trình duyệt này|Live defaults for this browser
 Số ô|Tiles
+1 ô|1 tile
+4 ô|4 tiles
+8 ô|8 tiles
 Trang trước|Previous page
 Trang sau|Next page
 JPEG và HLS dùng tài khoản Viewer trên listener trực tiếp.|Use a viewer account on the direct listener for JPEG and HLS.
@@ -93,7 +96,6 @@ WebRTC đang kết nối|Connecting WebRTC
 Đang kết nối|Connecting
 Camera sẵn sàng|Cameras ready
 SD hoặc HD đang online|SD or HD is online
-Video / quota tổng|Video / total quota
 SD dùng luồng backup; HD chỉ kết nối khi cần nếu không ghi HD.|SD uses the substream. HD connects on demand unless it is recording.
 Audio thông minh|Smart Audio
 Đang đọc trạng thái…|Reading status…
@@ -419,6 +421,17 @@ Sẵn sàng|Ready
 Dịch vụ|Service
 Sẵn sàng. Chọn dịch vụ cần khởi động lại.|Ready. Select a service to restart.
 Backend chưa phản hồi; đang chờ kiểm tra. {0}|Backend unavailable. Waiting for a check. {0}
+Chưa đọc được trạng thái bảo trì.|Maintenance status is unavailable.
+Đang xử lý yêu cầu bảo trì.|A maintenance request is in progress.
+Tác vụ trước chưa rõ kết quả. Kiểm tra log bảo trì trước khi thử lại.|The previous restart could not be verified. Check the maintenance logs before retrying.
+Đang chờ hết thời gian bảo trì: còn {0} giây.|Maintenance cooldown: {0} seconds remaining.
+Kiểm tra để mở khóa|Check and unlock
+Đã kiểm tra|Acknowledged
+Đã kiểm tra dịch vụ hiện tại và đóng tác vụ chưa xác định.|Current service was checked and the unverified maintenance job was closed.
+Kiểm tra dịch vụ hiện tại và đóng tác vụ trước nếu App đã sẵn sàng?|Check the current service and close the previous job if the App is ready?
+Cần đăng nhập Admin để kiểm tra lại tác vụ bảo trì.|An Admin session is required to check maintenance.
+Chưa đọc được trạng thái dịch vụ trong App.|Could not read the service status in the App.
+Dịch vụ chưa sẵn sàng. Kiểm tra Storage Guard và log App.|Service is not ready. Check Storage Guard and the App logs.
 API bảo trì không hỗ trợ|Maintenance API unsupported
 Restart Backend? Event Engine, Playback và phiên Admin sẽ gián đoạn. Video đã lưu không bị chủ động xóa.|Restart Backend? Events, playback and the Admin session will be interrupted. Stored clips are kept.
 Restart MediaMTX? TẤT CẢ camera Live View và Recording sẽ gián đoạn. Kiểm tra mount trước khi restart.|Restart MediaMTX? Live view and recording will be interrupted for all cameras. Check storage before restarting.
@@ -517,7 +530,6 @@ Admin Login|Đăng nhập Admin
 Admin Logout|Đăng xuất Admin
 Admin confirmation|Xác nhận Admin
 Host CPU|CPU máy chủ
-Host RAM|RAM máy chủ
 CPU Temp|Nhiệt độ CPU
 SoC Temp|Nhiệt độ SoC
 Stop|Dừng
@@ -819,6 +831,7 @@ let adminPending=null;
 function adminIndicator(active){const wasActive=$('adminSession').dataset.active==='1';if(active && !wasActive && $('mqttPanel').open)queueMicrotask(()=>mqttDiscovery(undefined,true));$('adminSession').textContent=active?'Admin Logout':'Admin Login';$('adminSession').dataset.active=active?'1':'0';if(!active){$('diagnosticsOutput').textContent='Chưa chạy.';clearOperations();clearMqttForm();$('wizPass').value='';invalidatePreview();}}
 async function sessionStatus(){try{const r=await api('auth/status',{});adminIndicator(r.active);return r.active;}catch(e){adminIndicator(false);notice(e.message,true);return false;}}
 function askAdmin(){return new Promise(resolve=>{const dialog=$('adminDialog'),input=$('adminInput');input.value='';dialog.returnValue='cancel';dialog.addEventListener('close',()=>{const value=dialog.returnValue==='ok'?input.value:null;input.value='';resolve(value);},{once:true});dialog.showModal();input.focus();});}
+$('adminCancel').onclick=()=>$('adminDialog').close('cancel');
 // Existing call sites use a truthy marker only. Password goes to auth/login once; cookie is HttpOnly.
 function adminPassword(){if(adminPending)return adminPending;adminPending=(async()=>{if(await sessionStatus())return true;const value=await askAdmin();if(!value)return null;try{await api('auth/login',{adminPassword:value});if(!await sessionStatus())throw Error('Không lưu được phiên Admin (cookie bị chặn).');return true;}catch(e){notice(e.message,true);return null;}})().finally(()=>{adminPending=null;});return adminPending;}
 $('adminSession').onclick=async()=>{if(await sessionStatus()){try{await api('auth/logout',{});adminIndicator(false);notice('Đã khóa quyền Admin. Quyền xem camera vẫn giữ nguyên.');}catch(e){notice(e.message,true);}}else if(await adminPassword() && $('mqttPanel').open)await mqttDiscovery();};
@@ -1130,7 +1143,12 @@ $('mqttEnable').onclick=()=>mqttDiscovery(true);
 $('mqttDisable').onclick=()=>mqttDiscovery(false);
 setInterval(()=>{if(!document.hidden && $('mqttPanel').open && $('mqttPanel').getClientRects().length)mqttDiscovery(undefined,true);},10000);
 let audioRelay=null,audioGeneration=0,audioBusy=false;
-function updateAudioButton(){const b=$('liveAudio');b.disabled=audioBusy||!state.live||state.layout!==1||!LIVE.includes(state.cam);b.textContent=audioRelay?'Tắt audio relay':audioBusy?'Đang kiểm tra audio…':'Audio thông minh';}
+function updateAudioButton(){
+ const button=$('liveAudio');
+ button.disabled=audioBusy||!state.live||state.layout!==1||!LIVE.includes(state.cam);
+ button.textContent=audioRelay?'Tắt audio relay':audioBusy?'Đang kiểm tra audio…':'Audio thông minh';
+ button.classList.toggle('audio-active',!!audioRelay);
+}
 function stopAudioRelay(){audioGeneration++;audioBusy=false;const r=audioRelay;audioRelay=null;if(r){clearInterval(r.timer);api('audio/stop',{token:r.token}).catch(()=>{});}updateAudioButton();}
 function setLiveAudioPlaying(frame,playing){
  if(frame._liveAudioPlaying===playing)return;
@@ -1428,7 +1446,7 @@ async function refreshStatus(){if(refreshing)return;refreshing=true;try{const s=
 document.querySelectorAll('.tile-status').forEach(renderTileStatus);renderStorage(s);renderSystem(s);renderModes(s);renderEventStatus(s);renderForecast(s);renderConfig(s);}catch(e){$('liveAlert').hidden=false;$('liveAlert').textContent='Backend offline';$('apiState').textContent='Backend offline';$('apiState').className='pill bad';state.status=null;renderTemperature(null);const tempDetail=$('hostDetails').querySelector('.temperature-detail');if(tempDetail)tempDetail.replaceWith(temperatureMetric(null));document.querySelectorAll('.metric-cell').forEach(e=>e.dataset.tone='unknown');document.querySelectorAll('.camera-dot').forEach(e=>{e.className='camera-dot unknown';e.title='Backend offline · chưa xác định';e.setAttribute('aria-label',e.title);});$('liveSummary').textContent='Backend offline · trạng thái chưa xác định';document.querySelectorAll('.tile-status').forEach(renderTileStatus);notice(e.message,true);}finally{refreshing=false;}}
 function renderStorage(s){$('currentStore').textContent=s.storagePath+' · '+bytes(s.storageDisk?.free)+' · Storage Guard '+(s.storageOK?'OK':'UNSAFE');$('storagePath').textContent=s.storagePath+(s.storageOK?'':' · NOT MOUNTED');$('storageUsed').textContent=bytes(s.totalBytes);$('diskFree').textContent=bytes(s.storageDisk?.free);$('rootFree').textContent=bytes(s.rootDisk.free);$('protectedFiles').textContent=`${s.protectedCount}/${s.fileCount}`;$('hardCap').textContent=`Tối đa ${s.hardGiB} GiB (hard cap) · còn trống ${bytes(s.storageDisk?.free)}`;$('quotaStatus').textContent=s.lastQuota;$('storageBars').replaceChildren();const max=Math.max(1,...s.cameras.map(c=>c.bytes));for(const c of s.cameras){const d=document.createElement('div');d.className='storagebar';const a=document.createElement('span');a.textContent=c.label;const bar=document.createElement('div');for(let i=0;i<2;i++){const e=document.createElement('i');e.className=i?'hd':'sd';e.style.width=percent(c.streams[i].bytes,max)+'%';bar.append(e);}const v=document.createElement('span');v.textContent=bytes(c.bytes);d.append(a,bar,v);$('storageBars').append(d);}
 if(!quotaInitialized){$('totalQuota').value=quotaDrafts.get('totalQuota')??s.settings.totalGiB;$('totalQuota').max=s.hardGiB;for(const c of s.cameras){const tr=document.createElement('tr');cell(tr,c.label);cell(tr,'—').id='sdbytes-'+c.name;cell(tr,'—').id='hdbytes-'+c.name;cell(tr,'—').id='totalbytes-'+c.name;const input=document.createElement('input');input.type='number';input.min='0';input.max=s.hardGiB;input.step='0.01';input.id='quota-'+c.name;input.value=quotaDrafts.get(input.id)??c.quotaGiB;cell(tr,input);$('quotaRows').append(tr);}quotaInitialized=true;}for(const c of s.cameras){$('sdbytes-'+c.name).textContent=bytes(c.streams[0].bytes);$('hdbytes-'+c.name).textContent=bytes(c.streams[1].bytes);$('totalbytes-'+c.name).textContent=bytes(c.bytes);}}
-function renderSystem(s){const up=Math.floor(s.uptime/60);$('hostDetails').replaceChildren(hostMetric('Hostname',s.host),hostMetric('CPU',s.cpu===null?'—':s.cpu+'%',`${s.cores} logical cores`),temperatureMetric(s),hostMetric('RAM',bytes(s.ram.used),`${bytes(s.ram.available)} available / ${bytes(s.ram.total)}`),hostMetric('Swap',bytes(s.swap.used),`Total ${bytes(s.swap.total)}`),hostMetric('Load 1/5/15',s.load.map(x=>x.toFixed(2)).join(' / ')),hostMetric('Uptime',`${Math.floor(up/1440)}d ${Math.floor(up%1440/60)}h ${up%60}m`),hostMetric('Root disk free',bytes(s.rootDisk.free),`Total ${bytes(s.rootDisk.total)}`),hostMetric('Storage disk free',bytes(s.storageDisk?.free),s.storageOK?'Mounted':'MOUNT ERROR'));
+function renderSystem(s){const up=Math.floor(s.uptime/60);$('hostDetails').replaceChildren(hostMetric('RAM',bytes(s.ram.used),`${bytes(s.ram.available)} available / ${bytes(s.ram.total)}`),hostMetric('CPU',s.cpu===null?'—':s.cpu+'%',`${s.cores} logical cores`),temperatureMetric(s),hostMetric('Hostname',s.host),hostMetric('Swap',bytes(s.swap.used),`Total ${bytes(s.swap.total)}`),hostMetric('Load 1/5/15',s.load.map(x=>x.toFixed(2)).join(' / ')),hostMetric('Uptime',`${Math.floor(up/1440)}d ${Math.floor(up%1440/60)}h ${up%60}m`),hostMetric('Root disk free',bytes(s.rootDisk.free),`Total ${bytes(s.rootDisk.total)}`),hostMetric('Storage disk free',bytes(s.storageDisk?.free),s.storageOK?'Mounted':'MOUNT ERROR'));
 $('statusRows').replaceChildren();for(const c of s.cameras)for(const x of c.streams){const tr=document.createElement('tr');cell(tr,x.path);cell(tr,c.channel);cell(tr,streamState(x));cell(tr,recState(x));cell(tr,x.tracks.map(t=>typeof t==='string'?t:t.codec||'track').join(', ')||'—');const e=s.events?.cameras?.[c.name],em=['EVENT_SD','EVENT_HD','SD_EVENT_HD'].includes(c.managed);cell(tr,(e?.sourceName||'—')+' · '+eventText(c,e)+(e?.lastMotion?' · VMD '+wall(e.lastMotion):''));cell(tr,x.files);cell(tr,bytes(x.bytes));cell(tr,x.last?wall(x.last):'—');const actions=document.createElement('span');actions.className='stream-actions';if(!c.archived&&x.state!=='UNAVAILABLE'){actions.append(reconnectButton(x.path),cameraLogButton(x.path));}cell(tr,actions);$('statusRows').append(tr);}}
 let eventModeSignature='';
 function renderModes(s){const sig=JSON.stringify(s.events?.mapping||{});if(sig!==eventModeSignature){eventModeSignature=sig;modeInitialized=false;$('modeRows').replaceChildren();}if(!modeInitialized){for(const c of s.cameras){const tr=document.createElement('tr');cell(tr,c.label);cell(tr,'—').id='actual-'+c.name;cell(tr,'—').id='managed-'+c.name;const sel=document.createElement('select');sel.id='mode-'+c.name;addOptions(sel,[...(c.dynamic?[]:[['YAML','Follow YAML']]),['OFF','OFF'],['SD','SD'],...(c.hasHD?[['HD','HD'],['BOTH','Both']]:[]),...((s.events?.mapping?.[c.name]||['EVENT_SD','EVENT_HD','SD_EVENT_HD'].includes(c.managed))?[['EVENT_SD','Event SD'],...(c.hasHD?[['EVENT_HD','Event HD'],['SD_EVENT_HD','SD + Event HD']]:[])]:[])]);const draft=modeDrafts.get(sel.id);sel.value=[...sel.options].some(o=>o.value===draft)?draft:c.managed||'YAML';sel.disabled=c.archived;cell(tr,sel);const apply=button('Apply',()=>applyMode(c.name),'mode:'+c.name);apply.disabled=c.archived;cell(tr,apply);$('modeRows').append(tr);}modeInitialized=true;}for(const c of s.cameras){$('actual-'+c.name).textContent=c.archived?'ARCHIVED':actualRecordText(c,s);$('managed-'+c.name).textContent=(c.managed||'YAML')+(isEvent(c)?' · '+eventText(c,s.events?.cameras?.[c.name]):'');}$('modeStatus').textContent=s.lastMode||'Chưa có mode được Web UI quản lý.';}
@@ -1533,19 +1551,30 @@ $('changeAdmin').onclick=async()=>{const p=$('newAdminPassword').value;if(p.leng
 let serviceJobData=null,serviceBusy=false,serviceReading=false,serviceReachable=false;
 const servicePending=j=>['queued','running','unknown'].includes(j?.state);
 async function serviceApi(path,body){const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),12000);try{return await api(path,body,controller.signal);}finally{clearTimeout(timer);}}
+function serviceBlockReason(){
+ if(!serviceReachable)return 'Chưa đọc được trạng thái bảo trì.';
+ if(serviceJobData?.state==='unknown')return 'Tác vụ trước chưa rõ kết quả. Kiểm tra log bảo trì trước khi thử lại.';
+ if(serviceBusy||servicePending(serviceJobData))return 'Đang xử lý yêu cầu bảo trì.';
+ const remaining=serviceJobData?.cooldownSeconds;
+ return remaining>0?`Đang chờ hết thời gian bảo trì: còn ${remaining} giây.`:'';
+}
 function drawServiceJob(){
- const j=serviceJobData,blocked=serviceBusy||!serviceReachable||servicePending(j)||(j?.updated&&Date.now()/1000-j.updated<15);
- $('restartBackend').disabled=!!blocked;$('restartMediaMTX').disabled=!!blocked;
+ const j=serviceJobData,reason=serviceBlockReason();
+ $('restartBackend').disabled=!!reason;$('restartMediaMTX').disabled=!!reason;
+ const messageBox=$('serviceBlockReason');
+ messageBox.textContent=reason;messageBox.hidden=!reason;
+ $('serviceAcknowledge').hidden=!(serviceReachable&&j?.canAcknowledge);
+ $('serviceAcknowledge').disabled=serviceBusy;
  const backend=$('serviceBackendState'),mtx=$('serviceMtxState');backend.textContent=serviceReachable?'Online':'Chưa phản hồi';backend.className='pill '+(serviceReachable?'ok':'bad');
  const m=state.status?.api;mtx.textContent=m===true?'API online':m===false?'API offline':'Chưa xác định';mtx.className='pill '+(m===true?'ok':m===false?'bad':'');
- const names={backend:'Backend',mediamtx:'MediaMTX'},states={queued:'Đã tiếp nhận',running:'Đang xử lý',succeeded:'Thành công',failed:'Chưa thành công',unknown:'Chưa xác định',idle:'Sẵn sàng'};
+ const names={backend:'Backend',mediamtx:'MediaMTX'},states={queued:'Đã tiếp nhận',running:'Đang xử lý',succeeded:'Thành công',failed:'Chưa thành công',unknown:'Chưa xác định',acknowledged:'Đã kiểm tra',idle:'Sẵn sàng'};
  const message=j&&j.state!=='idle'?`${names[j.target]||'Dịch vụ'} · ${states[j.state]||'Chưa xác định'} — ${j.message||''}`:'Sẵn sàng. Chọn dịch vụ cần khởi động lại.';
- $('serviceJobStatus').textContent=(!serviceReachable?'Backend chưa phản hồi; đang chờ kiểm tra. ':'')+message;
+ $('serviceJobStatus').textContent=(!j||j.state==='idle') && reason?'':message;
  $('serviceJobStatus').dataset.state=j?.state||'idle';
 }
-async function refreshServiceJob(){if(serviceReading)return;serviceReading=true;try{const j=await serviceApi('system/services');if(!['idle','queued','running','succeeded','failed','unknown'].includes(j.state))throw Error('API bảo trì không hỗ trợ');serviceJobData=j;serviceReachable=true;}catch{serviceReachable=false;}finally{serviceReading=false;drawServiceJob();}}
+async function refreshServiceJob(){if(serviceReading)return;serviceReading=true;try{const j=await serviceApi('system/services');if(!['idle','queued','running','succeeded','failed','unknown','acknowledged'].includes(j.state))throw Error('API bảo trì không hỗ trợ');serviceJobData=j;serviceReachable=true;}catch{serviceReachable=false;}finally{serviceReading=false;drawServiceJob();}}
 async function restartService(target){
- if(serviceBusy||!serviceReachable||servicePending(serviceJobData))return;
+ if(serviceBlockReason())return;
  serviceBusy=true;drawServiceJob();
  try{
   const label=target==='backend'?'Backend':'MediaMTX';
@@ -1553,7 +1582,10 @@ async function restartService(target){
   const admin=await adminPassword();if(!admin)return;
   const previousId=serviceJobData?.id;let acceptedId=null;
   try{const j=await serviceApi('system/restart',{target,confirm:'RESTART '+target.toUpperCase()});if(!j.id||j.target!==target)throw Error('Không xác nhận được yêu cầu');serviceJobData=j;acceptedId=j.id;drawServiceJob();notice('Đã tiếp nhận restart '+label+'; đang chờ dịch vụ phục hồi.');}
-  catch(e){notice(e.message+' · Không gửi lại tự động; kiểm tra trạng thái tác vụ.',true);}
+  catch(e){
+   notice(e.message+' · Không gửi lại tự động; kiểm tra trạng thái tác vụ.',true);
+   if([400,403,409].includes(e.status)){await refreshServiceJob();return;}
+  }
   const until=Date.now()+240000;
   // No repeated POST even if transport dropped. In the ambiguous response case,
   // adopt only a new job of the requested target, never a previous success.
@@ -1568,6 +1600,16 @@ async function restartService(target){
   notice('Hết thời gian theo dõi restart '+label+'; kiểm tra qua SSH. Không tự gửi lại.',true);
  }finally{serviceBusy=false;drawServiceJob();}
 }
+$('serviceAcknowledge').onclick=async()=>{
+ const job=serviceJobData;
+ if(serviceBusy||!serviceReachable||!job?.canAcknowledge)return;
+ serviceBusy=true;drawServiceJob();
+ try{
+  if(!uiConfirm('Kiểm tra dịch vụ hiện tại và đóng tác vụ trước nếu App đã sẵn sàng?') || !await adminPassword())return;
+  await serviceApi('system/maintenance/acknowledge',{id:job.id,confirm:'ACKNOWLEDGE MAINTENANCE'});
+ }catch(error){notice(error.message,true);}
+ finally{await refreshServiceJob();serviceBusy=false;drawServiceJob();}
+};
 $('restartBackend').onclick=()=>restartService('backend');$('restartMediaMTX').onclick=()=>restartService('mediamtx');
 uiWrap($('restartBackend'),'service:backend');uiWrap($('restartMediaMTX'),'service:mediamtx');
 setInterval(()=>{if(state.tab==='system'&&!serviceBusy)refreshServiceJob();},3000);
