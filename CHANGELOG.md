@@ -2,6 +2,13 @@
 
 Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiểm thử và phạm vi nghiệm thu được ghi riêng theo môi trường. [TEST-RESULTS.md](TEST-RESULTS.md)
 
+## v2.9.6
+
+- Live ưu tiên video trên mobile, gom các điều khiển và phân trang. Playback đặt camera và ngày cạnh player. Sáu nhóm cấu hình giữ bản nháp khi chuyển nhóm.
+- MQTT Discovery đọc lại host, port, username và TLS trong phiên Admin. Password có chỉ báo, thao tác thay/xóa riêng và được giữ khi sửa trường khác. Đổi TLS giữ nguyên port. Installation ID, topic và entity được giữ.
+- NAS và S3 có form riêng, dùng cùng hàng đợi sao lưu hiện có. Retention và Notification Center lưu độc lập với đích video. Thêm lịch sử lần thành công và lỗi cho các lần giao nhận mới.
+- Installation, first playback, per-feature setup and recovery for all three deployments. [Tiếng Việt](docs/FEATURES.vi.md) · [English](docs/FEATURES.en.md)
+
 ## v2.9.5
 
 - MQTT Discovery đưa các entity hệ thống và camera vào cùng device Mini NVR. Giữ installation ID, `unique_id`, topic khám phá, trạng thái và availability. Tên entity mới có mã camera để phân biệt trong cùng device. [Nâng cấp và kiểm tra automation](docs/INTEGRATIONS.md#nâng-cấp-lên-v295--upgrade-to-v295)
