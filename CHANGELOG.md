@@ -2,6 +2,11 @@
 
 Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiểm thử và phạm vi nghiệm thu được ghi riêng theo môi trường. [TEST-RESULTS.md](TEST-RESULTS.md)
 
+## v2.9.8
+
+- ONVIF Wizard liệt kê lại giao diện LAN trên Standalone khi systemd chặn `AF_NETLINK`. Giữ bộ lọc IPv4 riêng và giới hạn systemd hiện có. / ONVIF Wizard restores LAN interface discovery under the existing Standalone systemd restrictions.
+- Cài mới Standalone trên Debian/Ubuntu tự cài `python3-paho-mqtt` nếu thiếu, sau khi người dùng xác nhận `FRESH`. / Standalone fresh installs add missing MQTT support after `FRESH` confirmation.
+
 ## v2.9.7
 
 - Live khôi phục tiêu đề VI/EN. Thu gọn nút 1/4/8 ô, SD/HD và phân trang. Dùng cỡ chữ nhất quán, chú thích dịu và footer 10 px. Thanh phần cứng ở cuối trang với RAM và Video / quota.

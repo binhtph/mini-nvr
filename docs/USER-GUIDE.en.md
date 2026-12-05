@@ -1,10 +1,10 @@
-# Mini NVR v2.9.7 — installation to your first recording
+# Mini NVR v2.9.8 — installation to your first recording
 
-The v2.9.7 integrations are opt-in. Take a snapshot before upgrading. [Home Assistant](INTEGRATIONS.md) · [Smart Live](SMART-LIVE.md) · [Camera, retention and video archives](OPERATIONS.md)
+The v2.9.8 integrations are opt-in. Take a snapshot before upgrading. [Home Assistant](INTEGRATIONS.md) · [Smart Live](SMART-LIVE.md) · [Camera, retention and video archives](OPERATIONS.md)
 
 [Feature guide](FEATURES.en.md) · [Tiếng Việt](USER-GUIDE.vi.md) · [README](../README.md) · [Test results](../TEST-RESULTS.md)
 
-This guide covers v2.9.7. Check the acceptance status before choosing a package for a system in use. [Releases](https://github.com/binhtph/mini-nvr/releases)
+This guide covers v2.9.8. Check the acceptance status before choosing a package for a system in use. [Releases](https://github.com/binhtph/mini-nvr/releases)
 
 ## Choose a deployment
 
@@ -24,7 +24,7 @@ Download the ZIP and `SHA256SUMS` from the same release and run the following in
 
 ```bash
 sha256sum --strict -c SHA256SUMS
-unzip mini-nvr-2.9.7.zip
+unzip mini-nvr-2.9.8.zip
 cd mini-nvr
 cat VERSION
 ```
@@ -39,6 +39,8 @@ sudo bash fresh-install.sh --project-dir "$RUNTIME_DIR"
 ```
 
 Choose a new absolute runtime directory outside the extracted ZIP, with no spaces or symlinks. Type `FRESH`, then select an empty recording directory, a hard cap and a retention period. For a separate disk, mount it first and enter an empty directory on it. Set different viewer and Admin passwords. Skip the DVR preset if you plan to add cameras individually.
+
+After `FRESH` confirmation on Debian/Ubuntu, the installer uses APT to install `python3-paho-mqtt` if the system Python cannot import Paho. Ensure that APT can reach its repositories if the package is missing. Enable and configure MQTT Discovery after signing in as Admin. [MQTT setup](INTEGRATIONS.md)
 
 Open `http://<nvr-host>:8088` in a browser. In the browser sign-in prompt, use `viewer` and the viewer password. Select **Admin Login** in the top bar and enter the Mini NVR Admin password to make changes.
 

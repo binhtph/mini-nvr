@@ -1,5 +1,11 @@
 # Kiểm thử Mini NVR
 
+## Nghiệm thu v2.9.8
+
+Baseline phát hành `v2.9.7`. Regression của mã vá trên `e2a97c3` đạt 8/8 job. Dò ONVIF đã qua lab Linux với giới hạn systemd và camera tổng hợp. Bài cài Paho trên Ubuntu 24.04 AMD64 dùng APT thật đạt các nhánh xác nhận, hủy, có sẵn thư viện và lỗi APT. [CI mã vá](https://github.com/binhtph/mini-nvr/actions/runs/47503862246) · [ONVIF](https://github.com/binhtph/mini-nvr/pull/25) · [FRESH](https://github.com/binhtph/mini-nvr/pull/26)
+
+Nghiệm thu bản phát hành dùng VM Ubuntu và image native AMD64/ARM64 cho regression, cùng VM Supervisor HAOS AMD64 cho cài, nâng cấp, restore sạch và rollback. Kết quả theo commit, checksum ZIP và digest image được ghi trong biên bản kèm release. HA1 production v2.9.8 và Supervisor HAOS ARM64 nằm ngoài đợt nghiệm thu này.
+
 ## HA1 production sau nâng cấp lên v2.9.7
 
 Ngày 05/12/2026 lúc 13:18 (GMT+7), chủ dự án cung cấp Diagnostics 1.2 Quick sau khi tự nâng cấp Standalone trên HA1. Báo cáo ghi **OVERALL: FAIL**, với **27 PASS, 13 WARN, 1 FAIL, 2 SKIP, 2 INFO**. Lỗi duy nhất được Diagnostics xếp FAIL là timeout của API trạng thái backend. Lượt đọc bổ sung sau đó lấy được trạng thái từng luồng và danh mục snapshot.
