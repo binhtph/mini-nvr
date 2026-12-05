@@ -1,4 +1,10 @@
-# Mini NVR v2.9.5
+# Mini NVR v2.9.6
+
+**Cài đặt và bản ghi đầu tiên / Install and play your first recording** · [Tiếng Việt](docs/USER-GUIDE.vi.md) · [English](docs/USER-GUIDE.en.md)
+
+**Hướng dẫn theo tính năng / Feature guide** · [Tiếng Việt](docs/FEATURES.vi.md) · [English](docs/FEATURES.en.md)
+
+Live View mở ngay lưới camera trên điện thoại. Sáu nhóm Cấu hình tách MQTT Discovery, sao lưu video, thông báo và các tùy chọn ghi hình. Live View puts cameras first on phones. Six configuration groups separate integrations, storage, alerts and recording settings.
 
 MQTT Discovery đưa trạng thái hệ thống và camera vào cùng device Mini NVR. Mỗi entity giữ nguyên định danh và topic. MQTT Discovery groups host and camera telemetry under one Mini NVR device. [Hướng dẫn MQTT và nâng cấp](docs/INTEGRATIONS.md)
 
@@ -9,8 +15,6 @@ Bản 2.9.2 bổ sung MQTT Discovery, Smart Live, Camera Wizard và lưu trữ v
 Home Assistant App hỗ trợ chọn ổ Media riêng bằng `recording_storage` và mở Mini NVR từ sidebar bằng tài khoản HA thường. The Home Assistant App supports a dedicated Media mount and sidebar access for regular HA users. [Ổ ghi và sidebar](docs/HOME-ASSISTANT.md)
 
 Docker và Home Assistant App tự bật WebRTC. Sau khi cài Standalone mới, dùng `standalone-webrtc.py` để chọn một hoặc nhiều IP LAN/VPN. Docker and the Home Assistant App enable WebRTC by default. Standalone operators can stage a WebRTC override for one or more LAN/VPN addresses. [Thiết lập WebRTC](docs/SMART-LIVE.md#standalone-trên-lanvpn)
-
-**Bắt đầu / Start here** · [Tiếng Việt](docs/USER-GUIDE.vi.md) · [English](docs/USER-GUIDE.en.md)
 
 Mini NVR gồm Standalone, Docker Compose và Home Assistant App. Hướng dẫn trên đưa người dùng từ cài đặt và đăng nhập đến phát và tải bản ghi đầu tiên. Web UI chuyển VI/EN tại chỗ, giữ phiên live và lưu ngôn ngữ riêng với theme. [Releases](https://github.com/binhtph/mini-nvr/releases)
 

@@ -21,7 +21,7 @@ with sync_playwright() as p:
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     mqtt_requests = []
-    mqtt_settings = {"port": 8883, "status": "disabled"}
+    mqtt_settings = {"port": 8883, "status": "unconfigured"}
 
     def mock(route):
         path = route.request.url.removeprefix("http://nvr.test")
@@ -34,6 +34,8 @@ with sync_playwright() as p:
             data = route.request.post_data_json
             mqtt_requests.append(data)
             mqtt_settings.update({k: v for k, v in data.items() if k != "password"})
+            if data.get("enabled"):
+                mqtt_settings.update(status="connecting", passwordSet=bool(data.get("password")) or mqtt_settings.get("passwordSet", False))
             route.fulfill(json=mqtt_settings)
         elif path.startswith("/live/"):
             route.fulfill(content_type="text/html", body="<video id='video'></video>")
@@ -78,29 +80,41 @@ with sync_playwright() as p:
     expect(page.locator("html")).to_have_attribute("lang", "vi")
     page.set_viewport_size({"width": 1440, "height": 900})
     page.locator('button[data-tab="configuration"]').click()
+    page.locator('[data-config="ha"]').click()
     page.get_by_text("Home Assistant MQTT Discovery", exact=True).click()
-    tls = page.get_by_role("checkbox", name="Dùng TLS")
+    tls = page.get_by_role("switch", name="Dùng TLS")
     port = page.locator("#mqttPort")
-    expect(tls).to_be_checked()
-    expect(port).to_have_value("8883")
+    expect(page.locator("#mqttState")).to_have_text("Chưa cấu hình")
     tls.focus()
     tls.press("Space")
-    expect(port).to_have_value("1883")
-    page.locator("#mqttHost").fill("broker.example.invalid")
-    page.locator("#mqttEnable").click()
-    expect(page.locator("#mqttState")).to_have_text("disabled")
-    assert mqtt_requests[-1]["tls"] is False and mqtt_requests[-1]["port"] == 1883
-    tls.check()
     expect(port).to_have_value("8883")
-    port.fill("8884")
-    tls.uncheck()
-    expect(port).to_have_value("8884")
-    page.locator("#mqttRead").click()
-    expect(port).to_have_value("1883")
+    port.fill("1883")
+    page.locator("#mqttHost").fill("broker.example.invalid")
+    page.locator("#mqttUser").fill("lab-account")
+    page.locator("#mqttPass").fill("temporary-fixture")
+    page.locator("#mqttEnable").click()
+    expect(page.locator("#mqttSecretState")).to_have_text("Đã lưu mật khẩu")
+    expect(page.locator("#mqttPass")).to_have_value("")
+    assert mqtt_requests[-1]["tls"] is False and mqtt_requests[-1]["port"] == 1883
+    page.reload()
+    page.locator('button[data-tab="configuration"]').click()
+    page.get_by_text("Home Assistant MQTT Discovery", exact=True).click()
+    expect(page.locator("#mqttHost")).to_have_value("broker.example.invalid")
+    expect(page.locator("#mqttUser")).to_have_value("lab-account")
     expect(tls).not_to_be_checked()
-    language.click()
-    expect(page.get_by_role("checkbox", name="Use TLS")).not_to_be_checked()
     expect(port).to_have_value("1883")
-    assert mqtt_requests[-1] == {}
+    page.locator("#mqttUser").fill("edited-account")
+    page.locator('[data-config="camera"]').click()
+    page.locator('[data-config="ha"]').click()
+    page.locator("#uiThemeButton").click()
+    page.locator('[data-theme-choice="dark"]').click()
+    page.evaluate("mqttDiscovery(undefined,true)")
+    language.click()
+    expect(page.locator("#mqttUser")).to_have_value("edited-account")
+    with page.expect_response(lambda r: r.url.endswith("/integration/mqtt") and r.request.post_data_json.get("enabled") is True):
+        page.locator("#mqttEnable").click()
+    expect(page.locator("#mqttSecretState")).to_have_text("Password saved")
+    assert mqtt_requests[-1]["username"] == "edited-account" and "password" not in mqtt_requests[-1]
+    assert "temporary-fixture" not in page.evaluate("JSON.stringify(localStorage)")
     assert not errors, errors
     print("PASS Chromium VI/EN, keyboard, live iframe identity, mobile widths, theme preference and MQTT transport")

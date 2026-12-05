@@ -54,6 +54,8 @@ def revised_config(data, old, cameras):
             for field in PRIVATE_FIELDS.intersection(target):
                 if not isinstance(target[field],str):
                     raise ValueError('Invalid destination credential or URL')
+                if field == 'secretKey' and target[field] == '' and previous.get(field):
+                    target[field] = MASK
                 if target[field]!=MASK: continue
                 if field not in previous or (field!='url' and address_changed):
                     raise ValueError('Enter credentials for the new destination')
@@ -274,11 +276,15 @@ class Advanced:
             with self.db() as db:
                 db.execute('UPDATE jobs SET state=?,attempts=?,due=?,error=? WHERE id=?',
                     (state,attempts,time.time()+min(900,5*2**attempts),type(error).__name__,job['id']))
+                db.execute('INSERT OR REPLACE INTO observed VALUES(?,?,?)',
+                           ('delivery/'+kind+'/'+job['dest']+'/error', type(error).__name__, time.time()))
                 if state=='failed' and kind=='archive':
                     self.event(db,cfg,'backup_error',json.loads(job['payload'])['path'].removesuffix('hd'))
         else:
             with self.db() as db:
                 db.execute("UPDATE jobs SET state='done',digest=?,error=NULL WHERE id=?",(digest,job['id']))
+                db.execute('INSERT OR REPLACE INTO observed VALUES(?,?,?)',
+                           ('delivery/'+kind+'/'+job['dest']+'/success', '', time.time()))
         return True
 
     def consumer(self,kind):
@@ -305,9 +311,47 @@ class Advanced:
                 self.last_error=type(error).__name__
             time.sleep(10)
 
+    def section(self, cfg, scope):
+        if scope in ('nas', 's3'):
+            return {'archives': {name: target for name, target in cfg.get('archives', {}).items()
+                                 if target['kind'] == scope}}
+        if scope == 'notifications':
+            return {'notifications': cfg.get('notifications', {})}
+        if scope == 'retention':
+            return {'retention': cfg.get('retention', []), 'autoRetention': cfg.get('autoRetention', False)}
+        raise ValueError('Unknown settings section')
+
+    def section_action(self, data):
+        scope = data.get('scope')
+        with self.nvr.lock:
+            cfg = self.config()
+            section = self.section(cfg, scope)
+            def revision(section):
+                return hashlib.sha256(json.dumps(section, sort_keys=True).encode()).hexdigest()
+            if data['action'] == 'save-section':
+                if data.get('revision') != revision(section) or data.get('confirm') != 'SAVE':
+                    raise ValueError('Reload this section before saving')
+                patch = data.get('config')
+                if not isinstance(patch, dict) or set(patch) != set(section):
+                    raise ValueError('Invalid settings section')
+                changes = revised_config(patch, cfg, self.nvr.cams)
+                if scope in ('nas', 's3'):
+                    others = {n: t for n, t in cfg.get('archives', {}).items() if t['kind'] != scope}
+                    if others.keys() & changes['archives'].keys() or any(t['kind'] != scope for t in changes['archives'].values()):
+                        raise ValueError('Destination ID already in use')
+                    changes['archives'].update(others)
+                    if len(changes['archives']) > 16:
+                        raise ValueError('Invalid destinations')
+                cfg.update(changes)
+                self.save(self.path, cfg)
+                section = self.section(cfg, scope)
+            return {'config': public_config(section), 'revision': revision(section)}
+
     def action(self,data):
         cfg=self.config()
         op=data.get('action','history')
+        if op in ('section', 'save-section'):
+            return self.section_action(data)
         if op=='bind-volume' and data.get('confirm')=='BIND':
             bind_volume(self.nvr,self.save)
             return {'bound':True}
@@ -327,8 +371,8 @@ class Advanced:
             return retention(self.nvr,cfg.get('retention',[]),apply=True)
         targets={name:t for name,t in cfg.get('notifications',{}).items() if t.get('enabled')}
         archives={name:t for name,t in cfg.get('archives',{}).items() if t.get('enabled')}
-        if op=='test-archive' and data.get('name') in archives:
-            destination(archives[data['name']]).test()
+        if op=='test-archive' and data.get('name') in cfg.get('archives', {}):
+            destination(cfg['archives'][data['name']]).test()
             return {'tested':True}
         with self.db() as db:
             if op=='test' and data.get('name') in targets:
@@ -338,6 +382,12 @@ class Advanced:
                 db.execute("UPDATE jobs SET state='queued',attempts=0,due=0 WHERE id=? AND state='failed'",(int(data['id']),))
             elif op!='history':
                 raise ValueError('Unknown operation or destination')
-            rows=db.execute('SELECT id,kind,dest,payload,state,attempts,created,digest,error FROM jobs ORDER BY id DESC LIMIT 100')
+            kind = data.get('kind')
+            if kind not in (None, 'archive', 'notify'):
+                raise ValueError('Invalid job kind')
+            rows=db.execute('SELECT id,kind,dest,payload,state,attempts,created,digest,error FROM jobs '
+                            'WHERE (? IS NULL OR kind=?) ORDER BY id DESC LIMIT 100', (kind,kind))
+            delivery = {row['name']: {'time':row['stamp'], 'error':row['value']} for row in
+                        db.execute("SELECT * FROM observed WHERE name LIKE 'delivery/%'")}
             return {'jobs':[{**dict(row),'payload':json.loads(row['payload'])} for row in rows],
-                    'notifications':list(targets),'archives':list(archives),'monitorError':self.last_error}
+                    'notifications':list(targets),'archives':list(archives),'monitorError':self.last_error, 'delivery':delivery}

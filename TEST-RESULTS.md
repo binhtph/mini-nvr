@@ -1,5 +1,17 @@
 # Kiểm thử Mini NVR
 
+## Vòng kiểm thử v2.9.6 · 05/12/2026
+
+Baseline chức năng là v2.9.5. Dữ liệu camera và broker trong các lượt thử dưới đây là fixture lab. [PR nguồn và các lượt CI](https://github.com/binhtph/mini-nvr/pull/23/checks)
+
+| Môi trường và bài kiểm tra | Kết quả | Bằng chứng |
+|---|---|---|
+| Chromium, WSL2 AMD64, Live responsive | PASS | Cùng fixture 10 camera và video tổng hợp có frame chuyển động. Mép trên tile đầu ở 360/390/768/1440 px lần lượt từ 876/861/529/374 px còn 209/204/174/131 px. Kiểm tra không tràn ngang, đổi VI/EN, theme, resize, polling, cùng phần tử video và thời gian phát tiến. Sáu nhóm cấu hình mở được ở 360 px. |
+| MQTT Discovery, hồi quy v2.9.5 và bản sửa | PASS | Chromium với API fixture tái hiện host trống khi mở form cũ dù đọc thủ công lấy lại được. Bản sửa đọc khi mở, giữ draft khi polling và chuyển nhóm. Mosquitto thật trên loopback kiểm tra thường/TLS, birth và dọn retained. Nạp lại cấu hình từ file giữ username, secret, cổng và installation ID; API chỉ báo đã lưu mật khẩu. |
+| Standalone, Ubuntu 24.04 AMD64 cô lập | PASS | CI ở commit c28a7be đã cài mới, tạo/khôi phục snapshot, nâng từ v2.9.5 và rollback bằng installer snapshot. [Regression](https://github.com/binhtph/mini-nvr/actions/runs/47452171344) |
+| NFS và S3, Ubuntu AMD64 | PASS | NFS lab và MinIO HTTPS với clip tổng hợp. Kiểm tra ghi/đọc lại, khôi phục có SHA-256, NAS chỉ đọc/mất mount và S3 offline, giữ nguyên clip local. [Image CI](https://github.com/binhtph/mini-nvr/actions/runs/47452171338) |
+| HA1 production, Safari trên thiết bị Apple, Supervisor trên HAOS ARM64 | NOT RUN | Bộ kiểm thử release chạy trên lab. Docker ARM64 và HAOS AMD64 được ghi riêng trong biên bản release theo digest. |
+
 ## Ứng viên v2.9.5
 
 Kỳ vọng nâng cấp tại chỗ từ v2.9.4 trên cùng broker. Telemetry hệ thống và camera chuyển vào device Mini NVR hiện có, giữ nguyên từng `unique_id`, topic và entity ID đã lưu trong Home Assistant. Kiểm tra riêng automation theo entity, device trigger và tham chiếu chỉ dùng device ID cũ.

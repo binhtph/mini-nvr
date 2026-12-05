@@ -2154,6 +2154,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_data({'ready':ready,'storageOK':ready},status=200 if ready else 503)
             if p=='/nvr/status': return self.send_data(self.n.status())
             if p=='/nvr/system/services': return self.send_data(service_job(self.n.cfg))
+            if p=='/nvr/gallery/settings': return self.send_data(self.n.gallery.settings())
             if p=='/nvr/gallery':
                 try:
                     rows=self.n.gallery.rows(val('camera'),epoch(val('start')),epoch(val('end')),val('provider'))
@@ -2222,9 +2223,7 @@ class Handler(BaseHTTPRequestHandler):
                         self.n.discovery.configure(data)
                 except ValueError as exc:
                     raise Problem(str(exc))
-                cfg = self.n.discovery.config()
-                return self.send_data({k:cfg.get(k) for k in ('enabled','host','port','username','id')}
-                                      | {'status':self.n.discovery.message, 'tls':cfg.get('tls', True)})
+                return self.send_data(self.n.discovery.public_settings())
             if p=='/nvr/system/diagnostics':
                 if not self.n.admin_session(self.admin_cookie(),True): raise Problem('Cần đăng nhập Admin để chạy Diagnostics.',403)
                 return self.send_data(quick_diagnostics(self.n.cfg,data,self.n))
