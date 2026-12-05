@@ -56,6 +56,8 @@ Sao lưu video|Video backup
 Chỉ sao lưu clip mới đã hoàn tất sau khi bật đích.|Newly completed clips are backed up after a destination is enabled.
 Đích đã lưu|Saved destinations
 Đích mới|New destination
+Gỡ đích|Remove destination
+Gỡ đích đã lưu? Giữ clip và lịch sử.|Remove this destination and keep clips and job history?
 Lưu thay đổi trước khi kiểm tra.|Save changes before testing.
 Bỏ thay đổi chưa lưu?|Discard unsaved changes?
 ID đã tồn tại|ID already exists
@@ -909,7 +911,7 @@ function fillTarget(panel){
    else field.value=cfg[key]||'';
  }
  opField(panel,'badge').textContent=cfg.enabled?'Đã bật':'Đã tắt';
- opField(panel,'test').disabled=!name;
+ opField(panel,'test').disabled=!name;opField(panel,'remove').disabled=!name;
  opField(panel,'result').textContent='';
  panel._dirty=false;
 }
@@ -928,7 +930,7 @@ function renderOpEditor(panel,r,selected){
  }
  opField(panel,'save').disabled=false;
 }
-async function editOperations(panel,save){
+async function editOperations(panel,save,remove=false){
  if(panel._busy || (!save && panel._dirty && !uiConfirm('Bỏ thay đổi chưa lưu?')))return;
  panel._busy=true;
  try{
@@ -937,7 +939,7 @@ async function editOperations(panel,save){
    let name=panel._name;
    const data={action:save?'save-section':'section',scope};
    if(save){
-     if(!panel._settings || !uiConfirm('Lưu quy tắc và các đích đã bật?'))return;
+     if(!panel._settings || !uiConfirm(remove?'Gỡ đích đã lưu? Giữ clip và lịch sử.':'Lưu quy tắc và các đích đã bật?'))return;
      if(panel.dataset.destEditor){
        name=panel.querySelector('[data-field=name]').value.trim();
        const targets=panel._settings.config.archives;
@@ -951,6 +953,7 @@ async function editOperations(panel,save){
          else if(field.type!=='password'||field.value)target[key]=field.value;
        }
        data.config={archives:{...targets,[name]:target}};
+       if(remove)delete data.config.archives[name];
      }else data.config=JSON.parse(opField(panel,'json').value);
      Object.assign(data,{revision:panel._settings.revision,confirm:'SAVE'});
    }
@@ -971,6 +974,7 @@ for(const panel of opsEditors){
  opField(panel,'save').onclick=()=>editOperations(panel,true);
  panel.addEventListener('input',e=>{if(!e.target.matches('[data-list]'))panel._dirty=true;});
  if(!panel.dataset.destEditor)continue;
+ opField(panel,'remove').onclick=()=>editOperations(panel,true,true);
  opField(panel,'list').onchange=()=>{
    if(panel._dirty && !uiConfirm('Bỏ thay đổi chưa lưu?'))opField(panel,'list').value=panel._name;
    else fillTarget(panel);
