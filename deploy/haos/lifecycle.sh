@@ -366,7 +366,7 @@ if $dedicated_media; then
   run_fixture "$target_ssh" reattached
   echo 'PASS selected disk reattached and previous default library still playable'
 fi
-if grep -Fxq "version: "$candidate"" "$scripts/catalog.yaml"; then
+if grep -Fxq "version: \"$candidate\"" "$scripts/catalog.yaml"; then
   run_fixture "$target_ssh" maintenance
 fi
 exit "$browser_status"
