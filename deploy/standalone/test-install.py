@@ -161,7 +161,7 @@ def exercise_snapshots(runtime):
 if __name__ == "__main__":
     candidate = Path(__file__).resolve().parents[2]
     mode = sys.argv[1]
-    if os.geteuid() != 0 or mode not in {"candidate", "baseline", "beta3", "v291", "v294","v295"}:
+    if os.geteuid() != 0 or mode not in {"candidate", "baseline", "beta3", "v291", "v294","v295", "v296"}:
         sys.exit("Requires root on a disposable VM and a candidate or configured baseline argument")
     initial = candidate if mode == "candidate" else candidate / "baseline"
     runtime = Path(tempfile.mkdtemp(prefix="mini-nvr-install-", dir="/opt")) / "runtime"
@@ -174,16 +174,16 @@ if __name__ == "__main__":
         (runtime / "recordings/preservation.fixture").write_bytes(secrets.token_bytes(128))
         expected = persisted(runtime)
         discovery = runtime / "config/mqtt-discovery.json"
-        if mode in {"v294", "v295"}:
+        if mode in {"v294", "v295", "v296"}:
             discovery.write_text(json.dumps({"enabled":False, "host":"broker.example.invalid",
                                              "port":1883, "tls":False, "id":secrets.token_hex(16)}))
             old_discovery = discovery.read_bytes()
         subprocess.run(["bash", candidate / "install.sh", "--project-dir", runtime], check=True)
         verify(runtime, candidate)
         assert persisted(runtime) == expected
-        if mode in {"v294", "v295"}:
+        if mode in {"v294", "v295", "v296"}:
             assert discovery.read_bytes() == old_discovery
-        if mode in {"beta3","v291","v294","v295"}:
+        if mode in {"beta3","v291","v294","v295", "v296"}:
             previous = (initial / "VERSION").read_text().strip()
             subprocess.run([sys.executable, runtime / "nvr-backup.py", "rollback", f"v{previous}"],
                            input="RESTORE\n", text=True, check=True)
@@ -191,5 +191,5 @@ if __name__ == "__main__":
             subprocess.run(["bash", runtime / "backend/rollback.sh", runtime / "backups/latest"], check=True)
         verify(runtime, initial)
         assert persisted(runtime) == expected
-        if mode in {"v294", "v295"}:
+        if mode in {"v294", "v295", "v296"}:
             assert discovery.read_bytes() == old_discovery

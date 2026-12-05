@@ -1,5 +1,17 @@
 # Kiểm thử Mini NVR
 
+## Ứng viên v2.9.7 · 05/12/2026
+
+Baseline v2.9.6. Test ứng viên dùng dữ liệu tổng hợp và môi trường cô lập.
+
+| Bài kiểm tra | Kết quả | Bằng chứng |
+|---|---|---|
+| UI Chromium trên WSL AMD64 | PASS | 360, 390, 768 và 1440 px. Thanh phần cứng cuối trang, Live VI/EN, cỡ chữ thống nhất, phân trang bằng bàn phím, video tiếp tục khi đổi ngôn ngữ/theme, resize và polling. |
+| Admin và Smart Audio | PASS | Chromium mock API. Enter gửi đăng nhập, Hủy và Escape đóng form. Nút đổi màu khi relay bật và trở về màu thường khi tắt. |
+| Runtime Home Assistant App AMD64, Docker fixture | PASS | Ingress giả lập có API thật, dữ liệu lab, supervisord thật. Xác minh Admin, restart Backend và MediaMTX, thời gian chờ, log bảo trì, đóng tác vụ chưa xác định và khởi động MediaMTX đã dừng. |
+| Standalone thật, Docker đa kiến trúc và Supervisor trên HAOS AMD64 | Chờ CI theo commit/tag | Xem biên bản nghiệm thu phát hành. Bao gồm nâng cấp và rollback về v2.9.6. |
+| HA1 production, HAOS ARM64 và Safari thiết bị Apple | NOT RUN | Các môi trường này ngoài lượt nghiệm thu lab. |
+
 ## Vòng kiểm thử v2.9.6 · 05/12/2026
 
 Baseline chức năng là v2.9.5. Dữ liệu camera và broker trong các lượt thử dưới đây là fixture lab. [PR nguồn và các lượt CI](https://github.com/binhtph/mini-nvr/pull/23/checks)

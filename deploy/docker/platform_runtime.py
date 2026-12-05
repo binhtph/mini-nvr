@@ -35,7 +35,7 @@ def mount_identity(mount):
         return None
 
 def log_sample(source, minutes, lines, limit, folder=Path('/run/mini-nvr')):
-    names={'mediamtx':'mediamtx','backend':'backend','webui':'webui','cron':'cleanup'}
+    names={'mediamtx':'mediamtx','backend':'backend','webui':'webui','cron':'cleanup','maintenance':'maintenance'}
     if source not in names:
         return {'ok':False,'text':'N/A in this container profile','truncated':False}
     cutoff=time.time()-60*minutes

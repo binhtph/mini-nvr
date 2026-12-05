@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 
 def check(work, port, ice_address):
@@ -51,6 +51,12 @@ def check(work, port, ice_address):
         }""", timeout=15000)
         assert 201 in requests, "Expected WHEP signaling through the Ingress prefix"
         print("PASS Supervisor Ingress: decoded WebRTC with automatically discovered ICE address", flush=True)
+
+        page.locator('#adminSession').click()
+        page.locator('#adminInput').fill((work / 'admin').read_text().strip())
+        page.locator('#adminInput').press('Enter')
+        expect(page.locator('#adminSession')).to_have_attribute('data-active','1')
+        print('PASS Supervisor Ingress: Enter submits Mini NVR Admin sign-in', flush=True)
 
         page.locator("#liveProtocol").select_option("hls")
         requests.clear()

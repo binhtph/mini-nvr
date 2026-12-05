@@ -1,10 +1,10 @@
-# Mini NVR v2.9.6 — installation to your first recording
+# Mini NVR v2.9.7 — installation to your first recording
 
-The v2.9.6 integrations are opt-in. Take a snapshot before upgrading. [Home Assistant](INTEGRATIONS.md) · [Smart Live](SMART-LIVE.md) · [Camera, retention and video archives](OPERATIONS.md)
+The v2.9.7 integrations are opt-in. Take a snapshot before upgrading. [Home Assistant](INTEGRATIONS.md) · [Smart Live](SMART-LIVE.md) · [Camera, retention and video archives](OPERATIONS.md)
 
 [Feature guide](FEATURES.en.md) · [Tiếng Việt](USER-GUIDE.vi.md) · [README](../README.md) · [Test results](../TEST-RESULTS.md)
 
-This guide covers v2.9.6. Check the acceptance status before choosing a package for a system in use. [Releases](https://github.com/binhtph/mini-nvr/releases)
+This guide covers v2.9.7. Check the acceptance status before choosing a package for a system in use. [Releases](https://github.com/binhtph/mini-nvr/releases)
 
 ## Choose a deployment
 
@@ -24,7 +24,7 @@ Download the ZIP and `SHA256SUMS` from the same release and run the following in
 
 ```bash
 sha256sum --strict -c SHA256SUMS
-unzip mini-nvr-2.9.6.zip
+unzip mini-nvr-2.9.7.zip
 cd mini-nvr
 cat VERSION
 ```
@@ -95,7 +95,7 @@ Standalone prompts for a hard cap and maximum age at first install. The default 
 ## Resume, upgrade and roll back
 
 - **Resume Standalone.** Keep the runtime and recordings. From the matching extracted release, run `sudo bash resume-install.sh --project-dir "$RUNTIME_DIR"` and type `RESUME` if the required runtime files already exist. If a marker or configuration file is missing, recover from backup or inspect the partial install before choosing a new empty directory.
-- **Upgrade Standalone from v2.9.5 or v2.8.3.1.** Make an off-host backup and check the mount, bind, running version and space. Run `sudo bash install.sh --project-dir "$RUNTIME_DIR"` from the new checksum-verified ZIP. The installer keeps MediaMTX running while it updates the backend and Web UI and creates a snapshot. Note the displayed `Backup:` path. Check the Header/Footer, Quick Diagnostics, live view, recording and Playback after the upgrade.
+- **Upgrade Standalone from v2.9.6 or v2.8.3.1.** Make an off-host backup and check the mount, bind, running version and space. Run `sudo bash install.sh --project-dir "$RUNTIME_DIR"` from the new checksum-verified ZIP. The installer keeps MediaMTX running while it updates the backend and Web UI and creates a snapshot. Note the displayed `Backup:` path. Check the Header/Footer, Quick Diagnostics, live view, recording and Playback after the upgrade.
 - **Roll back Standalone.** Select the snapshot from that upgrade. Check its `VERSION` and run `sudo bash "$RUNTIME_DIR/backend/rollback.sh" "$SNAPSHOT_DIR"`. The snapshot restores the listed files and settings. Deleted video requires a separate backup. [Deployment and rollback details](../DEPLOYMENT.md)
 - **Docker.** Stop the instance before backing up `/data`. Keep the Compose project, volume and video path when changing the image. To roll back, stop the new version, restore the corresponding configuration backup and start the previous pinned image. Check `ps`, live view, recording and Playback.
 - **Home Assistant.** Create a Mini NVR App-only backup before updating. After the update, check the version, Ingress, provider readiness, SD/EVENT HD and Playback. To roll back, open **Settings → System → Backups** and restore the App from the matching backup while the previous image is still available. [Home Assistant backups](https://www.home-assistant.io/common-tasks/general/#backups)

@@ -50,7 +50,7 @@ def main(address, secrets_dir):
             stage = "Admin login and camera registration"
             page.locator("#adminSession").click()
             page.locator("#adminInput").fill(admin)
-            page.locator('#adminForm button[value="ok"]').click()
+            page.locator("#adminInput").press("Enter")
             expect(page.locator("#adminSession")).to_have_attribute("data-active", "1")
             page.locator('[data-tab="configuration"]').click()
             stage = "Discovery form persistence and section isolation"

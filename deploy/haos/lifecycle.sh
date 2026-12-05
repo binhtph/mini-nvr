@@ -18,8 +18,8 @@ cleanup() {
 }
 trap cleanup EXIT
 candidate=${NVR_HA_VERSION:?}
-baseline=2.9.5
-baseline_digest=sha256:84bac04bf13f3f981e3adc94296322a64a694c7b8ee675ec44e42bfaf5f6611d
+baseline=2.9.6
+baseline_digest=sha256:b382089203224abdbf515903ea5d6701944c6c19308ecfcd621b5cd6a28ae632
 image=ghcr.io/binhtph/mini-nvr-ha
 source_ssh=25221
 target_ssh=25222
@@ -165,7 +165,7 @@ restore() {
   fi
 }
 
-curl -fsSL "https://raw.githubusercontent.com/binhtph/ha-addons/6b4e16f207f7f7d7c1816e066dd85d969746c44c/mini-nvr/config.yaml" > catalog.yaml
+curl -fsSL "https://raw.githubusercontent.com/binhtph/ha-addons/7fbd564a41696dc45eebaf9eb202672f2833837c/mini-nvr/config.yaml" > catalog.yaml
 ip tuntap add dev "$ice_tap" mode tap
 ice_tap_added=true
 ip addr add "$ice_host/24" dev "$ice_tap"
@@ -365,5 +365,8 @@ if $dedicated_media; then
   guest "$target_ssh" "ha apps restart '$slug' >/dev/null"
   run_fixture "$target_ssh" reattached
   echo 'PASS selected disk reattached and previous default library still playable'
+fi
+if grep -Fxq "version: \"$candidate\"" "$scripts/catalog.yaml"; then
+  run_fixture "$target_ssh" maintenance
 fi
 exit "$browser_status"

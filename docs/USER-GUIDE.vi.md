@@ -1,10 +1,10 @@
-# Mini NVR v2.9.6 — từ cài đặt đến bản ghi đầu tiên
+# Mini NVR v2.9.7 — từ cài đặt đến bản ghi đầu tiên
 
-Các tích hợp của v2.9.6 cần được quản trị viên bật. Tạo snapshot trước khi nâng cấp. [Home Assistant](INTEGRATIONS.md) · [Smart Live](SMART-LIVE.md) · [Camera, retention và backup video](OPERATIONS.md)
+Các tích hợp của v2.9.7 cần được quản trị viên bật. Tạo snapshot trước khi nâng cấp. [Home Assistant](INTEGRATIONS.md) · [Smart Live](SMART-LIVE.md) · [Camera, retention và backup video](OPERATIONS.md)
 
 [Hướng dẫn từng tính năng](FEATURES.vi.md) · [English](USER-GUIDE.en.md) · [README](../README.md) · [Kết quả kiểm thử](../TEST-RESULTS.md)
 
-Trang này hướng dẫn v2.9.6. Xem trạng thái nghiệm thu trước khi chọn gói cho máy đang vận hành. [Releases](https://github.com/binhtph/mini-nvr/releases)
+Trang này hướng dẫn v2.9.7. Xem trạng thái nghiệm thu trước khi chọn gói cho máy đang vận hành. [Releases](https://github.com/binhtph/mini-nvr/releases)
 
 ## Chọn cách chạy
 
@@ -24,7 +24,7 @@ Tải ZIP và `SHA256SUMS` từ cùng một bản phát hành rồi chạy trong
 
 ```bash
 sha256sum --strict -c SHA256SUMS
-unzip mini-nvr-2.9.6.zip
+unzip mini-nvr-2.9.7.zip
 cd mini-nvr
 cat VERSION
 ```
@@ -95,7 +95,7 @@ Standalone hỏi hard cap và tuổi tối đa lúc cài mới. Mặc định tu
 ## Cài tiếp, nâng cấp và rollback
 
 - **Standalone cài dở.** Giữ runtime và kho ghi. Từ bản giải nén đúng phiên bản, chạy `sudo bash resume-install.sh --project-dir "$RUNTIME_DIR"` và gõ `RESUME` nếu bộ tệp runtime đã đủ. Nếu báo thiếu marker hoặc tệp cấu hình, dừng để phục hồi từ backup hoặc kiểm tra phần cài dở trước khi chọn thư mục trống mới.
-- **Standalone nâng cấp từ v2.9.5 hoặc v2.8.3.1.** Chuẩn bị backup ngoài máy, xác nhận mount/bind, phiên bản và dung lượng. Chạy `sudo bash install.sh --project-dir "$RUNTIME_DIR"` từ ZIP mới đã kiểm SHA-256. Installer giữ MediaMTX chạy, cập nhật backend và Web UI, đồng thời tạo snapshot. Ghi lại đường dẫn `Backup:`. Kiểm tra phiên bản trên Header/Footer, Diagnostics Quick, live, ghi và Playback sau cài.
+- **Standalone nâng cấp từ v2.9.6 hoặc v2.8.3.1.** Chuẩn bị backup ngoài máy, xác nhận mount/bind, phiên bản và dung lượng. Chạy `sudo bash install.sh --project-dir "$RUNTIME_DIR"` từ ZIP mới đã kiểm SHA-256. Installer giữ MediaMTX chạy, cập nhật backend và Web UI, đồng thời tạo snapshot. Ghi lại đường dẫn `Backup:`. Kiểm tra phiên bản trên Header/Footer, Diagnostics Quick, live, ghi và Playback sau cài.
 - **Standalone rollback.** Chọn snapshot đúng lần nâng cấp. Kiểm tra bản `VERSION` trong snapshot và chạy `sudo bash "$RUNTIME_DIR/backend/rollback.sh" "$SNAPSHOT_DIR"`. Snapshot phục hồi tệp và cấu hình đã liệt kê; video đã bị xóa không được khôi phục. [Chi tiết triển khai và rollback](../DEPLOYMENT.md)
 - **Docker.** Dừng instance để sao lưu volume `/data`. Giữ project Compose, volume và đường dẫn video khi đổi image. Nếu rollback, dừng bản mới rồi mở image cũ theo digest cùng bản backup cấu hình tương ứng. Chạy `ps` và kiểm tra live, ghi, Playback.
 - **Home Assistant.** Tạo backup chỉ chọn Mini NVR trước khi update. Sau update kiểm tra phiên bản, Ingress, provider, SD/EVENT HD và Playback. Để rollback, mở **Settings → System → Backups**, chọn backup đúng lần cập nhật và restore chỉ App với image phiên bản cũ còn tải được. [Sao lưu Home Assistant](https://www.home-assistant.io/common-tasks/general/#backups)

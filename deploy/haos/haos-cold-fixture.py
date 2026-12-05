@@ -4,6 +4,7 @@ import json
 import subprocess
 import sys
 import os
+import secrets
 import time
 from datetime import datetime, timezone
 from http.cookies import SimpleCookie
@@ -209,6 +210,31 @@ elif mode == "dedicated-record":
     cookie = login()
     record_new()
     assert all(any((media / name).glob("*.mp4")) for name in ("cam01", "cam01hd"))
+elif mode == "maintenance":
+    cookie = login()
+    subprocess.run(["supervisorctl","-c","/opt/mini-nvr/supervisord.conf","stop","mediamtx"],
+                   check=True, capture_output=True, timeout=30)
+    assert mediamtx_stopped()
+    stamp = time.time() - 300
+    old_job = dict(id=secrets.token_hex(12),target="mediamtx",state="unknown",created=stamp,updated=stamp)
+    job_file = Path(config["state"]) / "web-service-job.json"
+    job_file.write_text(json.dumps(old_job))
+    job_file.chmod(0o600)
+    before, _ = api("/nvr/system/services")
+    assert before["canAcknowledge"] and before["state"]=="unknown"
+    result, _ = api("/nvr/system/maintenance/acknowledge",
+                    {"id":old_job["id"],"confirm":"ACKNOWLEDGE MAINTENANCE"})
+    assert result["state"]=="acknowledged" and mediamtx_stopped()
+    wait_for(lambda: api("/nvr/system/services")[0]["cooldownSeconds"]==0,
+             "waiting for cooldown after closing the old job", 30)
+    restart, _ = api("/nvr/system/restart", {"target":"mediamtx","confirm":"RESTART MEDIAMTX"})
+    def media_recovered():
+        job, _ = api("/nvr/system/services")
+        assert job["id"]==restart["id"] and job["state"] in ("queued","running","succeeded"), job
+        return job["state"]=="succeeded"
+    wait_for(media_recovered, "waiting for MediaMTX restart", 105)
+    assert not mediamtx_stopped() and ready()
+    print("PASS HAOS Supervisor lab: close an unknown job, start stopped MediaMTX and verify readiness")
 elif mode == "dedicated-play":
     assert media == Path("/media/camera/mini-nvr")
     for name in ("cam01", "cam01hd"):

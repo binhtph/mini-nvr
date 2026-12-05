@@ -128,8 +128,12 @@ def service_job(cfg):
     # Whitelist output; never return commands, paths or credentials.
     j={k:j[k] for k in ('id','target','state','created','updated','message') if k in j}
     if j.get('state') in ('queued','running') and time.time()-j.get('created',0)>SERVICE_JOB_MAX:
-        j.update(state='unknown',message='Hết thời gian theo dõi; kiểm tra systemctl / Docker trước khi thử lại.')
+        j.update(state='unknown',message='Hết thời gian theo dõi; kiểm tra trạng thái và log dịch vụ trước khi thử lại.')
     return j
+
+def service_cooldown(job):
+    return max(0, math.ceil(job.get('updated', 0) + SERVICE_JOB_COOLDOWN - time.time()))
+
 
 def service_cmd(args,timeout=8):
     # Do not use a shell or expose command output to the browser.
@@ -141,7 +145,7 @@ def queue_service_restart(cfg,data):
         raise Problem('Chỉ hỗ trợ restart backend hoặc mediamtx; cần xác nhận chính xác.')
     with _service_job_lock:
         old=service_job(cfg)
-        if old.get('state') in ('queued','running') or time.time()-old.get('updated',0)<SERVICE_JOB_COOLDOWN:
+        if old.get('state') in ('queued','running') or service_cooldown(old):
             raise Problem('Đang có tác vụ bảo trì hoặc đang trong thời gian chờ; kiểm tra trạng thái trước.',409)
         # A timed-out job must not be silently superseded while it could still run.
         if old.get('state')=='unknown':
@@ -152,7 +156,7 @@ def queue_service_restart(cfg,data):
         unit='mini-nvr-web-maintenance-'+ident
         try:
             if RUNTIME!='standalone':
-                service_cmd(['/usr/bin/supervisorctl','-c','/opt/mini-nvr/supervisord.conf','start','maintenance'])
+                service_cmd(APP_SUPERVISOR_CTL + ['start', 'maintenance'])
                 return j
             service_cmd(['/usr/bin/systemd-run','--unit='+unit,'--collect','--on-active=2s','--timer-property=AccuracySec=1s','--property=Type=oneshot','--property=TimeoutStartSec=150s','--property=UMask=0077','/usr/bin/python3',str(Path(__file__).resolve()),'--config',str(Path(cfg['_configFile']).resolve()),'--service-action',ident],8)
         except Exception as e:
@@ -162,6 +166,57 @@ def queue_service_restart(cfg,data):
             raise Problem('Chưa xác nhận được systemd đã nhận yêu cầu; xem trạng thái tác vụ, không gửi lại ngay.',503)
         print('Web maintenance queued:',target,ident,flush=True)
         return j
+
+APP_SUPERVISOR_CTL = ['/usr/bin/supervisorctl', '-c', '/opt/mini-nvr/supervisord.conf']
+
+
+def app_service_pid(target):
+    try:
+        pid = service_cmd(APP_SUPERVISOR_CTL + ['pid', target])
+    except subprocess.CalledProcessError as error:
+        # Supervisor's pid command returns LSBInitExitStatuses.NOT_RUNNING
+        # and prints 0 for a known program with no process.
+        if error.returncode == 7 and (error.stdout or '').strip() == '0':
+            return 0
+        raise
+    if not pid.isdigit():
+        raise OSError('Invalid service PID')
+    return int(pid)
+
+
+def acknowledge_app_maintenance(cfg, data):
+    if RUNTIME != 'homeassistant':
+        raise Problem('Chức năng này dành cho Home Assistant App.', 404)
+    if data.get('confirm') != 'ACKNOWLEDGE MAINTENANCE':
+        raise Problem('Cần xác nhận kiểm tra lại tác vụ bảo trì.')
+    with _service_job_lock, open(SERVICE_MAINT_LOCK, 'a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Problem('Đang có tác vụ bảo trì.', 409) from None
+        job = service_job(cfg)
+        target = job.get('target')
+        if job.get('state') != 'unknown' or not job.get('id') or job['id'] != data.get('id') or target not in SERVICE_TARGETS:
+            raise Problem('Tác vụ bảo trì đã thay đổi; tải lại trạng thái.', 409)
+        try:
+            if app_service_pid('maintenance'):
+                raise Problem('Đang có tác vụ bảo trì.', 409)
+            target_pid = app_service_pid(target)
+        except (OSError, subprocess.SubprocessError):
+            raise Problem('Chưa đọc được trạng thái dịch vụ trong App.', 503) from None
+        # A stopped MediaMTX can be started after closing the old job, provided
+        # the mount and backend are healthy. Closing the job starts no service.
+        if target_pid:
+            ready = service_health(cfg, target)
+        else:
+            ready = target == 'mediamtx' and storage_safe(cfg) and service_health(cfg, 'backend')
+        if not ready:
+            raise Problem('Dịch vụ chưa sẵn sàng. Kiểm tra Storage Guard và log App.', 409)
+        job.update(state='acknowledged', updated=time.time(),
+                   message='Đã kiểm tra dịch vụ hiện tại và đóng tác vụ chưa xác định.')
+        atomic_json(service_job_path(cfg), job)
+        return job
+
 
 def service_inspect_mtx(cfg,verify_bound=True):
     base=Path(cfg['state']).parent; root=Path(cfg['recordings']); mount=Path(cfg['mount'])
@@ -216,25 +271,29 @@ def execute_service_job(cfg,ident):
         j=service_job(cfg)
         if j.get('id')!=ident or j.get('state')!='queued' or j.get('target') not in SERVICE_TARGETS: return 2
         target=j['target']; j.update(state='running',updated=time.time(),message='Đang restart và kiểm tra phục hồi.'); atomic_json(service_job_path(cfg),j)
+        stage = 'read service state'
         try:
             if RUNTIME!='standalone':
-                ctl=['/usr/bin/supervisorctl','-c','/opt/mini-nvr/supervisord.conf']
                 if target=='mediamtx' and not storage_safe(cfg): raise Problem('Storage Guard: unsafe mount',409)
-                old=service_cmd(ctl+['pid',target])
-                service_cmd(ctl+['restart',target],45)
+                old = app_service_pid(target)
+                command = 'restart' if old else 'start'
+                stage = command + ' through supervisord'
+                service_cmd(APP_SUPERVISOR_CTL + [command, target], 45)
             elif target=='backend':
                 old=service_unit_identity(cfg)
+                stage = 'restart through systemd'
                 service_cmd(['/usr/bin/systemctl','restart','mini-nvr.service'],45)
             else:
                 d=service_inspect_mtx(cfg); old=d['State']['StartedAt']; container=d['Id']
                 if not re.fullmatch(r'[a-f0-9]{64}',container): raise Problem('Container ID không hợp lệ.',409)
+                stage = 'restart through Docker'
                 service_cmd(['/usr/bin/docker','restart','--time','10',container],45)
             deadline=time.monotonic()+75
             while time.monotonic()<deadline:
                 try:
                     if RUNTIME!='standalone':
-                        new=service_cmd(ctl+['pid',target])
-                        changed=new.isdigit() and int(new)>0 and new!=old
+                        new = app_service_pid(target)
+                        changed = new > 0 and new != old
                     elif target=='backend':
                         new=service_unit_identity(cfg)
                         changed=bool(new and new!=old and service_cmd(['/usr/bin/systemctl','is-active','mini-nvr.service'])=='active')
@@ -244,13 +303,15 @@ def execute_service_job(cfg,ident):
                         j.update(state='succeeded',message='Restart thành công; dịch vụ và API đã phục hồi. Kiểm tra camera/recording riêng.'); break
                 except Exception: pass
                 time.sleep(2)
-            else: j.update(state='unknown',message='Chưa xác nhận dịch vụ/API phục hồi trong thời gian kiểm tra; xem journal/Docker qua SSH.')
+            else: j.update(state='unknown',message='Chưa xác nhận dịch vụ/API phục hồi trong thời gian kiểm tra; xem log bảo trì và trạng thái dịch vụ.')
         except Problem as e: j.update(state='failed',message=str(e))
         except Exception as e:
-            j.update(state='unknown',message='Restart không được xác nhận; xem journal/Docker qua SSH.')
-            print('Web maintenance error:',target,ident,type(e).__name__,flush=True)
+            j.update(state='unknown',message='Restart không được xác nhận; xem log bảo trì và trạng thái dịch vụ.')
+            stamp = dt.datetime.now().astimezone().isoformat(timespec='seconds')
+            print(stamp,'Web maintenance error:',target,ident,stage,type(e).__name__,flush=True)
         j['updated']=time.time(); atomic_json(service_job_path(cfg),j)
-        print('Web maintenance result:',target,ident,j['state'],flush=True)
+        stamp = dt.datetime.now().astimezone().isoformat(timespec='seconds')
+        print(stamp,'Web maintenance result:',target,ident,j['state'],flush=True)
         return 0 if j['state']=='succeeded' else 1
 
 EVENT_MODES={'EVENT_SD','EVENT_HD','SD_EVENT_HD'}
@@ -2153,7 +2214,12 @@ class Handler(BaseHTTPRequestHandler):
                 ready=self.n.storage_ok()
                 return self.send_data({'ready':ready,'storageOK':ready},status=200 if ready else 503)
             if p=='/nvr/status': return self.send_data(self.n.status())
-            if p=='/nvr/system/services': return self.send_data(service_job(self.n.cfg))
+            if p=='/nvr/system/services':
+                job = service_job(self.n.cfg)
+                status = job | {'cooldownSeconds': service_cooldown(job)}
+                if RUNTIME == 'homeassistant' and job.get('state') == 'unknown':
+                    status['canAcknowledge'] = True
+                return self.send_data(status)
             if p=='/nvr/gallery/settings': return self.send_data(self.n.gallery.settings())
             if p=='/nvr/gallery':
                 try:
@@ -2233,6 +2299,10 @@ class Handler(BaseHTTPRequestHandler):
             if p=='/nvr/cameras/reconnect':
                 if not self.n.admin_session(self.admin_cookie(),True): raise Problem('Cần đăng nhập Admin để reconnect stream.',403)
                 return self.send_data(self.n.reconnect_stream(data))
+            if p=='/nvr/system/maintenance/acknowledge':
+                if not self.n.admin_session(self.admin_cookie(), True):
+                    raise Problem('Cần đăng nhập Admin để kiểm tra lại tác vụ bảo trì.', 403)
+                return self.send_data(acknowledge_app_maintenance(self.n.cfg, data))
             if p=='/nvr/system/restart':
                 if not self.n.admin_session(self.admin_cookie(),True): raise Problem('Cần đăng nhập Admin để restart dịch vụ.',403)
                 return self.send_data(queue_service_restart(self.n.cfg,data),status=202)

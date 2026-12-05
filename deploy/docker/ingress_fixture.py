@@ -133,3 +133,79 @@ with request(prefix+'/nvr/snapshot/cam01.jpg') as snapshot:
     data=snapshot.read()
     assert data.startswith(b'\xff\xd8') and data.endswith(b'\xff\xd9')
 print('PASS Supervisor proxy fixture: assets, admin login/logout, live HLS media, VOD, MP4 Range and snapshot')
+
+# Run only on this disposable App container, after live and playback tests.
+def maintenance_status():
+    with request(prefix+'/nvr/system/services') as response:
+        return json.load(response)
+
+old_job = maintenance_status()
+assert old_job['state']=='unknown' and old_job['canAcknowledge']
+acknowledge = prefix+'/nvr/system/maintenance/acknowledge'
+body = {'id':old_job['id'],'confirm':'ACKNOWLEDGE MAINTENANCE'}
+try:
+    request(acknowledge,body)
+    raise AssertionError('Unlock requires Mini NVR Admin')
+except HTTPError as error:
+    assert error.code == 403
+    error.close()
+with request(prefix+'/nvr/auth/login',{'adminPassword':password}) as response:
+    cookies=SimpleCookie()
+    cookies.load(response.headers['Set-Cookie'])
+    token=cookies['nvr_admin']
+    admin={'Cookie':f'{token.key}={token.value}'}
+try:
+    request(acknowledge,{**body,'id':'other-job'},admin)
+    raise AssertionError('Unlock must use the current job ID')
+except HTTPError as error:
+    assert error.code == 409
+    error.close()
+with request(acknowledge,body,admin) as response:
+    closed=json.load(response)
+    assert closed['state']=='acknowledged' and closed['id']==old_job['id']
+for _ in range(20):
+    status=maintenance_status()
+    assert status['state']=='acknowledged' and 'canAcknowledge' not in status
+    if status['cooldownSeconds']==0:
+        break
+    time.sleep(1)
+else:
+    raise AssertionError('Cooldown after maintenance check did not expire')
+print('PASS App Ingress fixture: verified MediaMTX and closed an unknown job as Admin')
+for target in ('backend','mediamtx'):
+    action = {'target':target,'confirm':'RESTART '+target.upper()}
+    try:
+        request(prefix+'/nvr/system/restart',action)
+        raise AssertionError('Restart requires Mini NVR Admin')
+    except HTTPError as error:
+        assert error.code == 403
+        error.close()
+    with request(prefix+'/nvr/auth/login',{'adminPassword':password}) as response:
+        cookies=SimpleCookie()
+        cookies.load(response.headers['Set-Cookie'])
+        session=cookies['nvr_admin']
+    with request(prefix+'/nvr/system/restart',action,{'Cookie':f'{session.key}={session.value}'}) as response:
+        assert response.status == 202
+        job_id = json.load(response)['id']
+    deadline = time.monotonic() + 120
+    while time.monotonic() < deadline:
+        try:
+            job = maintenance_status()
+        except HTTPError as error:
+            assert error.code in (502,503,504)
+            error.close()
+        else:
+            assert job['id']==job_id and job['target']==target
+            assert job['state'] in ('queued','running','succeeded'), job
+            if job['state']=='succeeded' and job['cooldownSeconds']==0:
+                print(f'PASS App Ingress fixture: authenticated {target} restart, recovery and cooldown',flush=True)
+                break
+        time.sleep(1)
+    else:
+        raise AssertionError(f'{target} restart did not recover before the fixture deadline')
+
+with request(prefix+'/nvr/system/logs',{'source':'maintenance'}, {'Cookie':f'{session.key}={session.value}'}) as response:
+    log, = json.load(response)['sections']
+    assert log['ok'] and 'Web maintenance result: mediamtx' in log['text']
+    assert 'Web maintenance result: backend' in log['text']
+print('PASS App Ingress fixture: maintenance results available in Admin Logs')
