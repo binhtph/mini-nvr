@@ -2154,6 +2154,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_data({'ready':ready,'storageOK':ready},status=200 if ready else 503)
             if p=='/nvr/status': return self.send_data(self.n.status())
             if p=='/nvr/system/services': return self.send_data(service_job(self.n.cfg))
+            if p=='/nvr/gallery/settings': return self.send_data(self.n.gallery.settings())
             if p=='/nvr/gallery':
                 try:
                     rows=self.n.gallery.rows(val('camera'),epoch(val('start')),epoch(val('end')),val('provider'))

@@ -34,3 +34,41 @@ export AWS_CA_BUNDLE="$work/tls/public.crt"
 for attempt in {1..40}; do curl -fsS --cacert "$AWS_CA_BUNDLE" "$NVR_S3_URL/minio/health/live" >/dev/null 2>&1 && break; sleep 1; done
 ffmpeg -loglevel error -f lavfi -i testsrc2=size=160x96:rate=10 -t 2 -threads 1 -c:v libx264 "$work/clip.mp4"
 PYTHONPATH=nvr_features python3 deploy/docker/test-archive.py "$work/clip.mp4" "$work/mount" "$work/nas"
+
+original=$(sha256sum "$work/clip.mp4")
+sudo mount -o remount,ro "$work/mount"
+export NVR_TEST_NAS="$work/mount" NVR_TEST_SOURCE="127.0.0.1:$work/nas"
+reject_nas() {
+  PYTHONPATH=nvr_features python3 - <<'PY'
+import os
+from archive import NAS
+try:
+    NAS({'mount':os.environ['NVR_TEST_NAS'],'source':os.environ['NVR_TEST_SOURCE']}).test()
+except OSError:
+    pass
+else:
+    raise AssertionError('Unsafe NAS accepted')
+PY
+}
+reject_nas
+sudo umount "$work/mount"
+reject_nas
+test -z "$(ls -A "$work/mount")"
+kill "$minio_pid"
+wait "$minio_pid" || true
+minio_pid=
+PYTHONPATH=nvr_features python3 - <<'PY'
+import os
+from archive import S3
+from botocore.exceptions import EndpointConnectionError
+target = S3(dict(bucket='nvr-fixture',region='us-east-1',endpoint=os.environ['NVR_S3_URL'],
+                 accessKey=os.environ['MINIO_ROOT_USER'],secretKey=os.environ['MINIO_ROOT_PASSWORD']))
+try:
+    target.test()
+except EndpointConnectionError:
+    pass
+else:
+    raise AssertionError('Offline S3 accepted')
+PY
+test "$(sha256sum "$work/clip.mp4")" = "$original"
+echo 'PASS read-only NAS, missing mount and offline S3 preserve the local fixture clip'

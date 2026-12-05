@@ -28,6 +28,27 @@ def run(root):
     inactive={'archives':{'objects':{'kind':'s3','enabled':False,'endpoint':'https://s3.example.invalid',
               'bucket':'nvr','region':'us-east-1','accessKey':'','secretKey':''}}}
     assert revised_config(inactive,{},{})==inactive
+    def save(path, cfg):
+        path.write_text(json.dumps(cfg))
+        path.chmod(0o600)
+    scopes = Advanced(SimpleNamespace(state=root, cams={}, lock=threading.RLock()), None, save)
+    inactive['archives']['objects'].update(accessKey='fixture-id',secretKey='fixture-key')
+    save(scopes.path, {**inactive, **old})
+    form = scopes.action({'action':'section','scope':'s3'})
+    assert 'fixture-key' not in json.dumps(form)
+    form['config']['archives']['objects']['secretKey'] = ''
+    form['config']['archives']['objects']['region'] = 'lab-region'
+    update = dict(form,action='save-section',scope='s3',confirm='SAVE')
+    scopes.action(update)
+    persisted = scopes.config()
+    assert persisted['notifications']==old['notifications']
+    assert persisted['archives']['objects']['secretKey']=='fixture-key'
+    try:
+        scopes.action(update)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError('A stale draft overwrote a newer revision')
     received=[]
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args):

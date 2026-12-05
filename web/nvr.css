@@ -75,3 +75,38 @@ button,.btn,select,input{background:var(--control);border-color:var(--line);bord
 #uiLanguage [data-lang]{color:var(--muted)}
 #uiLanguage [data-lang].active{color:var(--text);font-weight:700}
 @media(max-width:420px){.app-header .headstatus{flex-wrap:wrap}.app-header #adminSession{max-width:100%}}
+
+/* Keep player controls and frames in normal flow across viewport changes. */
+.live-toolbar,.config-tabs,#livePager{display:flex;align-items:center;gap:.3rem}
+.live-toolbar{margin-bottom:.65rem;flex-wrap:wrap}
+.live-toolbar button,.live-toolbar select,.config-tabs button{min-height:40px}
+.live-toolbar button[data-layout]{min-width:40px}
+.live-toolbar .live-protocol{margin:0;min-width:0}
+.live-toolbar #livePager{margin:0 0 0 auto;white-space:nowrap}
+#livePager button{font-size:20px;line-height:1;min-width:44px}
+#livePager[hidden],.config-picker,[data-config-panel][hidden]{display:none}
+.live-panel .camgrid{margin-top:.6rem}
+.live-panel #liveHint{font-size:.88em;font-style:italic;color:var(--muted)}
+.live-panel #liveAlert{margin:.4rem 0;padding:.4rem .6rem}
+.config-tabs{flex-wrap:wrap;margin-bottom:.8rem}
+.config-tabs [aria-pressed=true]{background:var(--info-bg);color:var(--blue);border-color:currentColor}
+[data-editor] textarea{width:100%;box-sizing:border-box;font-family:monospace}
+[data-dest-editor] fieldset{min-width:0;margin:.5rem 0 0;border:0;padding:0}
+[data-config-panel] p,[data-jobs] td{overflow-wrap:anywhere}
+#mqttTls{appearance:none;width:2.5rem;height:1.45rem;border:1px solid var(--muted);border-radius:1rem;background:var(--sub);cursor:pointer;position:relative;vertical-align:middle}
+#mqttTls::after{content:"";position:absolute;left:.17rem;top:.17rem;width:.95rem;height:.95rem;border-radius:50%;background:var(--muted)}
+#mqttTls:checked{background:var(--blue)}
+#mqttTls:checked::after{left:1.25rem;background:white}
+#apiState{display:inline-block}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media(max-width:680px){
+ .live-panel{padding:8px}
+ .live-toolbar{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px}
+ .live-toolbar button,.live-toolbar select{min-height:44px;padding:2px 4px;margin:0;min-width:0;width:100%}
+ .live-toolbar #liveAudio{white-space:normal;line-height:1.1;font-size:11px}
+ .live-toolbar #livePager{grid-column:span 2;margin:0;gap:2px;justify-content:flex-end}
+ .live-toolbar #livePager button{width:44px;min-width:44px}
+ .config-tabs{display:none}
+ .config-picker{display:flex;gap:.35rem;margin-bottom:.65rem}
+ .config-picker select{min-height:44px;max-width:100%}
+}
