@@ -2,6 +2,10 @@
 
 Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiểm thử và phạm vi nghiệm thu được ghi riêng theo môi trường. [TEST-RESULTS.md](TEST-RESULTS.md)
 
+## v2.9.10.1
+
+- FRESH Standalone tự cài thư viện Google Drive, S3-compatible và SMB 3 sau khi xác nhận và kiểm tra kho ghi. Host Standalone đã cài có tùy chọn bổ sung thư viện. / Standalone FRESH installs archive provider dependencies. Existing installations can opt in.
+
 ## v2.9.10
 
 - Sửa Google Drive qua HA Ingress bằng callback HTTPS cùng nguồn tại /local/. Mục Google Drive có link tải tệp callback và hướng dẫn cài. Giữ luồng cấp quyền trên listener trực tiếp. / HA Ingress OAuth includes a callback file download and setup instructions.

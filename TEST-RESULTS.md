@@ -107,6 +107,10 @@ Lab cục bộ dùng Mini NVR `2.9.8` từ ứng viên PR #28 và image ID `sha2
 - **PASS · Google Drive thật, Docker AMD64/WSL2.** Adapter ứng viên dùng phiên OAuth lab đã có và thư mục thử riêng. Hai clip tổng hợp vào `cam01/` và `cam01hd/`, 31.359 byte mỗi clip. SHA-256 đọc lại khớp `8998d5f604e2c5cece5c53d3c457afe36eb1f09e078d1db5ce63a0d812827c04`. Range 128 byte khớp clip local. Khởi tạo lại backend và thử lại giữ nguyên ID, mỗi thư mục còn đúng một clip thử.
 - Mốc nâng cấp và rollback là `v2.9.8`. CI chạy FRESH trên máy sạch và kiểm tra hủy, quota thiếu dung lượng, quota không hợp lệ và từ chối thay thế runtime đang hoạt động. Docker Compose và Supervisor dùng manifest baseline đã pin theo digest.
 
+## Kiểm thử v2.9.10.1
+
+- PASS trong container Debian 12 và Ubuntu 24.04 AMD64, cài các thư viện thật và nhận diện NAS, S3, SMB, Drive. Debian xác nhận chạy lại trình cài dependency thành công. CI kiểm thử FRESH và rollback trên VM riêng.
+
 ## Kiểm thử bản vá v2.9.10
 
 ### Hậu kiểm v2.9.9 · Callback Google Drive trên HAOS
