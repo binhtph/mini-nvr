@@ -17,6 +17,7 @@ from unittest.mock import patch
 
 from nvr_features.advanced import Advanced
 from nvr_features.archive_catalog import leased, storage_identity
+from nvr_features.archive_drive import API, FOLDER, UPLOAD
 from server import Handler, Server, atomic_json
 
 
@@ -66,30 +67,195 @@ def test_oauth(root):
         def fetch_token(self,code,timeout):
             assert code=='once' and timeout==20
 
+    folders={}
+    create_calls=[]
+    allocations=[]
+
+    @contextlib.contextmanager
+    def drive_request(drive,method,url,*,token,**options):
+        assert token=='access-fixture'
+        if method=='GET' and url==API+'/files/generateIds':
+            allocations.append('folder123')
+            yield SimpleNamespace(json=lambda:{'ids':['folder123']})
+        elif method=='POST' and url==API+'/files':
+            folder=options['json']
+            assert folder=={'id':'folder123','name':'Mini NVR - Test Drive','mimeType':FOLDER}
+            create_calls.append(folder['id'])
+            if folder['id'] not in folders:
+                folders[folder['id']]={**folder,'capabilities':{'canAddChildren':True}}
+                raise ConnectionError('Simulated response loss after creating the folder')
+            assert 409 in options['expected']
+            yield SimpleNamespace(status_code=409)
+        else:
+            assert method=='GET' and url==API+'/files/folder123'
+            if not folders:
+                raise FileNotFoundError('Fixture folder missing or inaccessible')
+            yield SimpleNamespace(json=lambda:folders['folder123'])
+
+    def authorize(active_session=lambda session:session=='active-session'):
+        grant=ops.archive.oauth_start(name,'active-session')
+        state=parse_qs(urlsplit(grant['authorizationUrl']).query)['state'][0]
+        ops.archive.oauth_finish(state,'once',grant['_oauthCookie'],active_session)
+
     with patch('nvr_features.archive_manager.provider_kinds',return_value=['drive']), \
          patch('nvr_features.archive_drive.oauth_flow',return_value=FakeFlow()), \
          patch('nvr_features.archive_drive.Drive.account',return_value={'user':{'permissionId':'lab','emailAddress':'fixture@example.invalid'}}), \
-         patch('nvr_features.archive_drive.Drive.create_folder',return_value={'id':'folder123','name':'NVR'}):
+         patch('nvr_features.archive_drive.Drive.request',autospec=True,side_effect=drive_request):
         name=ops.archive.save_target('',original)['id']
-        grant=ops.archive.oauth_start(name,'active-session')
-        state=parse_qs(urlsplit(grant['authorizationUrl']).query)['state'][0]
         try:
-            ops.archive.oauth_finish(state,'once',grant['_oauthCookie'],lambda session:False)
+            authorize(lambda session:False)
         except ValueError:
             pass
         else:
             raise AssertionError('OAuth completed after Admin logout')
-        grant=ops.archive.oauth_start(name,'active-session')
-        state=parse_qs(urlsplit(grant['authorizationUrl']).query)['state'][0]
-        ops.archive.oauth_finish(state,'once',grant['_oauthCookie'],lambda session:session=='active-session')
+        assert not create_calls
+        try:
+            authorize()
+        except ConnectionError:
+            pass
+        else:
+            raise AssertionError('Expected the folder creation response to be lost')
+        assert not ops.config()['archives'][name]['folderId']
+        ops=Advanced(nvr,None,atomic_json)
+        authorize()
+        assert allocations==['folder123'] and create_calls==['folder123','folder123'] and len(folders)==1
+
         target=ops.config()['archives'][name]
         assert target['accountId']=='lab' and target['folderId']=='folder123' and not target['disconnected']
+        identity=storage_identity(target)
         assert ops.archive.secrets()[target['credentialRef']]['refreshToken']=='refresh-fixture'
         assert 'refresh-fixture' not in json.dumps(ops.archive.list_settings())
         assert 'client-fixture' not in ops.path.read_text()
+        assert not target['backup_enabled']
+        ops.archive.change_state(name,'archive-resume')
+        ops.archive.save_target(name,dict(original,clientSecret='',folderId=''))
+        target=ops.config()['archives'][name]
+        assert target['backup_enabled']
+        assert storage_identity(target)==identity and target['folderId']=='folder123'
+        assert ops.archive.secrets()[target['credentialRef']]['refreshToken']=='refresh-fixture'
         ops.archive.change_state(name,'archive-disconnect')
         assert ops.config()['archives'][name]['disconnected']
         assert 'refreshToken' not in ops.archive.secrets()[target['credentialRef']]
+        authorize()
+        assert storage_identity(ops.config()['archives'][name])==identity
+        folders.clear()
+        try:
+            authorize()
+        except FileNotFoundError:
+            pass
+        else:
+            raise AssertionError('Reconnect ignored the missing linked folder')
+        assert create_calls==['folder123','folder123']
+        assert ops.config()['archives'][name]['folderId']=='folder123'
+        ops.archive.save_target(name,dict(original,clientSecret='',folderId='folder456'))
+        replacement=ops.config()['archives'][name]
+        assert replacement['folderId']=='folder456' and replacement['disconnected']
+
+
+def test_drive_stream_folders(root):
+    nvr=SimpleNamespace(state=root,cams=['cam01','cam02'],lock=threading.RLock())
+    ops=Advanced(nvr,None,atomic_json)
+    name='1'*32
+    target={'kind':'drive','managed':True,'folderId':'root-fixture','accountId':'account-fixture'}
+    namespace=name+'-'+storage_identity(target)
+    data=b'isolated Drive upload fixture'
+    digest=hashlib.sha256(data).hexdigest()
+    files={}
+    uploads={}
+    created_folders=[]
+    allocated=0
+
+    @contextlib.contextmanager
+    def request(drive,method,url,**options):
+        nonlocal allocated
+        key=url.rsplit('/',1)[-1]
+        if method=='GET' and url==API+'/files/generateIds':
+            allocated+=1
+            yield SimpleNamespace(json=lambda:{'ids':[f'item-{allocated}']})
+        elif method=='POST' and url==API+'/files':
+            folder=options['json']
+            assert folder['parents']==[target['folderId']] and folder['mimeType']==FOLDER
+            assert folder['appProperties']=={'nvr_namespace':namespace,'nvr_stream':folder['name']}
+            assert folder['id'] not in files
+            created_folders.append(folder['name'])
+            files[folder['id']]={**folder,'capabilities':{'canAddChildren':True}}
+            if len(created_folders)==1:
+                raise ConnectionError('Simulated response loss after stream folder creation')
+            yield SimpleNamespace(status_code=200,json=lambda:folder)
+        elif method=='POST' and url==UPLOAD:
+            item=options['json']
+            assert item['id'] not in files
+            uploads[item['id']]=item
+            yield SimpleNamespace(headers={'Location':UPLOAD+'/'+item['id']})
+        elif method=='PUT' and url.startswith(UPLOAD+'/'):
+            assert options['data']==data
+            item=uploads.pop(key)
+            files[key]={**item,'size':str(len(data)),'sha256Checksum':digest}
+            yield SimpleNamespace(status_code=200,headers={})
+        elif method=='GET' and url.startswith(API+'/files/'):
+            if key not in files:
+                raise FileNotFoundError('Fixture does not exist')
+            if options['params'].get('alt')=='media':
+                if 'Range' in options.get('headers',{}):
+                    assert options['headers']['Range']=='bytes=2-9'
+                    yield SimpleNamespace(headers={'Content-Range':f'bytes 2-9/{len(data)}'},raw=BytesIO(data[2:10]))
+                else:
+                    yield SimpleNamespace(raw=BytesIO(data))
+            else:
+                yield SimpleNamespace(json=lambda:files[key])
+        elif method=='DELETE' and url.startswith(API+'/files/'):
+            assert files[key].get('mimeType')!=FOLDER
+            del files[key]
+            yield SimpleNamespace(status_code=204)
+        else:
+            raise AssertionError(f'Unexpected Drive fixture operation {method} {url}')
+
+    def upload(job_id,path,recording):
+        job={'kind':'archive','id':job_id,'payload':json.dumps({'path':path})}
+        return ops.archive.backend(name,target,job).put(BytesIO(data),digest,recording)
+
+    def folder_name(locator):
+        return files[files[locator['key']]['parents'][0]]['name']
+
+    with patch('nvr_features.archive_drive.Drive.request',autospec=True,side_effect=request):
+        legacy_id='legacy-file'
+        legacy_recording='f'*32
+        files[legacy_id]={'id':legacy_id,'parents':[target['folderId']],'size':str(len(data)),
+                          'sha256Checksum':digest,'appProperties':{
+                              'nvr_namespace':namespace,'nvr_recording':legacy_recording}}
+        ops.archive.reserve_drive_id('archive-drive-id/1',lambda:legacy_id)
+        assert upload(1,'cam01',legacy_recording)=={'key':legacy_id} and not created_folders
+        try:
+            upload(2,'cam01','a'*32)
+        except ConnectionError:
+            pass
+        else:
+            raise AssertionError('Expected the first folder creation response to be lost')
+        ops=Advanced(nvr,None,atomic_json)
+        first=upload(2,'cam01','a'*32)
+        assert upload(2,'cam01','a'*32)==first
+        second=upload(3,'cam01','b'*32)
+        hd=upload(4,'cam01hd','c'*32)
+        other=upload(5,'cam02','d'*32)
+        assert [folder_name(clip) for clip in (first,second,hd,other)]==['cam01','cam01','cam01hd','cam02']
+        assert created_folders==['cam01','cam01hd','cam02']
+        assert files[first['key']]['parents']==files[second['key']]['parents']
+        reader=ops.archive.backend(name,target)
+        for recording,locator in ((legacy_recording,{'key':legacy_id}),('a'*32,first),('c'*32,hd)):
+            with reader.media(recording,digest,locator,2,8,len(data)) as stream:
+                assert stream.read()==data[2:10]
+        folder=files[first['key']]['parents'][0]
+        files[folder]['parents']=['unrelated-folder']
+        try:
+            reader.delete('a'*32,digest,first,'permanent')
+        except OSError:
+            pass
+        else:
+            raise AssertionError('Archive deletion accepted a relocated stream folder')
+        assert first['key'] in files
+        files[folder]['parents']=[target['folderId']]
+        reader.delete('a'*32,digest,first,'permanent')
+        assert first['key'] not in files and folder in files and legacy_id in files and second['key'] in files
 
 
 def test(root):
@@ -204,5 +370,8 @@ if __name__=='__main__':
         test(Path(directory))
     with tempfile.TemporaryDirectory() as directory:
         test_oauth(Path(directory))
+    with tempfile.TemporaryDirectory() as directory:
+        test_drive_stream_folders(Path(directory))
     print('PASS old jobs, three destinations, stalled NAS, lost upload response, recovery, remote-only Range/playback, fallback, concurrent readers and scoped deletion')
     print('PASS Drive callback rejects logout, binds browser state and isolates credentials (mock provider)')
+    print('PASS Drive SD/HD paths, durable folder reuse, legacy root clip playback and folder-scoped deletion (mock provider)')

@@ -169,10 +169,13 @@ class Advanced:
                     CREATE TABLE IF NOT EXISTS jobs (
                       id INTEGER PRIMARY KEY, jobkey TEXT UNIQUE, kind TEXT, dest TEXT, endpoint TEXT,
                       payload TEXT, state TEXT DEFAULT 'queued', attempts INTEGER DEFAULT 0,
-                      due REAL DEFAULT 0, created REAL, digest TEXT, error TEXT);
+                      due REAL DEFAULT 0, created REAL, digest TEXT, error TEXT,
+                      history_hidden INTEGER NOT NULL DEFAULT 0);
                     CREATE INDEX IF NOT EXISTS jobs_due ON jobs(state,due,id);
                     CREATE TABLE IF NOT EXISTS observed (name TEXT PRIMARY KEY,value TEXT,stamp REAL);
                         """)
+                        if not any(column['name']=='history_hidden' for column in conn.execute('PRAGMA table_info(jobs)')):
+                            conn.execute('ALTER TABLE jobs ADD COLUMN history_hidden INTEGER NOT NULL DEFAULT 0')
                         migrate(conn)
                         conn.execute("UPDATE jobs SET state='queued' WHERE state='running'")
                         conn.commit()
@@ -524,20 +527,32 @@ class Advanced:
         if op=='test-archive' and data.get('name') in cfg.get('archives', {}):
             destination(cfg['archives'][data['name']]).test()
             return {'tested':True}
+        kind = data.get('kind')
+        if kind not in (None, 'archive', 'notify'):
+            raise ValueError('Invalid job kind')
         with self.db() as db:
             if op=='test' and data.get('name') in targets:
                 name=data['name']
                 self.enqueue(db,'notify',name,targets[name],{'type':'test','camera':'','time':int(time.time())},str(time.time_ns()))
             elif op=='retry':
                 db.execute("UPDATE jobs SET state='queued',attempts=0,due=0 WHERE id=? AND state='failed'",(int(data['id']),))
+            elif op=='hide-history':
+                job_id=data.get('id')
+                if kind!='archive' or data.get('confirm')!='HIDE' or type(job_id) is not int or not 0<job_id<2**63:
+                    raise ValueError('Confirm removal from backup history')
+                # Retain the job and its deduplication key when removing it from the UI.
+                db.execute("""UPDATE jobs SET history_hidden=1
+                              WHERE id=? AND (kind='archive' OR kind LIKE 'archive-%')
+                              AND state IN ('done','cancelled')""",(job_id,))
             elif op!='history':
                 raise ValueError('Unknown operation or destination')
-            kind = data.get('kind')
-            if kind not in (None, 'archive', 'notify'):
-                raise ValueError('Invalid job kind')
             rows=db.execute('SELECT id,kind,dest,payload,state,attempts,created,digest,error FROM jobs '
-                            "WHERE (? IS NULL OR kind=? OR (?='archive' AND kind LIKE 'archive-%')) ORDER BY id DESC LIMIT 100", (kind,kind,kind))
+                            "WHERE history_hidden=0 AND (? IS NULL OR kind=? OR (?='archive' AND kind LIKE 'archive-%')) "
+                            'ORDER BY id DESC LIMIT 100', (kind,kind,kind))
             delivery = {row['name']: {'time':row['stamp'], 'error':row['value']} for row in
                         db.execute("SELECT * FROM observed WHERE name LIKE 'delivery/%'")}
+            metadata=[{'id':name,'label':target.get('label') or name,'kind':target['kind']}
+                      for name,target in cfg.get('archives',{}).items()]
             return {'jobs':[{**dict(row),'payload':json.loads(row['payload'])} for row in rows],
-                    'notifications':list(targets),'archives':list(archives),'monitorError':self.last_error, 'delivery':delivery}
+                    'notifications':list(targets),'archives':list(archives),'archiveDestinations':metadata,
+                    'monitorError':self.last_error,'delivery':delivery}

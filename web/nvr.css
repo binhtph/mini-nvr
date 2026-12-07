@@ -104,10 +104,17 @@ button,.btn,select,input{background:var(--control);border-color:var(--line);bord
 [data-editor] textarea{width:100%;box-sizing:border-box;font-family:monospace}
 [data-dest-editor] fieldset{min-width:0;margin:.5rem 0 0;border:0;padding:0}
 [data-config-panel] p,[data-jobs] td{overflow-wrap:anywhere}
-#mqttTls{appearance:none;width:2.5rem;height:1.45rem;border:1px solid var(--muted);border-radius:1rem;background:var(--sub);cursor:pointer;position:relative;vertical-align:middle}
-#mqttTls::after{content:"";position:absolute;left:.17rem;top:.17rem;width:.95rem;height:.95rem;border-radius:50%;background:var(--muted)}
-#mqttTls:checked{background:var(--blue)}
-#mqttTls:checked::after{left:1.25rem;background:white}
+input[type=checkbox]{appearance:none;inline-size:2.25rem;min-inline-size:2.25rem;block-size:1.25rem;min-block-size:1.25rem;flex:none;margin:0;padding:0;border:1px solid var(--muted);border-radius:1rem;background-color:var(--sub);background-image:radial-gradient(circle,#fff 0 59%,transparent 62%);background-size:1.08rem 1.08rem;background-position:.04rem center;background-repeat:no-repeat;cursor:pointer}
+input[type=checkbox]:checked{background-color:var(--green);border-color:var(--green);background-position:calc(100% - .04rem) center}
+input[type=checkbox]:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+input[type=checkbox]:disabled{opacity:.55;cursor:not-allowed}
+@media(prefers-reduced-motion:no-preference){input[type=checkbox]{transition:background-position .14s ease,background-color .14s ease}}
+@media(forced-colors:active){input[type=checkbox]{appearance:auto}}
+label:has(>input[type=checkbox]){display:flex;flex-direction:row;align-items:center;gap:.45rem;min-block-size:44px}
+button:is(.danger,[data-remove]){color:var(--red);background:var(--bad-bg);border-color:color-mix(in srgb,var(--red) 45%,var(--line))}
+button:is(.danger,[data-remove])::before{content:"";display:inline-block;inline-size:.8em;block-size:.8em;margin-inline-end:.45em;vertical-align:-.025em;background:linear-gradient(45deg,transparent 43%,currentColor 44% 56%,transparent 57%),linear-gradient(-45deg,transparent 43%,currentColor 44% 56%,transparent 57%)}
+[data-jobs=archive] td:nth-child(2){white-space:normal;min-inline-size:9rem}
+[data-jobs=archive] [data-target]{max-inline-size:100%}
 #apiState{display:inline-block;font-size:inherit;padding:2px 5px}
 #apiState.bad{font-size:var(--type-note)}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -143,10 +150,12 @@ button,.btn,select,input{background:var(--control);border-color:var(--line);bord
 .archive-options{margin-block:.5rem}
 #archiveDestinations p[role=status]:empty{display:none}
 .archive-destination [data-dest-editor] fieldset{border:0;margin:0;padding:0;min-inline-size:0}
-.archive-form label:has(input[type=checkbox]){flex-direction:row;align-items:center;min-block-size:44px}
-.archive-form input[type=checkbox]{inline-size:1.2em;min-block-size:1.2em}
 .archive-form select:not([name]){max-inline-size:min(100%,24rem)}
 .archive-oauth-import{position:relative;align-self:flex-end;white-space:normal}
 .archive-oauth-import input{position:absolute;inset:0;inline-size:100%;opacity:0;cursor:pointer}
 .archive-oauth-import:focus-within{outline:2px solid var(--blue);outline-offset:2px}
 .archive-oauth-result{overflow-wrap:anywhere}
+.archive-drive-account{display:flex;align-items:center;gap:.4rem}
+.archive-drive-account>span{min-inline-size:0;overflow-wrap:anywhere}
+button.archive-drive-disconnect{display:inline-grid;place-items:center;min-inline-size:2.5rem;min-block-size:2.5rem;flex:none;padding:0}
+button.archive-drive-disconnect::before{margin-inline-end:0}

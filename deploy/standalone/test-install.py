@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import secrets
 import shutil
 import subprocess
@@ -166,37 +167,59 @@ def exercise_snapshots(runtime):
 if __name__ == "__main__":
     candidate = Path(__file__).resolve().parents[2]
     mode = sys.argv[1]
-    if os.geteuid() != 0 or mode not in {"candidate", "baseline", "beta3", "v291", "v294", "v295", "v296", "v297"}:
+    if os.geteuid() != 0 or mode not in {"candidate", "baseline", "beta3", "v291", "v294", "v295", "v296", "v297", "v298"}:
         sys.exit("Requires root on a disposable VM and a candidate or configured baseline argument")
     initial = candidate if mode == "candidate" else candidate / "baseline"
     runtime = Path(tempfile.mkdtemp(prefix="mini-nvr-install-", dir="/opt")) / "runtime"
     if mode == "candidate":
+        quota = runpy.run_path(str(candidate / "deploy/standalone/fresh-storage.py"))
+        gib = quota["GIB"]
+        free = quota["available_bytes"]
+        default = quota["default_cap"]
+        assert str(default(free(3 * gib + gib // 2, 4 * gib, True), True)) == "0.5"
+        assert str(default(free(3 * gib, 8 * gib, False), False)) == "6"
+        assert str(default(free(4 * gib, 40 * gib, False), False)) == "20"
+        for available in (free(3 * gib - 1, 40 * gib, False), free(4 * gib, 2 * gib + 1, False)):
+            try:
+                default(available, False)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("The installer accepted a volume below its free-space reserve")
         paho_before = paho_available()
         cancelled = subprocess.run(["bash", candidate / "fresh-install.sh", "--project-dir", runtime],
                                    input="CANCEL\n", text=True, capture_output=True, timeout=30)
         assert cancelled.returncode == 1 and "Fresh install: creates" in cancelled.stdout
         assert not runtime.exists() and paho_available() == paho_before
+        invalid = subprocess.run(["bash", candidate / "fresh-install.sh", "--project-dir", runtime],
+                                 input="FRESH\n\nNaN\n\n", text=True, capture_output=True, timeout=30)
+        assert invalid.returncode == 1 and "Invalid hard cap" in invalid.stderr
+        assert not runtime.exists() and paho_available() == paho_before
     fresh(initial, runtime)
     verify(runtime, initial)
     if mode == "candidate":
         assert paho_available(), "Fresh installer did not make Paho available to the system Python"
-        print("PASS cancelled fresh install leaves Paho unchanged; confirmed install has Paho")
+        unrelated = runtime.with_name("other-runtime")
+        refused = subprocess.run(["bash", candidate / "fresh-install.sh", "--project-dir", unrelated],
+                                 input="FRESH\n", text=True, capture_output=True, timeout=30)
+        assert refused.returncode == 1 and "Existing Mini NVR" in refused.stderr and not unrelated.exists()
+        print("PASS FRESH quota, cancellation, invalid quota and existing-instance refusal; confirmed install has Paho")
         exercise_webrtc(candidate, runtime)
         exercise_snapshots(runtime)
     if mode != "candidate":
         (runtime / "recordings/preservation.fixture").write_bytes(secrets.token_bytes(128))
         expected = persisted(runtime)
         discovery = runtime / "config/mqtt-discovery.json"
-        if mode in {"v294", "v295", "v296", "v297"}:
+        if mode in {"v294", "v295", "v296", "v297", "v298"}:
             discovery.write_text(json.dumps({"enabled":False, "host":"broker.example.invalid",
                                              "port":1883, "tls":False, "id":secrets.token_hex(16)}))
             old_discovery = discovery.read_bytes()
         subprocess.run(["bash", candidate / "install.sh", "--project-dir", runtime], check=True)
         verify(runtime, candidate)
         assert persisted(runtime) == expected
-        if mode in {"v294", "v295", "v296", "v297"}:
+        if mode in {"v294", "v295", "v296", "v297", "v298"}:
             assert discovery.read_bytes() == old_discovery
-        if mode in {"beta3", "v291", "v294", "v295", "v296", "v297"}:
+        if mode in {"beta3", "v291", "v294", "v295", "v296", "v297", "v298"}:
             previous = (initial / "VERSION").read_text().strip()
             subprocess.run([sys.executable, runtime / "nvr-backup.py", "rollback", f"v{previous}"],
                            input="RESTORE\n", text=True, check=True)
@@ -204,5 +227,5 @@ if __name__ == "__main__":
             subprocess.run(["bash", runtime / "backend/rollback.sh", runtime / "backups/latest"], check=True)
         verify(runtime, initial)
         assert persisted(runtime) == expected
-        if mode in {"v294", "v295", "v296"}:
+        if mode in {"v294", "v295", "v296", "v297", "v298"}:
             assert discovery.read_bytes() == old_discovery

@@ -1,6 +1,6 @@
 # Sao lưu video nhiều đích và phát lại từ xa
 
-Đăng nhập **Mini NVR Admin** và mở **Cấu hình → Lưu trữ & sao lưu**. Danh sách **Đích sao lưu video** tự tải. Mỗi đích đã lưu có một mục xổ xuống với tên và biểu tượng nhà cung cấp. Mở **Thêm đích sao lưu** để chọn nhà cung cấp và đặt tên. Lưu khi **Sao lưu video mới** còn tắt, kiểm tra kết nối, rồi bật sao lưu. Các đích NAS/S3 từ bản cũ xuất hiện trong cùng danh sách và tiếp tục dùng cấu hình đã lưu.
+Đăng nhập **Mini NVR Admin** và mở **Cấu hình → Lưu trữ & sao lưu**. Danh sách **Đích sao lưu video** tự tải. Mỗi đích đã lưu có một mục xổ xuống với tên và biểu tượng nhà cung cấp. Mở **Thêm đích sao lưu** để chọn nhà cung cấp và đặt tên. Đích mới mặc định tắt sao lưu. Sau khi lưu và kiểm tra kết nối, bấm **Sao lưu video mới** để bật hoặc tạm dừng ngay. Các đích NAS/S3 từ bản cũ xuất hiện trong cùng danh sách và tiếp tục dùng cấu hình đã lưu.
 
 Mở **Phạm vi và chính sách sao lưu** để chọn camera, loại bản ghi, quota và cách dọn bản sao. Bỏ trống bộ lọc camera hoặc loại bản ghi để chọn tất cả. Đích mới nhận các segment hoàn tất từ khi bật. Dưới **Bản ghi và bản sao hiện có**, dùng **Sao lưu bản ghi hiện có** để xem trước theo camera và khoảng giờ rồi xác nhận.
 
@@ -55,11 +55,13 @@ Nếu **Publish app** bị mờ, đọc thông báo cạnh nút. Kiểm tra đú
 
 #### Nhập cấu hình vào Mini NVR và thử clip đầu tiên
 
-1. Đăng nhập Mini NVR Admin, mở **Cấu hình → Lưu trữ & sao lưu → Thêm đích sao lưu → Google Drive**. Chọn **Nhập cấu hình OAuth từ JSON** để điền từ file Google Cloud, hoặc nhập **OAuth client ID**, **OAuth client secret** và **OAuth redirect URI**. Nếu danh sách URI trong JSON thuộc nhiều máy, chọn URI đã đăng ký cho máy này. Giữ file JSON trong kho riêng vì nó chứa secret. Mini NVR nhận các trường cấu hình khi bạn bấm **Lưu cấu hình**.
-2. Đặt tên đích. Để trống **Drive folder ID** để Mini NVR tạo thư mục mới. Nếu dùng thư mục có sẵn, OAuth client cần quyền `drive.file` với thư mục đó. Lưu đích với **Sao lưu video mới** tắt.
-3. Mở đích vừa lưu, bấm **Kết nối Google Drive** rồi **Mở Google để cấp quyền** trong cùng trình duyệt. Chọn đúng tài khoản Drive và kiểm tra quyền trước khi đồng ý. Quay lại Mini NVR, bấm **Làm mới danh sách đích** để xem tài khoản và thư mục, rồi bấm **Kiểm tra kết nối**. Khi đích báo **Đã kết nối** trong **Hệ thống → Tổng quan**, quay lại cấu hình đích, bật **Sao lưu video mới** và bấm **Lưu cấu hình**. Chờ một clip mới hoàn tất và kiểm tra **Lịch sử tác vụ** có job `done` cùng SHA-256.
+1. Đăng nhập Mini NVR Admin, mở **Cấu hình → Lưu trữ & sao lưu → Thêm đích sao lưu → Google Drive**. Chọn **Nhập cấu hình OAuth từ JSON** để điền từ file Google Cloud, hoặc nhập **Mã OAuth client**, **Bí mật OAuth client** và **URI chuyển hướng OAuth**. Nếu danh sách URI trong JSON thuộc nhiều máy, chọn URI đã đăng ký cho máy này. Giữ file JSON trong kho riêng vì nó chứa secret. Mini NVR nhận các trường cấu hình khi bạn bấm **Lưu cấu hình**.
+2. Đặt tên đích. Để trống **ID thư mục Drive** để Mini NVR tạo thư mục mới. Nếu dùng thư mục có sẵn, OAuth client cần quyền `drive.file` với thư mục đó. Bấm **Lưu cấu hình**.
+3. Mở đích vừa lưu và bấm **Kết nối Google Drive** để mở thẳng trang cấp quyền trong tab mới. Cho phép cửa sổ bật lên nếu trình duyệt chặn. Chọn đúng tài khoản Drive và kiểm tra quyền trước khi đồng ý. Trở về Mini NVR. Nút hiện ✓ **Đã kết nối** khi kiểm tra đạt, hoặc × kèm trạng thái lỗi hay mất kết nối. Bấm **Làm mới danh sách đích** để xem tài khoản và thư mục. Khi đã kết nối, bấm **Sao lưu video mới** để nút hiện **Đã bật**. Chờ một clip mới hoàn tất và kiểm tra **Lịch sử tác vụ** có mục **Hoàn tất** cùng SHA-256.
 
-Với đích đã lưu, mở **Cấu hình OAuth** để nhập lại thông tin. Dùng cùng tài khoản để cấp quyền lại. Để đổi tài khoản Drive, tạo một đích mới.
+Mini NVR tạo thư mục con theo luồng khi sao lưu clip đầu tiên của luồng đó. Ví dụ, SD vào `cam01/`, còn HD và EVENT HD của cùng camera vào `cam01hd/`. Những clip đã nằm ở thư mục gốc được giữ tại chỗ và vẫn phát lại từ nguồn Drive.
+
+Để cấp quyền lại, mở đúng đích đã lưu và dùng cùng tài khoản Google. Mini NVR giữ thư mục đã gắn theo **ID thư mục Drive**, kể cả khi để trống trường này lúc lưu lại cấu hình. Nếu thư mục đã gắn bị mất hoặc tài khoản không truy cập được, kết nối sẽ báo lỗi. Tạo đích mới khi muốn dùng tài khoản khác hoặc kho video riêng. Hai thư mục trùng tên trên Drive vẫn có ID riêng.
 
 | Hiện tượng | Cách kiểm tra |
 |---|---|
@@ -73,8 +75,9 @@ Docker/App có thư viện cần thiết trong image. Trên Standalone, Google D
 ### Dung lượng, phát lại và xóa
 
 - Mở **Hệ thống → Tổng quan** để xem kho cục bộ và từng đích sao lưu. Kho cục bộ hiện đường dẫn, video đã ghi, quota, dung lượng còn trống và Storage Guard. Thẻ đích hiển thị trạng thái kết nối, dung lượng do Mini NVR quản lý, quota, hàng đợi và số liệu từ nhà cung cấp nếu có. Số liệu cũ được đánh dấu.
+- Trong **Cấu hình → Lưu trữ & sao lưu → Lịch sử tác vụ**, cột **Đích** hiện loại kho và tên đích. Rê chuột lên tên để xem ID. Chọn **Xóa khỏi lịch sử** trên mục đã hoàn tất hoặc đã hủy để dọn danh sách. Clip, biên nhận SHA-256 và tác vụ còn hiệu lực được giữ nguyên.
 - Trong **Phát lại**, chọn **Nguồn phát lại**, camera và khoảng giờ. **Auto** ưu tiên local khi có bản ghi và dùng bản sao đã xác minh cho clip chỉ còn trên remote. Dùng **MP4 Range** để phát một segment, seek hoặc tải MP4 gốc. Nguồn chỉ định báo lỗi nếu không đọc được. Trình duyệt cần codec phù hợp. Với clip local, vẫn dùng được HLS và chế độ tương thích cũ.
-- **Tạm dừng sao lưu** giữ khả năng phát lại. **Ngắt sử dụng** loại quyền truy cập của đích. **Gỡ cấu hình đích** giữ video remote và lịch sử đã có trong SQLite. Ba thao tác này không xóa video. Đổi tên hoặc xoay khóa cùng kho giữ định danh kho. Dùng đích mới khi chuyển kho để theo dõi riêng.
+- Tạm dừng bằng nút **Sao lưu video mới** vẫn giữ khả năng phát lại. Với Google Drive, bấm **×** cạnh dòng tài khoản và tên thư mục để ngắt kết nối. Với các đích khác, dùng **Ngắt sử dụng**. **Gỡ cấu hình đích** giữ video remote và lịch sử đã có trong SQLite. Đổi tên hoặc xoay khóa cùng kho giữ định danh kho. Dùng đích mới khi chuyển kho để theo dõi riêng.
 - Tuổi và quota được cấu hình riêng theo đích. Chọn rõ chế độ xóa trước khi bật tự dọn. Khi xóa thủ công, xem trước tên đích, camera, khoảng giờ và số file. Tối đa 500 bản sao mỗi lượt. Drive Trash vẫn có thể chiếm quota. S3 có versioning có thể giữ các version cũ dù đã đặt delete marker. Khi SDK không hỗ trợ xóa có điều kiện và không có version ID cố định, hệ thống từ chối xóa. Object Lock vẫn được tôn trọng.
 - Video, snapshot cấu hình Standalone và backup chỉ App của Supervisor có vòng đời riêng. Sao lưu kho video bằng chính sách riêng. Giữ bản sao cấu hình và SQLite cần thiết. Tệp credential chỉ dành cho backend và cần được bảo vệ như secret khi sao lưu toàn runtime. Luồng phát Range đi trực tiếp qua backend, không ghi cache video vào `/data`.
 

@@ -40,7 +40,7 @@ sudo bash fresh-install.sh --project-dir "$RUNTIME_DIR"
 
 Choose a new absolute runtime directory outside the extracted ZIP, with no spaces or symlinks. Type `FRESH`, then select an empty recording directory, a hard cap and a retention period. For a separate disk, mount it first and enter an empty directory on it. Set different viewer and Admin passwords. Skip the DVR preset if you plan to add cameras individually.
 
-After `FRESH` confirmation on Debian/Ubuntu, the installer uses APT to install `python3-paho-mqtt` if the system Python cannot import Paho. Ensure that APT can reach its repositories if the package is missing. Enable and configure MQTT Discovery after signing in as Admin. [MQTT setup](INTEGRATIONS.md)
+FRESH checks the runtime, ports and recording path before installing packages or creating the recording directory. The suggested quota is capped at 1 GiB on the system filesystem and 20 GiB on a separate mount. It reserves 3 GiB on the system filesystem and 2 GiB on a separate recording disk. After `FRESH` confirmation and quota validation, the installer uses APT to install `python3-paho-mqtt` if the system Python cannot import Paho. Ensure that APT can reach its repositories if the package is missing. Enable and configure MQTT Discovery after signing in as Admin. [MQTT setup](INTEGRATIONS.md)
 
 Open `http://<nvr-host>:8088` in a browser. In the browser sign-in prompt, use `viewer` and the viewer password. Select **Admin Login** in the top bar and enter the Mini NVR Admin password to make changes.
 

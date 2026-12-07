@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 from .archive import destination
-from .archive_catalog import DESTINATION_ID, RECORDING_ID, SECRET_FIELDS, matches, storage_identity, visible_copy
+from .archive_catalog import CAMERA_PATH, DESTINATION_ID, RECORDING_ID, SECRET_FIELDS, matches, storage_identity, visible_copy
 
 
 TYPES = {'sd','hd','event_hd'}
@@ -156,6 +156,16 @@ class ArchiveManager:
                 else:
                     self.dest_locks[name]=(gate,refs-1)
 
+    def reserve_drive_id(self,key,allocate):
+        with self.ops.db() as db:
+            stored=db.execute('SELECT value FROM observed WHERE name=?',(key,)).fetchone()
+        if stored is not None:
+            return stored[0]
+        file_id=allocate()
+        with self.ops.db() as db:
+            db.execute('INSERT OR IGNORE INTO observed VALUES(?,?,?)',(key,file_id,time.time()))
+            return db.execute('SELECT value FROM observed WHERE name=?',(key,)).fetchone()[0]
+
     def backend(self,name,target,job=None):
         cfg=dict(target)
         if target.get('managed'):
@@ -171,19 +181,15 @@ class ArchiveManager:
                         self.ops.save(self.secret_file,store)
 
             cfg['_rotate_token']=rotate
-            if job is not None:
-                def reserve(allocate):
-                    key='archive-drive-id/'+str(job['id'])
-                    with self.ops.db() as db:
-                        stored=db.execute('SELECT value FROM observed WHERE name=?',(key,)).fetchone()
-                    if stored is not None:
-                        return stored[0]
-                    file_id=allocate()
-                    with self.ops.db() as db:
-                        db.execute('INSERT OR IGNORE INTO observed VALUES(?,?,?)',(key,file_id,time.time()))
-                        return db.execute('SELECT value FROM observed WHERE name=?',(key,)).fetchone()[0]
-
-                cfg['_drive_id']=reserve
+            if job is not None and job['kind']=='archive':
+                key='archive-drive-id/'+str(job['id'])
+                cfg['_drive_id']=lambda allocate:self.reserve_drive_id(key,allocate)
+                path=json.loads(job['payload'])['path']
+                if not CAMERA_PATH.fullmatch(path):
+                    raise ValueError('Invalid Drive recording path')
+                cfg['_drive_stream']=path
+                folder_key=f'archive-drive-stream/{cfg["_namespace"]}/{path}'
+                cfg['_drive_stream_id']=lambda allocate:self.reserve_drive_id(folder_key,allocate)
         return destination(cfg)
 
     def list_settings(self):
@@ -210,7 +216,10 @@ class ArchiveManager:
                 raise ValueError('Edit legacy destinations in their original panel')
             ref=uuid4().hex
             draft={**revised,'managed':True,'enabled':True,'disconnected':False,'credentialRef':ref}
+            if old and 'backup_enabled' not in data:
+                draft['backup_enabled']=old.get('backup_enabled',old.get('enabled',False))
             if old and old['kind']=='drive' and draft['kind']=='drive':
+                draft['folderId']=draft['folderId'] or old.get('folderId','')
                 if old.get('folderId')==draft.get('folderId'):
                     draft['accountId']=old.get('accountId','')
                     draft['accountName']=old.get('accountName','')
@@ -301,8 +310,14 @@ class ArchiveManager:
             user=drive.account(credentials.token)['user']
             if target.get('accountId') and target['accountId']!=user['permissionId']:
                 raise ValueError('Connect a different account as a new destination')
-            folder=(drive.check_folder(target['folderId'],credentials.token) if target.get('folderId') else
-                    drive.create_folder('Mini NVR - '+target['label'],credentials.token))
+            if target.get('folderId'):
+                folder=drive.check_folder(target['folderId'],credentials.token)
+            else:
+                account_key=hashlib.sha256(user['permissionId'].encode()).hexdigest()
+                key=f'archive-drive-folder/{name}/{account_key}'
+                # Save the ID before creating the folder so a lost reply can be retried.
+                folder_id=self.reserve_drive_id(key,lambda:drive.allocate(credentials.token))
+                folder=drive.create_folder(folder_id,'Mini NVR - '+target['label'],credentials.token)
             with self.lock, self.ops.nvr.lock:
                 latest=self.ops.config()
                 if latest['archives'].get(name)!=original:

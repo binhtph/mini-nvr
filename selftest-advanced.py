@@ -2,6 +2,7 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
+import sqlite3
 import tempfile
 import threading
 import time
@@ -12,7 +13,50 @@ from nvr_features.archive import NAS
 from nvr_features.retention import plan
 
 
+def test_archive_history(root):
+    root.mkdir()
+    ops=Advanced(SimpleNamespace(state=root),None)
+    nas={'kind':'nas','mount':'/fixture','source':'fixture','enabled':True,'label':'NAS fixture'}
+    drive={'kind':'drive','accountId':'fixture','folderId':'folder-fixture','enabled':True,'label':'Drive fixture'}
+    ops.path.write_text(json.dumps({'archives':{'nas':nas,'drive':drive}}))
+    ops.path.chmod(0o600)
+    # Start with the schema of an existing installation.
+    with sqlite3.connect(ops.db_path) as db:
+        db.execute('''CREATE TABLE jobs (
+            id INTEGER PRIMARY KEY, jobkey TEXT UNIQUE, kind TEXT, dest TEXT, endpoint TEXT,
+            payload TEXT, state TEXT DEFAULT 'queued', attempts INTEGER DEFAULT 0,
+            due REAL DEFAULT 0, created REAL, digest TEXT, error TEXT)''')
+        db.execute("INSERT INTO jobs (jobkey,kind,dest,payload,state,digest) VALUES "
+                   "('original-job','archive','drive','{}','done','fixture-digest')")
+    with ops.db() as db:
+        for state in ('cancelled','paused','queued','running','failed'):
+            ops.enqueue(db,'archive','nas',nas,{},state)
+            db.execute('UPDATE jobs SET state=? WHERE id=last_insert_rowid()',(state,))
+        ops.enqueue(db,'notify','alert',{'kind':'webhook'},{},'fixture')
+        db.execute("UPDATE jobs SET state='done' WHERE kind='notify'")
+        jobs={row['state']:row['id'] for row in db.execute("SELECT id,state FROM jobs WHERE kind='archive'")}
+        notify_id=db.execute("SELECT id FROM jobs WHERE kind='notify'").fetchone()['id']
+
+    history=ops.action({'action':'history','kind':'archive'})
+    assert {row['id'] for row in history['jobs']}==set(jobs.values())
+    assert history['archiveDestinations']==[
+        {'id':'nas','kind':'nas','label':'NAS fixture'}, {'id':'drive','kind':'drive','label':'Drive fixture'}]
+
+    for job_id in jobs.values():
+        history=ops.action({'action':'hide-history','kind':'archive','confirm':'HIDE','id':job_id})
+    assert {row['state'] for row in history['jobs']}=={'queued','paused','running','failed'}
+    ops.action({'action':'hide-history','kind':'archive','confirm':'HIDE','id':notify_id})
+    assert len(ops.action({'action':'history','kind':'notify'})['jobs'])==1
+    restarted=Advanced(ops.nvr,None)
+    assert len(restarted.action({'action':'history','kind':'archive'})['jobs'])==4
+    with restarted.db() as db:
+        original=db.execute("SELECT * FROM jobs WHERE jobkey='original-job'").fetchone()
+        assert original['digest']=='fixture-digest' and original['state']=='done' and original['history_hidden']
+        assert db.execute('SELECT COUNT(*) FROM jobs').fetchone()[0]==7
+
+
 def run(root):
+    test_archive_history(root/'archive-history')
     target={'kind':'webhook','enabled':True,'url':'https://example.invalid/alerts','token':'fixture'}
     old={'notifications':{'ops':target}}
     masked=public_config(old)
@@ -102,4 +146,4 @@ def run(root):
 if __name__=='__main__':
     with tempfile.TemporaryDirectory() as tmp:
         run(Path(tmp))
-    print('PASS durable webhook/ntfy queues, retry, filters, cooldown, retention and missing NAS mount')
+    print('PASS durable queues, filters, retention, NAS and removal of only finished jobs from archive history')

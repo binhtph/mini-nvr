@@ -51,8 +51,8 @@ Phạm vi và chính sách sao lưu|Backup scope and policy
 Bản ghi và bản sao hiện có|Existing recordings and backup copies
 Kiểm tra kết nối|Test connection
 Kết nối Google Drive|Connect Google Drive
-Tạm dừng sao lưu|Pause backup
-Tiếp tục sao lưu|Resume backup
+Ngắt kết nối Google Drive|Disconnect Google Drive
+Ngắt kết nối Google Drive?|Disconnect Google Drive?
 Ngắt sử dụng|Disconnect
 Gỡ cấu hình đích|Remove destination configuration
 Đã đưa vào hàng đợi|Queued
@@ -85,7 +85,8 @@ Phạm vi đích sao lưu bắt buộc đã được khóa.|Cannot remove or nar
 Không thể gỡ đích sao lưu bắt buộc.|Cannot remove a required backup destination
 Còn trống theo nhà cung cấp|Provider free space
 Đã kết nối lại|Reconnected
-Mở Google để cấp quyền|Open Google to grant access
+Cho phép mở cửa sổ bật lên rồi bấm Kết nối Google Drive lại.|Allow pop-ups, then select Connect Google Drive again.
+Không nhận được địa chỉ cấp quyền hợp lệ của Google.|Google authorization URL unavailable.
 Đang chờ cấp quyền|Needs authorization
 Mất kết nối|Disconnected
 Đang kiểm tra kết nối|Checking connection
@@ -115,6 +116,25 @@ Lưu cấu hình|Save settings
 Lưu quy tắc và các đích đã bật?|Save rules and enabled destinations?
 Gắn retention với kho hiện tại|Bind retention to this volume
 Lịch sử tác vụ|Job history
+Hoàn tất|Done
+Tạm dừng|Paused
+Đã hủy|Cancelled
+Đang chạy|Running
+Đang chờ|Queued
+Đã hết hạn|Expired
+Đích không còn trong cấu hình|Destination no longer configured
+Xóa khỏi lịch sử|Remove from history
+Xóa tác vụ này khỏi lịch sử?|Remove this job from history?
+Bật|Enable
+Bắt đầu|Start
+Ngày|Date
+Tên|Name
+Từ|From
+Từ ({0})|From ({0})
+Đến|To
+Đến ({0})|To ({0})
+Sắp xếp|Sort
+Hủy|Cancel
 Kiểm tra đích|Test destination
 Áp dụng retention|Apply retention
 Thử lại|Retry
@@ -197,7 +217,7 @@ Nguồn Event|Event source
 Không gán nguồn|Unassigned
 Theo nguồn Event|By event source
 Áp dụng / Refresh filter|Apply / Refresh filter
-Header: SD/HD = kết nối · REC = file đang cập nhật · WAIT = đã bật ghi, chưa xác nhận · EVT RDY/DIS/CTR/SCH/?/ERR · MOT/POST · FB = SD dự phòng · AUD xanh = đang phát tiếng, AUD xám = có track, chưa phát tiếng.|SD/HD = connection · REC = file updating · WAIT = recording enabled, pending confirmation · EVT RDY/DIS/CTR/SCH/?/ERR · MOT/POST · FB = SD fallback · Green AUD = audio playing, gray AUD = audio track detected and silent.
+SD/HD = kết nối · REC = file đang cập nhật · WAIT = đã bật ghi, chưa xác nhận · EVT RDY/DIS/CTR/SCH/?/ERR · MOT/POST · FB = SD dự phòng · AUD xanh = đang phát tiếng, AUD xám = có track, chưa phát tiếng.|SD/HD = connection · REC = file updating · WAIT = recording enabled, pending confirmation · EVT RDY/DIS/CTR/SCH/?/ERR · MOT/POST · FB = SD fallback · Green AUD = audio playing, gray AUD = audio track detected and silent.
 {0} · Codec nguồn {1} · Âm thanh đang phát|{0} · Source codec {1} · Audio playing
 {0} · Codec nguồn {1} · Âm thanh chưa phát|{0} · Source codec {1} · Audio not playing
 Đang khôi phục âm thanh…|Restoring audio…
@@ -600,6 +620,53 @@ Timestamp (mẫu log đã tải, có giới hạn): HLS {0} · Recorder late {1}
 Đã xóa log khỏi giao diện.|Cleared the displayed logs.
 `, 'vi');
 uiCatalog(`
+Destination|Đích
+Time|Thời gian
+SHA-256 / Error|SHA-256 / Lỗi
+Password|Mật khẩu
+Camera IDs|ID camera
+Access key|Khóa truy cập
+Secret access key|Khóa bí mật
+Session token|Token phiên
+Bucket|Bucket lưu trữ
+HTTPS endpoint|Điểm cuối HTTPS
+Mount|Điểm gắn
+Mount path|Đường dẫn mount
+Mount source|Nguồn mount
+Region|Vùng
+Prefix|Tiền tố
+Subdirectory|Thư mục con
+Domain|Miền
+Port|Cổng
+Host|Máy chủ
+CA bundle path|Đường dẫn CA
+Addressing style|Kiểu địa chỉ
+Virtual host|Máy chủ ảo
+OAuth settings|Cấu hình OAuth
+OAuth client ID|Mã OAuth client
+OAuth client secret|Bí mật OAuth client
+OAuth redirect URI|URI chuyển hướng OAuth
+Drive folder ID|ID thư mục Drive
+Priority|Độ ưu tiên
+Delete mode|Cách xóa
+All cameras|Tất cả camera
+Archive source unavailable|Không đọc được nguồn sao lưu
+Operation unavailable. Check destination, mount and private settings.|Không thực hiện được. Kiểm tra đích, điểm gắn và cấu hình riêng.
+Confirm removal from backup history|Xác nhận xóa tác vụ khỏi lịch sử sao lưu
+LAN interface|Giao diện LAN
+ONVIF devices|Thiết bị ONVIF
+ONVIF Camera Wizard|Trình cấu hình camera ONVIF
+Notification Center|Trung tâm thông báo
+Event Gallery|Thư viện sự kiện
+Event Snapshot|Ảnh sự kiện
+Retention|Chính sách lưu giữ
+Retention dry-run|Xem trước dọn kho
+Cron / cleanup|Cron / dọn kho
+Quota (GiB)|Hạn mức (GiB)
+Auto (platform)|Tự động (theo nền tảng)
+Zoom|Thu phóng
+Hostname / IPv4|Tên máy / IPv4
+Bitrate|Tốc độ bit
 Invalid MQTT TLS setting|Tùy chọn TLS không hợp lệ
 Disable discovery and wait for retained cleanup before changing broker or TLS|Tắt Discovery và đợi dọn dữ liệu MQTT đã lưu trước khi đổi broker hoặc TLS
 broker unavailable, MQTT transport or authentication failed|Không kết nối được broker. Kiểm tra cổng, TLS và tài khoản MQTT
@@ -725,7 +792,7 @@ Path|Đường dẫn
 Event / Source|Sự kiện / Nguồn
 Files|Tệp
 Actions|Thao tác
-· Stream Recovery · Recording Engine 2.7.3.1 · {0} · Auto refresh 10s · LAN/VPN only|· Phục hồi luồng · Recording Engine 2.7.3.1 · {0} · Tự làm mới sau 10 giây · Chỉ LAN/VPN
+· Recording Engine 2.7.3.1 · {0} · Auto refresh 10s · LAN/VPN only|· Recording Engine 2.7.3.1 · {0} · Tự làm mới sau 10 giây · Chỉ LAN/VPN
 System view|Giao diện hệ thống
 System log output|Kết quả nhật ký hệ thống
 Delete Camera|Xóa camera
@@ -939,6 +1006,7 @@ function adminPassword(){if(adminPending)return adminPending;adminPending=(async
 $('adminSession').onclick=async()=>{if(await sessionStatus()){try{await api('auth/logout',{});adminIndicator(false);notice('Đã khóa quyền Admin. Quyền xem camera vẫn giữ nguyên.');}catch(e){notice(e.message,true);}}else if(await adminPassword() && $('mqttPanel').open)await mqttDiscovery();};
 sessionStatus();setInterval(sessionStatus,60000);
 function button(txt,fn,key){const b=document.createElement('button');b.textContent=txt;b.onclick=fn;if(key)uiWrap(b,key,txt);return b;}
+function dangerButton(txt,fn,key){const b=button(txt,fn,key);b.classList.add('danger');return b;}
 function cell(tr,v){const c=document.createElement('td');if(v instanceof Node)c.append(v);else c.textContent=v;tr.append(c);return c;}
 function pill(txt,kind=''){const s=document.createElement('span');s.className='pill '+kind;s.textContent=txt;return s;}
 function addOptions(select,list){for(const [v,t] of list){const o=document.createElement('option');o.value=v;o.textContent=t;select.append(o);}}
@@ -1093,15 +1161,45 @@ for(const panel of opsEditors){
    opRequest({action:'test-archive',name:panel._name},()=>{opField(panel,'result').textContent='OK';});
  };
 }
+const archiveJobStates={
+ done:['Hoàn tất','ok'],paused:['Tạm dừng','warn'],failed:['Lỗi','bad'],
+ cancelled:['Đã hủy',''],queued:['Đang chờ',''],running:['Đang chạy',''],expired:['Đã hết hạn','']
+};
 function historyPanel(panel,r){
  const kind=panel.dataset.jobs,list=opField(panel,'target'),selected=list.value;
+ const archive=kind==='archive';
+ const destinations=new Map((r.archiveDestinations??state.status?.archiveStorage??[]).map(target=>[target.id,target]));
+ const displayName=id=>{
+   if(!archive)return id;
+   const target=destinations.get(id);
+   if(!target)return id;
+   const provider=target.kind==='nas'?'NAS':archiveProviders[target.kind];
+   return provider+' · '+target.label;
+ };
  list.replaceChildren();const names=kind==='archive'?r.archives:r.notifications;
- addOptions(list,names.map(n=>[n,n]));if(names.includes(selected))list.value=selected;
+ addOptions(list,names.map(n=>[n,displayName(n)]));if(names.includes(selected))list.value=selected;
  const rows=panel.querySelector('tbody');rows.replaceChildren();
  for(const job of r.jobs){
    const tr=document.createElement('tr');
-   for(const v of [wall(job.created),job.dest,job.payload.camera||job.payload.path||job.payload.type,job.state,job.error||job.digest])cell(tr,v||'—');
-   if(job.state==='failed')cell(tr,button('Thử lại',()=>opRequest({action:'retry',kind,id:job.id},res=>historyPanel(panel,res))));
+   const status=archive&&archiveJobStates[job.state];
+   cell(tr,wall(job.created)||'—');
+   const target=cell(tr,displayName(job.dest)||'—');
+   if(archive){
+     target.title=job.dest;
+     if(destinations.has(job.dest))target.setAttribute('data-no-translate','');
+     else target.prepend(archiveText('span','Đích không còn trong cấu hình'),' · ');
+   }
+   cell(tr,job.payload.camera||job.payload.path||job.payload.type||'—');
+   cell(tr,status?pill(...status):job.state||'—');
+   cell(tr,job.error||job.digest||'—');
+   const actions=cell(tr,'');
+   if(job.state==='failed')actions.append(button('Thử lại',()=>opRequest({action:'retry',kind,id:job.id},res=>historyPanel(panel,res))));
+   if(archive&&r.archiveDestinations&&['done','cancelled'].includes(job.state))actions.append(dangerButton('Xóa khỏi lịch sử',async()=>{
+     if(!uiConfirm('Xóa tác vụ này khỏi lịch sử?'))return;
+     panel.inert=true;
+     try{await opRequest({action:'hide-history',kind,id:job.id,confirm:'HIDE'},res=>historyPanel(panel,res));}
+     finally{panel.inert=false;}
+   }));
    rows.append(tr);
  }
  const report=()=>{
@@ -1596,7 +1694,7 @@ $('prevEvent').onclick=()=>moveEvent(-1);$('nextEvent').onclick=()=>moveEvent(1)
 function setSelected(t,center=false){if(state.playlist||state.smart||state.abort)stopPlayback();state.selected=Math.round(t);const p=vnParts(state.selected);$('pbDate').value=p.date;$('pbTime').value=p.time;if(center||state.selected<state.windowStart||state.selected>=state.windowEnd)calcWindow();else renderTimeline();}
 function calcWindow(){const size=Number($('zoom').value)*3600;const day=localEpoch(vnParts(state.selected).date,'00:00:00');state.windowStart=size===86400?day:day+Math.floor((state.selected-day)/size)*size;state.windowEnd=state.windowStart+size;return loadTimeline();}
 
-const archiveProviders={nas:'NAS · NFS/SMB mount',smb:'SMB 3',s3:'S3-compatible',drive:'Google Drive'};
+const archiveProviders={nas:'NAS · NFS/SMB',smb:'SMB 3',s3:'S3-compatible',drive:'Google Drive'};
 const archiveForms={
  nas:[['mount','Mount path'],['source','Mount source']],
  smb:[['host','Host'],['port','Port','number',445],['share','Share'],['directory','Subdirectory'],['username','Username'],['password','Password','password'],['domain','Domain']],
@@ -1768,6 +1866,8 @@ function prepareArchiveSettings(){
  }
 }
 function archiveSummary(rows){
+ const connect=archiveFormHost.querySelector('.archive-drive-connect');
+ if(connect)updateDriveConnection(connect,rows);
  archiveSystem.hidden=!rows.length||$('systemOverview').getAttribute('aria-pressed')!=='true';archiveSourceLabel.hidden=!rows.length;
  const key=JSON.stringify(rows);
  if(key===archiveSummaryKey)return;
@@ -1809,6 +1909,16 @@ function archiveSummary(rows){
  }
 }
 async function archiveRequest(action,fields={}){return api('advanced',{action,...fields});}
+function updateDriveConnection(control,rows){
+ const status=rows.find(row=>row.id===control.dataset.destination)?.status||control.dataset.initialStatus;
+ if(control.dataset.status===status)return;
+ control.dataset.status=status;
+ const connected=status==='connected', checking=status==='checking';
+ const badge=control.querySelector('.pill');
+ badge.className='pill '+(connected?'ok':checking?'':'bad');
+ const symbol=archiveText('span',connected?'✓':checking?'…':'×');symbol.setAttribute('aria-hidden','true');
+ badge.replaceChildren(symbol,' ',archiveText('span',archiveStatusText[status]||'—'));
+}
 async function loadArchives(name=archiveSelection){
  const sequence=++archiveLoadSequence;
  archiveLoadPending=true;
@@ -1901,7 +2011,6 @@ function renderArchiveEditor(target){
    addGoogleClientImport(provider,providerFields,suggested);
    fields.append(archiveText('p','Thiết lập OAuth một lần. Sau khi lưu, chọn Kết nối Google Drive để đăng nhập Google và cấp quyền sao lưu.'));
   }
-  archiveField(connection,'backup_enabled','Sao lưu video mới','checkbox',config.backup_enabled);
   const options=document.createElement('details');options.className='archive-options';
   const policy=document.createElement('div');policy.className='controls';
   options.append(archiveHeading('summary','Phạm vi và chính sách sao lưu','settings'),policy);
@@ -1911,7 +2020,7 @@ function renderArchiveEditor(target){
   const types=archiveField(policy,'types','Loại bản ghi',[['sd','SD'],['hd','HD'],['event_hd','EVENT HD']]);types.multiple=true;
   for(const choice of types.options)choice.selected=config.types?.includes(choice.value)||false;
   const required=archiveField(policy,'required','Đích sao lưu bắt buộc','checkbox',config.required);
-  required.disabled=Boolean(config.required);
+  required.disabled=Boolean(config.required)||!config.backup_enabled;
   if(config.required){cameras.disabled=true;types.disabled=true;}
   policy.append(archiveText('small','Giữ clip local đến khi mọi đích bắt buộc đã xác minh. Tạm dừng hoặc ngắt kết nối vẫn giữ clip.'));
   const days=archiveField(policy,'days','Tuổi tối đa (ngày)','number',config.days||0);days.min=0;
@@ -1962,27 +2071,69 @@ function renderArchiveEditor(target){
   }catch(e){archiveResult.textContent=e.message;}finally{save.disabled=false;archiveFormHost.inert=false;}
  };
  if(!target)return;
- if(target.accountName||target.folderName)archiveFormHost.append(archiveText('p',[target.accountName,target.folderName].filter(Boolean).join(' · ')));
+ if(target.accountName||target.folderName){
+  const account=document.createElement('p');account.className='archive-drive-account';
+  account.append(archiveText('span',[target.accountName,target.folderName].filter(Boolean).join(' · ')));
+  if(target.kind==='drive'&&!target.disconnected){
+   const disconnect=dangerButton('',()=>action('archive-disconnect',true));
+   disconnect.classList.add('archive-drive-disconnect');
+   disconnect.title='Ngắt kết nối Google Drive';
+   disconnect.setAttribute('aria-label','Ngắt kết nối Google Drive');
+   account.append(disconnect);
+  }
+  archiveFormHost.append(account);
+ }
  const actions=document.createElement('div');actions.className='controls';archiveFormHost.append(actions);
  async function action(op,confirm=false){
   if(op!=='archive-check'&&!canLeaveArchive())return;
-  if(confirm&&!uiConfirm(target.label+' · '+uiTranslate('Confirm')+'?'))return;
+  if(confirm){
+   const prompt=op==='archive-disconnect'&&target.kind==='drive'?'Ngắt kết nối Google Drive?':
+    target.label+' · '+uiTranslate('Confirm')+'?';
+   if(!uiConfirm(prompt))return;
+  }
   archiveFormHost.inert=true;
   try{await archiveRequest(op,{name:target.id,confirm:op});if(op==='archive-check')archiveResult.textContent='Đã đưa vào hàng đợi';else await loadArchives();}
   catch(e){archiveResult.textContent=e.message;}
   finally{archiveFormHost.inert=false;}
  }
  actions.append(button('Kiểm tra kết nối',()=>action('archive-check')));
- if(target.kind==='drive')actions.append(button('Kết nối Google Drive',async()=>{
-  archiveFormHost.inert=true;
-  try{const result=await archiveRequest('archive-oauth',{name:target.id});const link=archiveText('a','Mở Google để cấp quyền');
-   link.href=result.authorizationUrl;link.target='_blank';link.rel='noopener noreferrer';archiveResult.replaceChildren(link);
-  }catch(e){archiveResult.textContent=e.message;}finally{archiveFormHost.inert=false;}
- }));
- const remove=button('Gỡ cấu hình đích',()=>action('archive-remove',true));
+ if(target.kind==='drive'){
+  const connect=button('Kết nối Google Drive',async()=>{
+   const popup=window.open('about:blank','_blank');
+   if(!popup){archiveResult.textContent='Cho phép mở cửa sổ bật lên rồi bấm Kết nối Google Drive lại.';return;}
+   popup.opener=null;
+   archiveResult.textContent='';archiveFormHost.inert=true;
+   try{
+    const result=await archiveRequest('archive-oauth',{name:target.id});
+    const url=new URL(result.authorizationUrl,location.origin);
+    if(url.origin!=='https://accounts.google.com'||url.pathname!=='/o/oauth2/v2/auth'||url.username||url.password)
+     throw Error('Không nhận được địa chỉ cấp quyền hợp lệ của Google.');
+    popup.location.replace(url.href);
+   }catch(e){popup.close();archiveResult.textContent=e.message;}finally{archiveFormHost.inert=false;}
+  });
+  connect.className='archive-drive-connect';
+  connect.dataset.destination=target.id;
+  connect.dataset.initialStatus=target.disconnected?'disconnected':'checking';
+  connect.append(' ',pill(''));
+  updateDriveConnection(connect,target.disconnected?[]:state.status?.archiveStorage||[]);
+  actions.append(connect);
+ }
+ const backupOn=Boolean(target.backup_enabled);
+ const backup=button('Sao lưu video mới',async()=>{
+  await action(backupOn?'archive-pause':'archive-resume');
+  archiveFormHost.querySelector('.archive-backup-control')?.focus();
+ });
+ backup.className='archive-backup-control';
+ backup.setAttribute('aria-pressed',String(backupOn));
+ const backupState=pill(backupOn?'Đã bật':'Tạm dừng',backupOn?'ok':'warn');
+ backupState.prepend(archiveText('span',backupOn?'▶':'Ⅱ'),' ');
+ backupState.setAttribute('aria-hidden','true');
+ backup.append(' ',backupState);
+ const remove=dangerButton('Gỡ cấu hình đích',()=>action('archive-remove',true));
  remove.disabled=Boolean(target.required);
- actions.append(button(target.backup_enabled?'Tạm dừng sao lưu':'Tiếp tục sao lưu',()=>action(target.backup_enabled?'archive-pause':'archive-resume')),
-  button('Ngắt sử dụng',()=>action('archive-disconnect',true)),remove);
+ actions.append(backup);
+ if(target.kind!=='drive')actions.append(button('Ngắt sử dụng',()=>action('archive-disconnect',true)));
+ actions.append(remove);
  const recordings=document.createElement('details');recordings.className='archive-options';
  const scope=document.createElement('div');scope.className='controls';
  recordings.append(archiveHeading('summary','Bản ghi và bản sao hiện có','list'),scope);archiveFormHost.append(recordings);
@@ -2006,7 +2157,7 @@ function renderArchiveEditor(target){
    }
   }catch(e){archiveResult.textContent=e.message;}finally{archiveFormHost.inert=false;}
  }
- scope.append(button('Sao lưu bản ghi hiện có',()=>scopedAction('archive-backfill-preview')),button('Xem trước xóa bản sao',()=>scopedAction('archive-delete-preview')));
+ scope.append(button('Sao lưu bản ghi hiện có',()=>scopedAction('archive-backfill-preview')),dangerButton('Xem trước xóa bản sao',()=>scopedAction('archive-delete-preview')));
 }
 
 function archiveURL(row,source=archiveSource.value,download=false){
@@ -2084,7 +2235,7 @@ $('stopPlayback').onclick=stopPlayback;$('player').addEventListener('error',()=>
 window.addEventListener('pagehide',()=>{if(audioRelay){const r=audioRelay;clearInterval(r.timer);audioRelay=null;fetch('/nvr/audio/stop',{method:'POST',headers:{'Content-Type':'application/json','X-NVR-Action':'1'},body:JSON.stringify({token:r.token}),keepalive:true}).catch(()=>{});}audioGeneration++;audioBusy=false;clearRtc();$('liveGrid').replaceChildren();stopPlayback();});window.addEventListener('pageshow',e=>{if(e.persisted&&state.tab==='live')renderLive();});
 
 let uiConfigSignature=null;
-function renderConfig(s){const sig=JSON.stringify(s.cameras.map(c=>[c.name,c.label,c.channel,c.hasHD,c.archived,c.dynamic,effectiveAspect(c.name,'sd'),effectiveAspect(c.name,'hd')]));if(sig===uiConfigSignature)return;uiConfigSignature=sig;$('configRows').replaceChildren();for(const c of s.cameras){const tr=document.createElement('tr');cell(tr,c.name);cell(tr,c.label+' / '+c.channel);cell(tr,c.hasHD?'SD + HD':'SD');cell(tr,aspectLabel(effectiveAspect(c.name,'sd'))+' / '+(c.hasHD?aspectLabel(effectiveAspect(c.name,'hd')):'—'));cell(tr,pill(c.archived?'ARCHIVED':c.dynamic?'MANAGED':'YAML',c.archived?'warn':'ok'));const d=document.createElement('div');d.className='controls';if(c.dynamic){if(!c.archived){d.append(button('Edit',()=>openEdit(c)),button('Test SD',()=>testSaved(c,'sd'),'test-sd:'+c.name));if(c.hasHD)d.append(button('Test HD',()=>testSaved(c,'hd'),'test-hd:'+c.name));d.append(button('Archive',()=>archive(c,'ARCHIVE'),'archive:'+c.name),button('Delete…',()=>{notice('Archive camera trước, sau đó chọn Delete Camera để xóa vĩnh viễn.');}));}else {d.append(button('Restore',()=>archive(c,'RESTORE'),'restore:'+c.name));const del=button('Delete Camera',()=>deleteCamera(c),'delete:'+c.name);del.className='danger';d.append(del);}}else d.textContent='Legacy — migrate trước';cell(tr,d);$('configRows').append(tr);}}
+function renderConfig(s){const sig=JSON.stringify(s.cameras.map(c=>[c.name,c.label,c.channel,c.hasHD,c.archived,c.dynamic,effectiveAspect(c.name,'sd'),effectiveAspect(c.name,'hd')]));if(sig===uiConfigSignature)return;uiConfigSignature=sig;$('configRows').replaceChildren();for(const c of s.cameras){const tr=document.createElement('tr');cell(tr,c.name);cell(tr,c.label+' / '+c.channel);cell(tr,c.hasHD?'SD + HD':'SD');cell(tr,aspectLabel(effectiveAspect(c.name,'sd'))+' / '+(c.hasHD?aspectLabel(effectiveAspect(c.name,'hd')):'—'));cell(tr,pill(c.archived?'ARCHIVED':c.dynamic?'MANAGED':'YAML',c.archived?'warn':'ok'));const d=document.createElement('div');d.className='controls';if(c.dynamic){if(!c.archived){d.append(button('Edit',()=>openEdit(c)),button('Test SD',()=>testSaved(c,'sd'),'test-sd:'+c.name));if(c.hasHD)d.append(button('Test HD',()=>testSaved(c,'hd'),'test-hd:'+c.name));d.append(button('Archive',()=>archive(c,'ARCHIVE'),'archive:'+c.name),dangerButton('Delete…',()=>{notice('Archive camera trước, sau đó chọn Delete Camera để xóa vĩnh viễn.');}));}else {d.append(button('Restore',()=>archive(c,'RESTORE'),'restore:'+c.name));d.append(dangerButton('Delete Camera',()=>deleteCamera(c),'delete:'+c.name));}}else d.textContent='Legacy — migrate trước';cell(tr,d);$('configRows').append(tr);}}
 let editCameraId=null;
 function openEdit(c){editCameraId=c.name;$('editId').textContent=c.name;$('editLabel').value=c.label;$('editChannel').value=c.channel;$('editSD').value='';$('editHD').value='';$('editAspectSD').value=c.aspectRatioSD||'inherit';$('editAspectHD').value=c.aspectRatioHD||'inherit';$('editPanel').hidden=false;$('editPanel').scrollIntoView({block:'nearest'});}
 function closeEdit(){editCameraId=null;$('editSD').value='';$('editHD').value='';$('editPanel').hidden=true;}

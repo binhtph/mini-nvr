@@ -24,11 +24,18 @@ settings=[
      'backup_enabled':True,'types':['sd'],'secretSet':{}},
     {**destinations[1],'clientId':'fixture.apps.googleusercontent.com',
      'redirectUri':'http://localhost:8088/nvr/archive/oauth','backup_enabled':True,
-     'types':['sd'],'secretSet':{'clientSecret':True}},
+     'accountName':'fixture@example.invalid','folderName':'Mini NVR - Drive fixture',
+     'types':['sd'],'secretSet':{'clientSecret':True},'disconnected':False},
     *destinations[2:],
 ]
 legacy={'kind':'nas','mount':'/mnt/old-fixture','source':'test.example.invalid:/old',
         'cameras':[],'enabled':True}
+google_authorization='https://accounts.google.com/o/oauth2/v2/auth?state=fixture'
+history_jobs=[{'id':i,'created':1796600000,'dest':dest,'state':state,'payload':{'path':'cam01'},
+               'digest':'fixture-digest'}
+              for i,(dest,state) in enumerate(zip([ids[0],ids[1],ids[2],'retired-fixture'],
+                  ['paused','done','failed','cancelled']),1)]
+hidden_jobs=set()
 
 
 def mock(route):
@@ -44,6 +51,28 @@ def mock(route):
         route.fulfill(json={'providers':['nas','s3','smb','drive'],'destinations':settings})
     elif path=='/nvr/advanced' and route.request.post_data_json.get('action')=='archive-save':
         route.fulfill(json={'id':ids[1]})
+    elif path=='/nvr/advanced' and route.request.post_data_json.get('action')=='archive-oauth':
+        assert route.request.post_data_json['name']==ids[1]
+        route.fulfill(json={'authorizationUrl':google_authorization})
+    elif path=='/nvr/advanced' and route.request.post_data_json.get('action') in ('archive-resume','archive-pause'):
+        request=route.request.post_data_json
+        assert request['name']==ids[1] and request['confirm']==request['action']
+        settings[1]['backup_enabled']=request['action']=='archive-resume'
+        route.fulfill(json={'ok':True})
+    elif path=='/nvr/advanced' and route.request.post_data_json.get('action')=='archive-disconnect':
+        request=route.request.post_data_json
+        assert request['name']==ids[1] and request['confirm']=='archive-disconnect'
+        settings[1]['disconnected']=True
+        destinations[1]['status']='disconnected'
+        route.fulfill(json={'ok':True})
+    elif path=='/nvr/advanced' and route.request.post_data_json.get('action') in ('history','hide-history'):
+        request=route.request.post_data_json
+        assert request['kind']=='archive'
+        if request['action']=='hide-history':
+            assert request['id']==2 and request['confirm']=='HIDE'
+            hidden_jobs.add(request['id'])
+        route.fulfill(json={'archives':ids,'archiveDestinations':destinations,
+                            'jobs':[job for job in history_jobs if job['id'] not in hidden_jobs]})
     elif path=='/nvr/advanced' and route.request.post_data_json.get('action') in ('section','save-section'):
         request=route.request.post_data_json
         assert request['scope']=='nas'
@@ -71,6 +100,9 @@ def refresh_status(page):
 with sync_playwright() as playwright:
     browser=playwright.chromium.launch(executable_path=os.getenv('CHROMIUM','/usr/bin/chromium'),args=['--no-sandbox'])
     for width in (360,390,1440):
+        hidden_jobs.clear()
+        settings[1]['disconnected']=False
+        destinations[1]['status']='connected'
         page=browser.new_page(viewport={'width':width,'height':844})
         errors=[]
         page.on('pageerror',lambda error:errors.append(str(error)))
@@ -115,6 +147,40 @@ with sync_playwright() as playwright:
         assert page.evaluate('document.documentElement.scrollWidth === window.innerWidth')
         nas_card.get_by_role('button',name='Đích sao lưu video').click()
         editor=page.locator('#archiveDestinations')
+        history=page.locator('[data-jobs=archive]')
+        history.get_by_role('button',name='Lịch sử tác vụ').click()
+        expect(history.get_by_role('columnheader',name='Đích',exact=True)).to_be_visible()
+        expect(history.locator('[data-target] option',has_text='Google Drive · Drive fixture')).to_have_attribute('value',ids[1])
+        paused=history.locator('tbody tr',has_text='NAS · NAS fixture')
+        done=history.locator('tbody tr',has_text='Google Drive · Drive fixture')
+        failed=history.locator('tbody tr',has_text='S3-compatible · S3 fixture')
+        expect(paused.locator('.pill.warn')).to_have_text('Tạm dừng')
+        expect(done.locator('.pill.ok')).to_have_text('Hoàn tất')
+        expect(failed.locator('.pill.bad')).to_have_text('Lỗi')
+        expect(paused.get_by_role('button',name='Xóa khỏi lịch sử')).to_have_count(0)
+        expect(failed.get_by_role('button',name='Thử lại')).to_be_visible()
+        expect(history.get_by_text('Đích không còn trong cấu hình')).to_be_visible()
+        page.locator('#uiLanguage').click()
+        expect(history.get_by_role('columnheader',name='Destination',exact=True)).to_be_visible()
+        expect(paused.locator('.pill.warn')).to_have_text('Paused')
+        expect(done.locator('.pill.ok')).to_have_text('Done')
+        expect(history.get_by_text('Destination no longer configured')).to_be_visible()
+        page.once('dialog',lambda dialog:dialog.dismiss())
+        remove_history=done.get_by_role('button',name='Remove from history')
+        assert remove_history.evaluate("""button => {
+            const style = getComputedStyle(button);
+            const icon = getComputedStyle(button,'::before');
+            const warning = getComputedStyle(document.querySelector('[data-jobs=archive] .pill.bad'));
+            return style.color === warning.color && style.backgroundColor === warning.backgroundColor
+                && icon.backgroundImage.includes('linear-gradient');
+        }""")
+        remove_history.click()
+        expect(done).to_be_visible()
+        page.once('dialog',lambda dialog:dialog.accept())
+        done.get_by_role('button',name='Remove from history').click()
+        expect(done).to_have_count(0)
+        assert hidden_jobs=={2}
+        page.locator('#uiLanguage').click()
         rows=editor.locator('.archive-destination')
         expect(rows).to_have_count(6)
         expect(rows.locator(':scope > summary svg[data-provider=nas]')).to_have_count(2)
@@ -127,10 +193,38 @@ with sync_playwright() as playwright:
         expect(editor.locator('input[name=label]')).to_have_value('NAS fixture')
         expect(editor.locator('input[name=mount]')).to_have_value('/mnt/fixture')
         expect(editor.locator('input[name=quota]')).to_be_hidden()
+        expect(editor.get_by_role('button',name='Ngắt sử dụng',exact=True)).to_be_visible()
         expect(page.locator('[data-dest-editor]:visible')).to_have_count(0)
 
         rows.locator(':scope > summary').filter(has_text='Drive fixture').press('Enter')
-        expect(editor.get_by_role('button',name='Kết nối Google Drive')).to_be_visible()
+        account=editor.locator('.archive-drive-account')
+        expect(account).to_contain_text('fixture@example.invalid · Mini NVR - Drive fixture')
+        disconnect=account.get_by_role('button',name='Ngắt kết nối Google Drive',exact=True)
+        expect(disconnect).to_be_visible()
+        assert disconnect.evaluate("button => getComputedStyle(button,'::before').backgroundImage.includes('linear-gradient')")
+        expect(editor.get_by_role('button',name='Ngắt sử dụng',exact=True)).to_have_count(0)
+        connect=editor.locator('button.archive-drive-connect')
+        expect(connect).to_contain_text('✓ Đã kết nối')
+        destinations[1]['status']='needs-authorization'
+        refresh_status(page)
+        expect(connect).to_contain_text('× Đang chờ cấp quyền')
+        if width==390:
+            page.context.route('https://accounts.google.com/**',lambda route:route.fulfill(body='Fixture consent'))
+            with page.context.expect_page() as new_tab:
+                connect.press('Enter')
+            consent=new_tab.value
+            consent.wait_for_url(google_authorization)
+            expect(consent.locator('body')).to_have_text('Fixture consent')
+            assert consent.evaluate('window.opener === null')
+            consent.close()
+            expect(editor.get_by_role('link',name='Mở Google để cấp quyền')).to_have_count(0)
+        destinations[1]['status']='connected'
+        refresh_status(page)
+        expect(connect).to_contain_text('✓ Đã kết nối')
+        page.locator('#uiLanguage').click()
+        expect(connect).to_contain_text('Connect Google Drive ✓ Online')
+        expect(account.get_by_role('button',name='Disconnect Google Drive',exact=True)).to_be_visible()
+        page.locator('#uiLanguage').click()
         expect(editor.locator('input[name=clientSecret]')).to_be_hidden()
         editor.get_by_text('Cấu hình OAuth',exact=True).click()
         expect(editor.locator('input[name=clientSecret]')).to_have_attribute('type','password')
@@ -141,9 +235,33 @@ with sync_playwright() as playwright:
             editor.locator('.archive-form').get_by_role('button',name='Lưu cấu hình').click()
         data=request.value.post_data_json
         assert data['name']==ids[1] and data['config']['clientSecret']==''
-        assert data['config']['types']==['sd'] and data['config']['backup_enabled']
+        assert data['config']['types']==['sd'] and 'backup_enabled' not in data['config']
         expect(editor.get_by_text('Cấu hình OAuth',exact=True)).to_be_visible()
         expect(editor.locator('input[name=clientSecret]')).to_be_hidden()
+        expect(editor.locator('input[name=backup_enabled]')).to_have_count(0)
+        backup=editor.get_by_role('button',name='Sao lưu video mới',exact=True)
+        expect(backup).to_have_attribute('aria-pressed','true')
+        expect(backup.locator('.pill.ok')).to_have_text('▶ Đã bật')
+        backup.press('Enter')
+        expect(backup).to_have_attribute('aria-pressed','false')
+        expect(backup.locator('.pill.warn')).to_have_text('Ⅱ Tạm dừng')
+        expect(backup).to_be_focused()
+        page.locator('#uiLanguage').click()
+        backup_en=editor.get_by_role('button',name='Back up new recordings',exact=True)
+        expect(backup_en.locator('.pill.warn')).to_have_text('Ⅱ Paused')
+        backup_en.click()
+        expect(backup_en).to_have_attribute('aria-pressed','true')
+        expect(backup_en.locator('.pill.ok')).to_have_text('▶ Enabled')
+        page.locator('#uiLanguage').click()
+        page.once('dialog',lambda dialog:dialog.dismiss())
+        disconnect.press('Enter')
+        expect(disconnect).to_be_visible()
+        assert not settings[1]['disconnected']
+        page.once('dialog',lambda dialog:dialog.accept())
+        disconnect.click()
+        expect(disconnect).to_have_count(0)
+        expect(account).to_contain_text('fixture@example.invalid · Mini NVR - Drive fixture')
+        expect(connect).to_contain_text('× Mất kết nối')
 
         rows.locator(':scope > summary').filter(has_text='Old NAS').click()
         old=editor.locator('[data-dest-editor=nas]')
@@ -208,6 +326,14 @@ with sync_playwright() as playwright:
         expect(editor.locator('input[name=autoCleanup]')).to_be_disabled()
         editor.locator('select[name=deleteMode]').select_option('trash')
         expect(editor.locator('input[name=autoCleanup]')).to_be_enabled()
+        assert page.evaluate("""() => {
+            const root = parseFloat(getComputedStyle(document.documentElement).fontSize);
+            return Array.from(document.querySelectorAll('input[type=checkbox]')).every(input => {
+                const style = getComputedStyle(input);
+                return style.appearance === 'none' && style.backgroundImage.includes('radial-gradient')
+                    && parseFloat(style.width) === 2.25 * root && parseFloat(style.height) === 1.25 * root;
+            });
+        }""")
         assert page.evaluate('document.documentElement.scrollWidth === window.innerWidth')
         page.locator('#uiLanguage').click()
         expect(editor.locator(':scope > h3')).to_have_text('Video backup destinations')
@@ -218,6 +344,7 @@ with sync_playwright() as playwright:
             form.get_by_role('button',name='Save settings',exact=True).click()
         data=submitted.value.post_data_json['config']
         assert data['redirectUri']==client['redirect_uris'][1] and data['clientSecret']==client['client_secret']
+        assert 'backup_enabled' not in data
         assert data['folderId']=='fixture_folder' and 'auth_uri' not in data and 'file' not in data
         show_system(page)
         expect(local).to_contain_text('Local storage')
@@ -325,4 +452,4 @@ with sync_playwright() as playwright:
     page.close()
     destinations.extend(configured)
     browser.close()
-print('PASS storage details in System Overview, automatic Admin destination loading, OAuth callback suggestions and VI/EN (mock API)')
+print('PASS storage overview, automatic destination loading, OAuth JSON and callback, one-click Drive consent and VI/EN (mock API)')

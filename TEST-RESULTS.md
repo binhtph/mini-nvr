@@ -72,6 +72,41 @@ Lab cục bộ dùng Mini NVR `2.9.8` từ ứng viên PR #28 và image ID `sha2
 | Phát trong Web UI | **PASS** · Tab **Phát lại** hiện một segment khi chọn riêng nguồn Google Drive. **MP4 Range** nhận H.264, hiển thị video 160 × 96 và phát đến hết clip 3,1 giây, không báo lỗi media. |
 | Ngoài phạm vi | **NOT RUN** · Chủ động làm hết hạn token để thử refresh, thu hồi OAuth, vượt quota, Trash/xóa tự động và Google Drive trên ARM64 hoặc HAOS. |
 
+### Nhập OAuth JSON và kết nối Drive trực tiếp · 07/12/2026
+
+| Bài thử | Kết quả |
+| --- | --- |
+| Nhập OAuth JSON trên Docker AMD64/WSL2 | **PASS** · Chủ dự án nhập tệp JSON và lưu cấu hình đích trên UI commit `8b61f7f`. API Admin xác nhận đích đã lưu. |
+| Cấp quyền trên đích vừa cấu hình | **PASS khi thử lại** · Lần đầu API chưa nhận refresh token. Với nút mới, chủ dự án thấy callback `Drive connected`. API Admin xác nhận đã lưu quyền ngoại tuyến và giao diện chuyển từ × **Mất kết nối** sang ✓ **Đã kết nối**. |
+| Sao lưu một clip và đối chiếu SHA-256 | **PASS** · Docker AMD64/WSL2 với Google Drive thật. Preview và backfill chọn đúng một clip SD H.264 tổng hợp, 31.359 byte. Job hoàn tất và SQLite ghi `sha256-readback` cho tài khoản và thư mục hiện tại. Bản local, biên nhận và dữ liệu đọc lại có cùng SHA-256 `8998d5f604e2c5cece5c53d3c457afe36eb1f09e078d1db5ce63a0d812827c04`. Kho local giữ nguyên. |
+| Phát lại từ đích Drive này | **PASS** · Viewer nhận HTTP 200 cho HEAD và GET đầy đủ, HTTP 206 với `Content-Range: bytes 1024-1151/31359` và đúng nguồn Drive. FFmpeg giải mã 30 khung hình. Web UI **Phát lại → MP4 Range** chọn rõ nguồn Drive, phát H.264 160 × 96 đến hết 3,1 giây, không báo lỗi media. |
+| Nút cấp quyền một bước và trạng thái kết nối | **PASS (mock)** · `selftest-ui-archives.py` trên Chromium ở 360/390/1440 px kiểm tra ✓, × và nhãn VI/EN cập nhật theo API. Tại 390 px, nhấn Enter trên nút mở thẳng trang cấp quyền giả lập trong tab tách opener. Bài cấp quyền Google thật trên Docker AMD64/WSL2 ở trên. |
+| Kết nối lại và giữ thư mục đã gắn | **PASS** · `selftest-archive-destinations.py` giữ ID khi lưu với ô thư mục trống, ngắt rồi cấp quyền lại, báo lỗi nếu thư mục đã gắn mất quyền và giữ khả năng đổi sang ID cụ thể. Với cả lần tạo thư mục bị mất phản hồi và lần thử lại sau khởi động lại, Mini NVR dùng chung một ID và thư mục chỉ sinh một lần trong mô phỏng Drive. |
+| Đối chiếu bản vá với thư mục Drive thật | **PASS** · Docker AMD64/WSL2 chạy bản vá với cấu hình thử cô lập. Hai callback giữ cùng ID thư mục và chỉ gọi Drive để đọc tài khoản/thư mục. Trao đổi mã OAuth được mô phỏng bằng quyền của đích lab đã cấp trước đó. **NOT RUN** · cấp quyền mới qua trình duyệt sau bản vá backend. |
+
+### Lịch sử sao lưu, ngôn ngữ và checkbox · 07/12/2026
+
+| Bài thử | Kết quả |
+| --- | --- |
+| Lịch sử tác vụ sao lưu | **PASS** · `selftest-advanced.py` nâng SQLite cũ tại chỗ và giữ cấu hình, ID, biên nhận và khóa chống lặp. Chỉ loại mục đã hoàn tất hoặc đã hủy khỏi danh sách. Tác vụ đang chờ, đang chạy, tạm dừng, lỗi và lịch sử thông báo vẫn còn. |
+| Hiển thị VI/EN, trạng thái và thao tác xác nhận | **PASS (mock API)** · Chromium 360/390/1440 px hiển thị đúng loại/tên NAS, Drive, S3 và nhãn thay thế cho đích đã gỡ. Ô chọn tiếp tục dùng ID. Hoàn tất màu xanh, tạm dừng màu vàng. Đổi ngôn ngữ và thử hủy/xác nhận xóa mục khỏi danh sách. |
+| Checkbox | **PASS (mock API)** · Chromium 360/390/1440 px xác nhận các ô thường, ô sinh từ form sao lưu và hai ô MQTT cùng kích thước. Test bàn phím cho Dùng TLS và Xóa mật khẩu đã lưu. Lựa chọn TLS vẫn giữ cổng người dùng nhập. |
+
+### Nút sao lưu, thư mục theo luồng và nút gạt · 07/12/2026
+
+| Bài thử | Kết quả |
+| --- | --- |
+| Bật hoặc tạm dừng sao lưu | **PASS** · API và Chromium fixture xác nhận đích mới mặc định tắt. Một nút hiển thị ▶ **Đã bật** màu xanh hoặc Ⅱ **Tạm dừng** màu vàng trong VI/EN và giữ focus khi dùng bàn phím. Lưu cấu hình đích giữ trạng thái sao lưu hiện tại. |
+| Thư mục Google Drive theo luồng | **PASS (mock Drive API)** · Tạo đúng nhánh `cam01/`, `cam01hd/` và `cam02/`. Thử lại qua khởi động lại sau khi mất phản hồi tạo thư mục vẫn dùng chung ID. Clip cũ ở gốc và clip mới ở thư mục con đều đọc được Range. Tác vụ xóa từ chối thư mục bị chuyển ra ngoài đích. **NOT RUN** · tải clip lên thư mục con trên Drive thật. |
+| Đối chiếu clip cũ trên Drive thật | **PASS** · Hai adapter kiểm tra cùng ID thư mục và SHA-256, rồi cùng từ chối phát clip đã ở Thùng rác. **NOT RUN** · đọc Range trên Drive thật với clip cũ còn khả dụng. |
+| Nút gạt và nút xóa/gỡ | **PASS (mock API)** · Chromium ở 360/390/1440 px xác nhận các nút gạt cùng kích thước, thao tác MQTT bằng bàn phím và nút xóa có icon × với nền đỏ nhạt. |
+| Nút ngắt Google Drive cạnh tài khoản | **PASS (mock API)** · Chromium ở 360/390/1440 px kiểm tra icon × cạnh tài khoản và thư mục, nhãn hỗ trợ VI/EN và xác nhận ngắt. Sau khi ngắt, dòng tài khoản và thư mục vẫn hiển thị, icon × biến mất. NAS giữ thao tác ngắt hiện có. |
+
+### Ứng viên v2.9.9 · Drive và baseline nâng cấp
+
+- **PASS · Google Drive thật, Docker AMD64/WSL2.** Adapter ứng viên dùng phiên OAuth lab đã có và thư mục thử riêng. Hai clip tổng hợp vào `cam01/` và `cam01hd/`, 31.359 byte mỗi clip. SHA-256 đọc lại khớp `8998d5f604e2c5cece5c53d3c457afe36eb1f09e078d1db5ce63a0d812827c04`. Range 128 byte khớp clip local. Khởi tạo lại backend và thử lại giữ nguyên ID, mỗi thư mục còn đúng một clip thử.
+- Mốc nâng cấp và rollback là `v2.9.8`. CI chạy FRESH trên máy sạch và kiểm tra hủy, quota thiếu dung lượng, quota không hợp lệ và từ chối thay thế runtime đang hoạt động. Docker Compose và Supervisor dùng manifest baseline đã pin theo digest.
+
 ## Nghiệm thu v2.9.8
 
 Baseline phát hành `v2.9.7`. Regression của mã vá trên `e2a97c3` đạt 8/8 job. Dò ONVIF đã qua lab Linux với giới hạn systemd và camera tổng hợp. Bài cài Paho trên Ubuntu 24.04 AMD64 dùng APT thật đạt các nhánh xác nhận, hủy, có sẵn thư viện và lỗi APT. [CI mã vá](https://github.com/binhtph/mini-nvr/actions/runs/47503862246) · [ONVIF](https://github.com/binhtph/mini-nvr/pull/25) · [FRESH](https://github.com/binhtph/mini-nvr/pull/26)

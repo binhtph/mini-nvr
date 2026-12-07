@@ -2,6 +2,16 @@
 
 Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiểm thử và phạm vi nghiệm thu được ghi riêng theo môi trường. [TEST-RESULTS.md](TEST-RESULTS.md)
 
+## v2.9.9
+
+- Sao lưu nhiều đích NAS, SMB 3, S3-compatible và Google Drive, có xác minh SHA-256. Chọn nguồn và phát bản sao từ xa bằng MP4 Range. / Multi-destination backup and verified remote playback.
+- Đích bắt buộc giữ clip local đến khi mọi bản sao được xác minh. Chuẩn bị retention trước khi bật chính sách trên Standalone có cấu hình MediaMTX cũ. / Required destinations protect local clips. Prepare retention first on applicable Standalone upgrades.
+- Drive nhập OAuth JSON, dùng lại thư mục đã liên kết và chia clip mới theo luồng, ví dụ `cam01/` và `cam01hd/`. / Google Drive OAuth import, folder reuse and per-stream folders.
+- Nút bật/tạm dừng sao lưu, lịch sử theo tên kho, trạng thái màu, dọn mục đã kết thúc, nhãn VI/EN và nút gạt đồng nhất. / Updated backup controls, history, labels and toggles.
+- FRESH kiểm tra runtime, cổng và kho ghi trước khi cài gói. Quota gợi ý tính theo dung lượng khả dụng và phần dự trữ. / FRESH validates the host and storage before installing packages and suggests a quota that fits.
+
+[Sao lưu và phát lại](docs/ARCHIVE-STORAGE.vi.md) · [English](docs/ARCHIVE-STORAGE.en.md)
+
 ## v2.9.8
 
 - ONVIF Wizard liệt kê lại giao diện LAN trên Standalone khi systemd chặn `AF_NETLINK`. Giữ bộ lọc IPv4 riêng và giới hạn systemd hiện có. / ONVIF Wizard restores LAN interface discovery under the existing Standalone systemd restrictions.
