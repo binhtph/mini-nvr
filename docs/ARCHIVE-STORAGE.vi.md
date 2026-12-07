@@ -1,6 +1,8 @@
 # Sao lưu video nhiều đích và phát lại từ xa
 
-Đăng nhập **Mini NVR Admin**, mở **Cấu hình → Lưu trữ & sao lưu → Đích sao lưu video** và bấm **Đọc danh sách đích**. Thêm từng đích với tên riêng. Lưu khi **Sao lưu video mới** còn tắt, kiểm tra kết nối, rồi bật sao lưu. Bỏ trống bộ lọc camera hoặc loại clip để chọn tất cả. Đích mới nhận các segment hoàn tất từ khi bật. Dùng **Sao lưu bản ghi hiện có** để xem trước theo camera và khoảng giờ rồi xác nhận backfill.
+Đăng nhập **Mini NVR Admin** và mở **Cấu hình → Lưu trữ & sao lưu**. Danh sách **Đích sao lưu video** tự tải. Mỗi đích đã lưu có một mục xổ xuống với tên và biểu tượng nhà cung cấp. Mở **Thêm đích sao lưu** để chọn nhà cung cấp và đặt tên. Lưu khi **Sao lưu video mới** còn tắt, kiểm tra kết nối, rồi bật sao lưu. Các đích NAS/S3 từ bản cũ xuất hiện trong cùng danh sách và tiếp tục dùng cấu hình đã lưu.
+
+Mở **Phạm vi và chính sách sao lưu** để chọn camera, loại bản ghi, quota và cách dọn bản sao. Bỏ trống bộ lọc camera hoặc loại bản ghi để chọn tất cả. Đích mới nhận các segment hoàn tất từ khi bật. Dưới **Bản ghi và bản sao hiện có**, dùng **Sao lưu bản ghi hiện có** để xem trước theo camera và khoảng giờ rồi xác nhận.
 
 | Đích | Cài đặt |
 |---|---|
@@ -9,17 +11,68 @@
 | S3-compatible | Dùng endpoint HTTPS, region, bucket đã tạo và prefix riêng. Nhập access key, secret key và session token nếu có. Chọn Path, Virtual host hoặc Auto theo dịch vụ. CA riêng phải có ở đường dẫn mà backend đọc được. Cấp quyền ListBucket trên prefix, GetObject và PutObject. Cấp quyền xóa tương ứng chỉ nếu dùng chức năng xóa. |
 | Google Drive | Chuẩn bị OAuth như bên dưới. Cấp quyền cho riêng các file ứng dụng có thể truy cập bằng `drive.file`. |
 
+Trên Standalone, `mini-nvr.service` dùng `ProtectSystem=strict`. Nếu mount NAS nằm ngoài các đường dẫn đã được cấp quyền ghi, thêm riêng mount đó qua `sudo systemctl edit mini-nvr.service`. Ví dụ với mount `/mnt/nvr-archive`:
+
+```ini
+[Service]
+ReadWritePaths=-/mnt/nvr-archive
+```
+
+Áp dụng drop-in và khởi động lại backend trong cửa sổ bảo trì. Kiểm tra đúng mount, nguồn NFS/SMB và quyền ghi trong namespace của dịch vụ trước khi bật sao lưu.
+
 ### Google Drive tự vận hành
 
-1. Bật Drive API trong Google Cloud, cấu hình consent và tạo OAuth client kiểu **Web application**. Nhập redirect URI tuyệt đối với đúng host, HTTPS, cổng và prefix truy cập. Ví dụ `https://nvr.example.invalid/nvr/archive/oauth`. Với HA Ingress, dùng URL truy cập ổn định thực sự chuyển được callback về đúng backend. Nếu URL Ingress theo phiên thay đổi, dùng một hostname HTTPS qua reverse proxy có xác thực cho OAuth và tiếp tục xem video qua Ingress. Với máy headless, mở cùng hostname này từ trình duyệt của người quản trị.
-2. Điền client ID, client secret và redirect URI trong form. Để trống folder ID khi muốn tạo thư mục mới. Folder ID có sẵn chỉ dùng được nếu OAuth client đã có quyền `drive.file` đối với thư mục đó.
-3. Bấm **Kết nối Google Drive**, mở liên kết Google trong cùng trình duyệt đã đăng nhập Admin và cấp quyền offline. Quay lại Mini NVR và đọc lại danh sách để xem tài khoản và thư mục. Dùng cùng tài khoản khi reconnect. Muốn chuyển sang tài khoản khác, thêm đích mới. Token bị thu hồi thì kết nối lại. Việc thu hồi quyền toàn tài khoản thực hiện riêng trong tài khoản Google và ảnh hưởng các đích dùng cùng OAuth client. [Google OAuth cho ứng dụng web](https://developers.google.com/identity/protocols/oauth2/web-server)
+Nút **Kết nối Google Drive** mở trang đăng nhập và cấp quyền của Google. OAuth client định danh Mini NVR với Google. Quyền truy cập ngoại tuyến cho phép backend tiếp tục sao lưu sau khi trình duyệt đã đóng.
+
+#### Tạo OAuth client trong Google Cloud
+
+1. **Bật Drive API.** Chọn hoặc tạo một project trong Google Cloud Console. Mở **APIs & Services → Library → Google Drive API**, bấm **Enable**. Dùng cùng project ở các bước tiếp theo. [Bật Google Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com)
+2. **Cấu hình màn hình cấp quyền.** Mở **Google Auth Platform → Branding**. Chọn **Get started** nếu đây là lần đầu cấu hình. Điền **App name** (ví dụ `Mini NVR Backup`), chọn **User support email** và nhập **Developer contact information**. Lưu cấu hình. Nếu Google yêu cầu URL ứng dụng hoặc **Authorized domains**, dùng website và tên miền bạn quản lý. [Cấu hình Branding](https://support.google.com/cloud/answer/15549049)
+3. **Chọn tài khoản được cấp quyền.** Trong **Audience**, chọn **External** cho Gmail cá nhân hoặc khi tài khoản Drive ở ngoài tổ chức Workspace. Khi app ở **Testing**, vào **Test users → Add users** và thêm địa chỉ Google sẽ đăng nhập Drive. **Internal** giới hạn quyền cho người dùng cùng tổ chức Workspace hoặc Cloud Identity. [Cấu hình Audience](https://support.google.com/cloud/answer/15549945)
+4. **Khai báo quyền Drive.** Vào **Data Access → Add or remove scopes**, chọn `https://www.googleapis.com/auth/drive.file` và lưu. Đây là scope Mini NVR sử dụng để tạo file và truy cập các file đã được cấp cho ứng dụng. Google xếp scope này vào nhóm **Non-sensitive**. [Cấu hình scope](https://developers.google.com/workspace/guides/configure-oauth-consent) · [Quyền Drive](https://developers.google.com/workspace/drive/api/guides/api-specific-auth)
+5. **Tạo client và lưu secret.** Trong **Clients → Create client**, chọn **Web application** và đặt tên. Thêm callback của từng máy ở **Authorized redirect URIs**, theo bảng bên dưới. Bấm **Create** rồi tải **Download JSON** hoặc lưu ngay **Client ID** và **Client secret** vào kho bí mật. Google hiển thị đầy đủ secret khi tạo. Nếu mất secret, tạo secret thay thế và cập nhật các đích dùng client đó. [Tạo OAuth client](https://developers.google.com/workspace/guides/create-credentials) · [Quản lý client secret](https://support.google.com/cloud/answer/15549257)
+
+#### Đăng ký redirect URI cho từng máy
+
+Một OAuth client kiểu Web có thể chứa nhiều URI. Thay các hostname mẫu bằng địa chỉ thực tế mà trình duyệt dùng để mở Mini NVR.
+
+| Môi trường | Ví dụ Authorized redirect URI |
+|---|---|
+| Standalone qua HTTPS | `https://nvr-standalone.example.net/nvr/archive/oauth` |
+| Docker qua HTTPS | `https://nvr-docker.example.net/nvr/archive/oauth` |
+| Home Assistant App qua reverse proxy HTTPS | `https://nvr-ha.example.net/nvr/archive/oauth` |
+| Lab chạy trên chính máy có trình duyệt | `http://localhost:32770/nvr/archive/oauth` |
+
+Google so khớp scheme, hostname, cổng, đường dẫn, chữ hoa/thường và dấu gạch chéo cuối URI. Dùng HTTPS với hostname hợp lệ. Loopback như `localhost` có ngoại lệ cho HTTP. Khi thêm đích mới, Mini NVR gợi ý callback từ hostname HTTPS hoặc localhost đang mở, gồm cổng và prefix nếu có. Đối chiếu gợi ý với **Authorized redirect URIs** trong Google Cloud. [Quy tắc redirect URI](https://support.google.com/cloud/answer/15549257)
+
+Với HA Ingress theo phiên, dùng HTTPS reverse proxy có xác thực đến listener trực tiếp của Mini NVR App. Mở đúng hostname đó, đăng nhập Mini NVR Admin rồi bắt đầu cấp quyền ở cùng địa chỉ để callback mang đúng cookie của phiên. Có thể tiếp tục dùng Ingress để phát video. Mỗi máy cấp quyền riêng bằng trình duyệt, kể cả khi dùng chung client và tài khoản Drive. [Google OAuth cho ứng dụng web](https://developers.google.com/identity/protocols/oauth2/web-server)
+
+#### Vận hành lâu dài với External
+
+Trong **External → Testing**, refresh token cấp cho quyền Drive hết hạn sau **7 ngày** kể từ lúc cấp quyền. Để bỏ giới hạn 7 ngày cho token mới, hoàn thiện **Branding** rồi vào **Audience → Publish app**, xác nhận và kiểm tra **Publishing status** đã hiện **In production**. Sau đó, mở đích Drive trong Mini NVR và cấp quyền lại bằng cùng tài khoản. Refresh token vẫn có thể mất hiệu lực khi bị thu hồi hoặc để sáu tháng không sử dụng. [Trạng thái Audience](https://support.google.com/cloud/answer/15549945) · [Thời hạn refresh token](https://developers.google.com/identity/protocols/oauth2#expiration)
+
+Nếu **Publish app** bị mờ, đọc thông báo cạnh nút. Kiểm tra đúng project và quyền chỉnh sửa, lưu đủ trường **Branding** được yêu cầu, kiểm tra scope trong **Data Access**, rồi tải lại **Audience**. Nếu Google yêu cầu xác minh, mở **Verification Center** để xem yêu cầu cụ thể về thương hiệu hoặc quyền truy cập. **Publishing status** và **Verification status** được quản lý riêng. [Quản lý Branding và xác minh](https://support.google.com/cloud/answer/15549049) · [Các trường hợp miễn xác minh](https://support.google.com/cloud/answer/13464323)
+
+#### Nhập cấu hình vào Mini NVR và thử clip đầu tiên
+
+1. Đăng nhập Mini NVR Admin, mở **Cấu hình → Lưu trữ & sao lưu → Thêm đích sao lưu → Google Drive**. Chọn **Nhập cấu hình OAuth từ JSON** để điền từ file Google Cloud, hoặc nhập **OAuth client ID**, **OAuth client secret** và **OAuth redirect URI**. Nếu danh sách URI trong JSON thuộc nhiều máy, chọn URI đã đăng ký cho máy này. Giữ file JSON trong kho riêng vì nó chứa secret. Mini NVR nhận các trường cấu hình khi bạn bấm **Lưu cấu hình**.
+2. Đặt tên đích. Để trống **Drive folder ID** để Mini NVR tạo thư mục mới. Nếu dùng thư mục có sẵn, OAuth client cần quyền `drive.file` với thư mục đó. Lưu đích với **Sao lưu video mới** tắt.
+3. Mở đích vừa lưu, bấm **Kết nối Google Drive** rồi **Mở Google để cấp quyền** trong cùng trình duyệt. Chọn đúng tài khoản Drive và kiểm tra quyền trước khi đồng ý. Quay lại Mini NVR, bấm **Làm mới danh sách đích** để xem tài khoản và thư mục, rồi bấm **Kiểm tra kết nối**. Khi đích báo **Đã kết nối** trong **Hệ thống → Tổng quan**, quay lại cấu hình đích, bật **Sao lưu video mới** và bấm **Lưu cấu hình**. Chờ một clip mới hoàn tất và kiểm tra **Lịch sử tác vụ** có job `done` cùng SHA-256.
+
+Với đích đã lưu, mở **Cấu hình OAuth** để nhập lại thông tin. Dùng cùng tài khoản để cấp quyền lại. Để đổi tài khoản Drive, tạo một đích mới.
+
+| Hiện tượng | Cách kiểm tra |
+|---|---|
+| `redirect_uri_mismatch` | So khớp URI trong Mini NVR với **Authorized redirect URIs** của đúng Client ID. |
+| `Access blocked` khi dùng Testing | Kiểm tra tài khoản đang đăng nhập với danh sách **Test users**. Với Internal, kiểm tra tài khoản thuộc tổ chức đã chọn. |
+| Callback về Mini NVR nhưng kết nối lỗi | Bắt đầu lại từ hostname callback đã đăng ký, dùng cùng trình duyệt và phiên Mini NVR Admin còn hiệu lực. |
+| Đích báo **Đang chờ cấp quyền** | Mở **Kết nối Google Drive** và cấp quyền lại bằng tài khoản đã gắn với đích. Kiểm tra trạng thái Testing nếu lỗi lặp lại sau 7 ngày. |
 
 Docker/App có thư viện cần thiết trong image. Trên Standalone, Google Drive cần `python3-google-auth-oauthlib`, xóa S3 có điều kiện cần boto3/botocore `1.39.0` trở lên, SMB trực tiếp cần `smbprotocol==1.17.0` và `pyspnego==0.12.0` trên Python của backend. Nếu cài wheel vào thư mục riêng cho Standalone, đặt `PYTHONPATH` đến thư mục root quản lý trong systemd drop-in của `mini-nvr.service`. Áp dụng dependency trong cửa sổ bảo trì đã duyệt. Khi chưa có thư viện, provider tương ứng không xuất hiện trong form.
 
 ### Dung lượng, phát lại và xóa
 
-- Footer và Hệ thống đọc dữ liệu cache. Dung lượng tài khoản Drive, filesystem NAS hoặc share SMB được hiển thị riêng với số byte Mini NVR quản lý, quota ứng dụng và pending. S3 không báo được tổng dung lượng hay dung lượng còn trống của bucket. Số liệu cũ được đánh dấu. Chọn đích ở footer để mở thẻ tương ứng.
+- Mở **Hệ thống → Tổng quan** để xem kho cục bộ và từng đích sao lưu. Kho cục bộ hiện đường dẫn, video đã ghi, quota, dung lượng còn trống và Storage Guard. Thẻ đích hiển thị trạng thái kết nối, dung lượng do Mini NVR quản lý, quota, hàng đợi và số liệu từ nhà cung cấp nếu có. Số liệu cũ được đánh dấu.
 - Trong **Phát lại**, chọn **Nguồn phát lại**, camera và khoảng giờ. **Auto** ưu tiên local khi có bản ghi và dùng bản sao đã xác minh cho clip chỉ còn trên remote. Dùng **MP4 Range** để phát một segment, seek hoặc tải MP4 gốc. Nguồn chỉ định báo lỗi nếu không đọc được. Trình duyệt cần codec phù hợp. Với clip local, vẫn dùng được HLS và chế độ tương thích cũ.
 - **Tạm dừng sao lưu** giữ khả năng phát lại. **Ngắt sử dụng** loại quyền truy cập của đích. **Gỡ cấu hình đích** giữ video remote và lịch sử đã có trong SQLite. Ba thao tác này không xóa video. Đổi tên hoặc xoay khóa cùng kho giữ định danh kho. Dùng đích mới khi chuyển kho để theo dõi riêng.
 - Tuổi và quota được cấu hình riêng theo đích. Chọn rõ chế độ xóa trước khi bật tự dọn. Khi xóa thủ công, xem trước tên đích, camera, khoảng giờ và số file. Tối đa 500 bản sao mỗi lượt. Drive Trash vẫn có thể chiếm quota. S3 có versioning có thể giữ các version cũ dù đã đặt delete marker. Khi SDK không hỗ trợ xóa có điều kiện và không có version ID cố định, hệ thống từ chối xóa. Object Lock vẫn được tôn trọng.

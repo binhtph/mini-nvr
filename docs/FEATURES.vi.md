@@ -47,7 +47,9 @@ Admin mở **Cấu hình → Lưu trữ & sao lưu → Ổ ghi hiện tại**. K
 
 ## Đích sao lưu video
 
-Xem [hướng dẫn sao lưu nhiều đích và phát từ xa](ARCHIVE-STORAGE.vi.md) cho NAS mount, SMB trực tiếp, S3 và Google Drive. Các form NAS/S3 có từ v2.9.8 được giữ để quản lý đích legacy.
+Trong **Cấu hình → Lưu trữ & sao lưu → Đích sao lưu video**, mở từng đích đã lưu hoặc chọn **Thêm đích sao lưu**. Các đích NAS/S3 cũ hiện trong cùng danh sách. [Hướng dẫn sao lưu nhiều đích và phát từ xa](ARCHIVE-STORAGE.vi.md) · [Tạo OAuth client cho Google Drive](ARCHIVE-STORAGE.vi.md#tạo-oauth-client-trong-google-cloud)
+
+### NAS/S3 trên bản v2.9.8
 
 Ở **Cấu hình → Lưu trữ & sao lưu → Sao lưu video**, mở NAS hoặc S3, bấm **Đọc cấu hình**, chọn đích mới hoặc ID đã lưu. Đổi đích giữ kho ghi hiện tại và clip cũ tại chỗ. Chỉ bật đích khi muốn sao lưu clip mới đã hoàn tất. Dùng ID riêng khi thay nơi lưu để đối chiếu lịch sử và khôi phục từ đích cũ. Có thể giới hạn camera bằng danh sách ID cách nhau bằng dấu phẩy. Để trống áp dụng cho tất cả camera.
 

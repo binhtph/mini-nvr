@@ -122,10 +122,31 @@ button,.btn,select,input{background:var(--control);border-color:var(--line);bord
  .config-picker{display:flex;gap:.35rem;margin-bottom:.65rem}
  .config-picker select{min-height:44px;max-width:100%}
 }
-.archive-footer{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem;padding-block:.25rem}
-.archive-footer[hidden]{display:none}
-.archive-footer button{font-size:inherit;white-space:normal;max-inline-size:100%;overflow-wrap:anywhere}
+#systemLocalStorage small{overflow-wrap:anywhere}
 .archive-summary-card{padding:.65rem 0;border-block-end:1px solid var(--border);overflow-wrap:anywhere}
 .archive-summary-card button{margin-inline-end:.35rem;margin-block:.2rem}
 .archive-form .controls{align-items:start;flex-wrap:wrap}
 .archive-form label,.archive-form input,.archive-form select{max-inline-size:100%;min-inline-size:0}
+.ui-heading-icon{inline-size:1.15em;block-size:1.15em;vertical-align:-.18em;margin-inline-end:.45em;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;color:var(--blue);pointer-events:none}
+.ui-heading-icon[data-icon="record"],.ui-heading-icon[data-icon="trash"]{color:var(--red)}
+.ui-heading-icon[data-icon="clock"],.ui-heading-icon[data-icon="bell"],.ui-heading-icon[data-icon="event"]{color:var(--amber)}
+.ui-heading-icon[data-icon="backup"],.ui-heading-icon[data-icon="home"],.ui-heading-icon[data-icon="video"]{color:var(--green)}
+.archive-icon{inline-size:1.85em;block-size:1.85em;padding:.26em;vertical-align:middle;background:color-mix(in srgb,currentColor 13%,transparent);border-radius:.45em}
+.archive-icon[data-provider="smb"]{color:var(--muted)}
+.archive-icon[data-provider="s3"]{color:var(--amber)}
+.archive-icon[data-provider="drive"]{color:var(--green)}
+.archive-destination{border-block-start:1px solid var(--line);padding-block:.35rem}
+.archive-destination>summary,.archive-options>summary{margin:0;padding:.6rem .25rem;overflow-wrap:anywhere}
+.archive-destination>summary .pill{display:inline-block;margin-inline-start:.5em;white-space:normal}
+.archive-destination[open]>summary{background:var(--info-bg);border-radius:.5rem}
+.archive-destination>summary:focus-visible,.archive-options>summary:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.archive-options{margin-block:.5rem}
+#archiveDestinations p[role=status]:empty{display:none}
+.archive-destination [data-dest-editor] fieldset{border:0;margin:0;padding:0;min-inline-size:0}
+.archive-form label:has(input[type=checkbox]){flex-direction:row;align-items:center;min-block-size:44px}
+.archive-form input[type=checkbox]{inline-size:1.2em;min-block-size:1.2em}
+.archive-form select:not([name]){max-inline-size:min(100%,24rem)}
+.archive-oauth-import{position:relative;align-self:flex-end;white-space:normal}
+.archive-oauth-import input{position:absolute;inset:0;inline-size:100%;opacity:0;cursor:pointer}
+.archive-oauth-import:focus-within{outline:2px solid var(--blue);outline-offset:2px}
+.archive-oauth-result{overflow-wrap:anywhere}

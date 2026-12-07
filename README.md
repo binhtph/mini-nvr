@@ -6,6 +6,8 @@ ONVIF Wizard dò lại giao diện LAN trên Standalone với giới hạn syste
 
 **Hướng dẫn theo tính năng / Feature guide** · [Tiếng Việt](docs/FEATURES.vi.md) · [English](docs/FEATURES.en.md)
 
+**Tạo OAuth client cho sao lưu Google Drive / Set up Google Drive backup OAuth** · [Tiếng Việt](docs/ARCHIVE-STORAGE.vi.md#tạo-oauth-client-trong-google-cloud) · [English](docs/ARCHIVE-STORAGE.en.md#create-an-oauth-client-in-google-cloud)
+
 Live View mở ngay lưới camera trên điện thoại. Sáu nhóm Cấu hình tách MQTT Discovery, sao lưu video, thông báo và các tùy chọn ghi hình. Live View puts cameras first on phones. Six configuration groups separate integrations, storage, alerts and recording settings.
 
 MQTT Discovery đưa trạng thái hệ thống và camera vào cùng device Mini NVR. Mỗi entity giữ nguyên định danh và topic. MQTT Discovery groups host and camera telemetry under one Mini NVR device. [Hướng dẫn MQTT và nâng cấp](docs/INTEGRATIONS.md)

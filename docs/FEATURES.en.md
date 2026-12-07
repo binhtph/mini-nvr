@@ -47,7 +47,9 @@ Select **Retention → Load settings** to manage age, size and free-space thresh
 
 ## Video backup destinations
 
-See [multi-destination backup and remote playback](ARCHIVE-STORAGE.en.md) for mounted NAS, direct SMB, S3 and Google Drive. The original NAS/S3 forms are retained for legacy destinations.
+In **Configuration → Storage & Backup → Video backup destinations**, open a saved destination or select **Add backup destination**. Legacy NAS and S3 destinations appear in the same list. [Multi-destination backup and remote playback](ARCHIVE-STORAGE.en.md) · [Create the Google Drive OAuth client](ARCHIVE-STORAGE.en.md#create-an-oauth-client-in-google-cloud)
+
+### NAS and S3 in v2.9.8
 
 In **Configuration → Storage & Backup → Video backup**, open NAS or S3, select **Load settings**, then select a saved target or a new ID. Changing a backup target leaves recording storage and old clips in place. Enable a target to back up newly completed clips. Use a new ID when switching locations so you can inspect history and restore objects from the previous destination. Enter comma-separated camera IDs or leave the field empty for all cameras.
 
