@@ -64,6 +64,10 @@ def show_system(page):
     entry.click()
 
 
+def refresh_status(page):
+    page.wait_for_function('() => !refreshing && window.refreshStatus().then(() => true)')
+
+
 with sync_playwright() as playwright:
     browser=playwright.chromium.launch(executable_path=os.getenv('CHROMIUM','/usr/bin/chromium'),args=['--no-sandbox'])
     for width in (360,390,1440):
@@ -102,7 +106,7 @@ with sync_playwright() as playwright:
         expect(nas_card).to_contain_text('Còn trống theo nhà cung cấp 5.00 GiB')
         expect(page.locator('#pbArchiveSource option').filter(has_text='S3 fixture')).to_have_count(1)
         page.locator('#systemLogsView').click()
-        page.evaluate('window.refreshStatus()')
+        refresh_status(page)
         expect(local).to_be_hidden()
         expect(s3_card).to_be_hidden()
         page.locator('#systemOverview').click()
@@ -222,10 +226,10 @@ with sync_playwright() as playwright:
             original=dict(destinations[2])
             try:
                 destinations[2].update(status='error',stale=True)
-                page.evaluate('window.refreshStatus()')
+                refresh_status(page)
                 expect(s3_card).to_contain_text('Stale')
                 destinations[2].update(status='error',stale=False)
-                page.evaluate('window.refreshStatus()')
+                refresh_status(page)
                 expect(s3_card).to_contain_text('Error')
                 expect(s3_card).not_to_contain_text('Stale')
             finally:
@@ -314,7 +318,7 @@ with sync_playwright() as playwright:
     expect(page.locator('#archiveSystem')).to_be_hidden()
     expect(page.locator('footer')).not_to_contain_text('Kho cục bộ')
     namespace['fixture']['storageOK']=False
-    page.evaluate('window.refreshStatus()')
+    refresh_status(page)
     expect(page.locator('#systemLocalStorage')).to_contain_text('MOUNT ERROR')
     expect(page.locator('#systemLocalStorage')).not_to_contain_text('25.00 GiB')
     namespace['fixture']['storageOK']=True
