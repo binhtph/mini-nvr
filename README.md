@@ -1,10 +1,14 @@
-# Mini NVR v2.9.8
+# Mini NVR v2.9.9
 
-ONVIF Wizard dò lại giao diện LAN trên Standalone với giới hạn systemd hiện có. Cài mới Standalone tự cài Paho nếu thiếu sau khi xác nhận `FRESH`. ONVIF Wizard restores LAN discovery under the existing Standalone systemd restrictions. Fresh Standalone installs add Paho when needed after `FRESH` confirmation.
+Sao lưu video ra nhiều đích NAS, SMB 3, S3-compatible và Google Drive. Phát lại bản sao từ xa ngay trong Mini NVR. Đích bắt buộc giữ clip cục bộ đến khi các bản sao cần thiết đã được xác minh.
+
+Back up video to multiple NAS, SMB 3, S3-compatible and Google Drive destinations and play verified remote copies in Mini NVR. Required destinations protect local clips until their copies are verified. [Hướng dẫn sao lưu](docs/ARCHIVE-STORAGE.vi.md) · [English](docs/ARCHIVE-STORAGE.en.md)
 
 **Cài đặt và bản ghi đầu tiên / Install and play your first recording** · [Tiếng Việt](docs/USER-GUIDE.vi.md) · [English](docs/USER-GUIDE.en.md)
 
 **Hướng dẫn theo tính năng / Feature guide** · [Tiếng Việt](docs/FEATURES.vi.md) · [English](docs/FEATURES.en.md)
+
+**Tạo OAuth client cho sao lưu Google Drive / Set up Google Drive backup OAuth** · [Tiếng Việt](docs/ARCHIVE-STORAGE.vi.md#tạo-oauth-client-trong-google-cloud) · [English](docs/ARCHIVE-STORAGE.en.md#create-an-oauth-client-in-google-cloud)
 
 Live View mở ngay lưới camera trên điện thoại. Sáu nhóm Cấu hình tách MQTT Discovery, sao lưu video, thông báo và các tùy chọn ghi hình. Live View puts cameras first on phones. Six configuration groups separate integrations, storage, alerts and recording settings.
 

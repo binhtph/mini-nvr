@@ -40,7 +40,7 @@ sudo bash fresh-install.sh --project-dir "$RUNTIME_DIR"
 
 Chọn một thư mục runtime mới, tuyệt đối, không có khoảng trắng hoặc symlink, nằm ngoài thư mục giải nén. Gõ `FRESH`, chọn kho ghi trống, hard cap và thời gian lưu. Nếu dùng ổ rời, mount ổ trước rồi nhập thư mục trống trên ổ đó. Tạo hai mật khẩu khác nhau cho viewer và Admin. Bỏ qua preset DVR nếu định thêm từng camera.
 
-Sau khi xác nhận `FRESH`, trên Debian/Ubuntu installer dùng APT để cài `python3-paho-mqtt` nếu Python hệ thống chưa import được Paho. Chuẩn bị quyền truy cập kho APT nếu máy chưa có gói này. Bật và cấu hình MQTT Discovery sau khi đăng nhập Admin. [Thiết lập MQTT](INTEGRATIONS.md)
+FRESH kiểm tra runtime, cổng và kho ghi trước khi cài gói hoặc tạo thư mục ghi. Quota gợi ý tối đa 1 GiB trên ổ hệ thống và 20 GiB trên kho gắn riêng. Installer chừa 3 GiB trên ổ hệ thống và 2 GiB trên ổ ghi riêng. Sau khi xác nhận `FRESH` và kiểm tra quota, installer dùng APT để cài `python3-paho-mqtt` nếu Python hệ thống chưa import được Paho. Chuẩn bị quyền truy cập kho APT nếu thiếu gói. Bật và cấu hình MQTT Discovery sau khi đăng nhập Admin. [Thiết lập MQTT](INTEGRATIONS.md)
 
 Mở `http://<may-nvr>:8088` trong trình duyệt. Đăng nhập hộp thoại bằng tên `viewer` và mật khẩu viewer. Chọn **Đăng nhập Admin (Admin Login)** trên thanh trên cùng và nhập mật khẩu Mini NVR Admin để thay đổi cấu hình.
 

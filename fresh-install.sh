@@ -17,11 +17,44 @@ if [[ -e "$BASE" ]]; then
   [[ ! -e "$BASE/recordings" || -d "$BASE/recordings" && ! -L "$BASE/recordings" ]] || { echo 'Invalid recordings directory'; exit 1; }
 fi
 docker info >/dev/null; docker compose version >/dev/null
-python3 -c 'from cryptography.hazmat.primitives.ciphers.aead import AESGCM' || { echo "Install python3-cryptography first"; exit 1; }
+/usr/bin/python3 -c 'from cryptography.hazmat.primitives.ciphers.aead import AESGCM' || { echo "Install python3-cryptography first"; exit 1; }
 [[ ! -e "$BASE/.env" && ! -e "$BASE/mediamtx.yml" && ! -e "$BASE/docker-compose.yml" && ! -e "$WEB/docker-compose.yml" && ! -e "$CONFIG/mini-nvr.json" && ! -e "$CONFIG/cameras.json" && ! -e "$CONFIG/settings.json" ]] || { echo 'Existing config detected. Use install.sh for upgrade, or archive old config manually before fresh install.'; exit 1; }
+fresh_host_available() {
+  local port listeners
+  if docker container inspect mediamtx >/dev/null 2>&1 || docker container inspect camera-webui >/dev/null 2>&1 || [[ -e /var/lib/mini-nvr || -e /etc/mini-nvr.json || -e /etc/cron.d/camera-backup || -e /etc/systemd/system/mini-nvr.service ]]; then
+    echo 'Existing Mini NVR or same-name containers detected. Fresh install will not replace them. Use install.sh/resume-install.sh or uninstall the verified old instance first.' >&2
+    return 1
+  fi
+  for port in 8554 8888 9996 9997 8088 8091; do
+    listeners=$(tcp_listeners "$port") || return 1
+    [[ -z "$listeners" ]] || { echo "Port $port in use. Resolve before retrying."; return 1; }
+  done
+}
+fresh_host_available
 echo 'Fresh install: creates MediaMTX, Nginx, safety cron, and Mini NVR backend.'
 echo 'Does NOT remove any recordings or replace an existing instance. Use upgrade/resume instead.'
 read -rp 'Type FRESH to continue: ' confirm; [[ $confirm == FRESH ]] || exit 1
+
+read -rp "Recording directory [$BASE/recordings]: " REC; REC=${REC:-$BASE/recordings}
+[[ "$REC" =~ ^/[a-zA-Z0-9_./-]+$ && "$REC" != / && "$REC" == "$(realpath -m "$REC")" ]] || { echo 'Invalid storage path'; exit 1; }
+if [[ -e "$REC" ]]; then
+  [[ -d "$REC" ]] || { echo 'Invalid recordings directory'; exit 1; }
+  [[ -z "$(find "$REC" -mindepth 1 -maxdepth 1 -print -quit)" ]] || { echo 'Recording directory is not empty. Choose an empty directory to avoid orphaned video or deletion by quota.'; exit 1; }
+fi
+parent=$REC; while [[ ! -d "$parent" ]]; do parent=$(dirname "$parent"); done
+MOUNT=$(findmnt -n -o TARGET -T "$parent")
+if [[ "$REC" != "$BASE/recordings" ]]; then
+  [[ "$REC" != "$BASE" && "$REC" != "$BASE/"* && "$BASE" != "$REC/"* ]] || { echo 'External video storage must not overlap the project'; exit 1; }
+  [[ "$MOUNT" != / ]] && mountpoint -q "$MOUNT" || { echo 'External storage must already be mounted; refusing fallback to root'; exit 1; }
+fi
+storage_check=(/usr/bin/python3 "$SRC/deploy/standalone/fresh-storage.py" "$parent" "$MOUNT")
+DEFAULT_HARD=$("${storage_check[@]}")
+DEFAULT_RET=30m
+if [[ "$MOUNT" != / ]]; then DEFAULT_RET=48h; fi
+read -rp "Safety hard cap GiB [$DEFAULT_HARD]: " HARD; HARD=${HARD:-$DEFAULT_HARD}
+read -rp "Maximum recording age (e.g. 30m, 24h, 48h) [$DEFAULT_RET]: " RET; RET=${RET:-$DEFAULT_RET}
+[[ "$RET" =~ ^[1-9][0-9]{0,8}[mhs]$ ]] || { echo 'Invalid duration (use m/h/s)'; exit 1; }
+"${storage_check[@]}" "$HARD"
 
 # Install missing MQTT support for fresh instances. FFmpeg and WebSocket stay opt-in.
 packages=()
@@ -39,43 +72,12 @@ fi
 /usr/bin/python3 -c 'import paho.mqtt.client' 2>/dev/null || { echo 'MQTT support unavailable: install python3-paho-mqtt and retry.' >&2; exit 1; }
 for cmd in ffmpeg ffprobe; do command -v "$cmd" >/dev/null || { echo "Missing $cmd; see README"; exit 1; }; done
 
-# Check ports not owned by the two replaceable containers before deployment later.
-read -rp "Recording directory [$BASE/recordings]: " REC; REC=${REC:-$BASE/recordings}
-[[ "$REC" =~ ^/[a-zA-Z0-9_./-]+$ && "$REC" != / && "$REC" == "$(realpath -m "$REC")" ]] || { echo 'Invalid storage path'; exit 1; }
-if [[ "$REC" != "$BASE/recordings" ]]; then
-  [[ "$REC" != "$BASE" && "$REC" != "$BASE/"* && "$BASE" != "$REC/"* ]] || { echo 'External video storage must not overlap the project'; exit 1; }
-  parent=$REC; while [[ ! -d "$parent" ]]; do parent=$(dirname "$parent"); done
-  MOUNT=$(findmnt -n -o TARGET -T "$parent"); [[ "$MOUNT" != / ]] && mountpoint -q "$MOUNT" || { echo 'External storage must already be mounted; refusing fallback to root'; exit 1; }
-fi
+[[ "$(findmnt -n -o TARGET -T "$parent")" == "$MOUNT" ]] || { echo 'Recording storage mount changed; retry after verifying it.'; exit 1; }
+"${storage_check[@]}" "$HARD"
+fresh_host_available
 mkdir -p "$REC"
-MOUNT=$(findmnt -n -o TARGET -T "$REC")
+[[ "$(findmnt -n -o TARGET -T "$REC")" == "$MOUNT" ]] || { echo 'Recording storage mount changed; retry after verifying it.'; exit 1; }
 [[ -z "$(find "$REC" -mindepth 1 -maxdepth 1 -print -quit)" ]] || { echo 'Recording directory is not empty. Choose an empty directory to avoid orphaned video or deletion by quota.'; exit 1; }
-DEFAULT_HARD=1; DEFAULT_RET=30m
-if [[ "$MOUNT" != / ]]; then
-  DEFAULT_HARD=$(python3 - "$REC" <<'PYH'
-import shutil,sys
-print(max(.05,min(20,int(shutil.disk_usage(sys.argv[1]).free/1024**3-2))))
-PYH
-); DEFAULT_RET=48h
-fi
-read -rp "Safety hard cap GiB [$DEFAULT_HARD]: " HARD; HARD=${HARD:-$DEFAULT_HARD}
-read -rp "Maximum recording age (e.g. 30m, 24h, 48h) [$DEFAULT_RET]: " RET; RET=${RET:-$DEFAULT_RET}
-python3 - "$REC" "$HARD" "$RET" <<'PY'
-import sys,shutil,math,re,os
-r,q,t=sys.argv[1:4]; q=float(q); G=1024**3
-assert math.isfinite(q) and .05<=q<=100000,'Invalid hard cap'
-assert re.fullmatch(r'[1-9][0-9]*(?:m|h|s)',t),'Invalid duration (use m/h/s)'
-a=shutil.disk_usage('/').free; b=shutil.disk_usage(r).free
-assert a>=3*G and b>=2*G and q*G<=min(b-2*G,a-3*G if os.stat(r).st_dev==os.stat('/').st_dev else b),'Not enough free space for requested hard cap'
-PY
-if docker container inspect mediamtx >/dev/null 2>&1 || docker container inspect camera-webui >/dev/null 2>&1 || [[ -e /var/lib/mini-nvr || -e /etc/mini-nvr.json || -e /etc/cron.d/camera-backup || -e /etc/systemd/system/mini-nvr.service ]]; then
-  echo 'Existing Mini NVR or same-name containers detected. Fresh install will not replace them. Use install.sh/resume-install.sh or uninstall the verified old instance first.' >&2
-  exit 1
-fi
-for port in 8554 8888 9996 9997 8088 8091; do
-  listeners=$(tcp_listeners "$port") || exit 1
-  [[ -z "$listeners" ]] || { echo "Port $port in use. Resolve before retrying."; exit 1; }
-done
 mkdir -p "$WEB/html"
 chmod 755 "$WEB/html"
 # All service files are root-managed. Do not run from a user-writable repository on untrusted multi-user machines.
@@ -138,9 +140,17 @@ pathDefaults:
   recordFormat: fmp4
   recordPartDuration: 1s
   recordSegmentDuration: 1m
-  recordDeleteAfter: $RET
+  recordDeleteAfter: 0s
 paths: {}
 EOF
+PYTHONPATH="$SRC" python3 - "$BASE" "$RET" <<'PY'
+import json,sys
+from pathlib import Path
+from nvr_features.local_archive import age_seconds,native_config_stamp
+base=Path(sys.argv[1])
+settings=native_config_stamp((base/'mediamtx.yml').read_bytes(),age_seconds(sys.argv[2]))
+(base/'config/local-recording-age.json').write_text(json.dumps(settings)+'\n')
+PY
 cat > "$WEB/docker-compose.yml" <<'EOF'
 services:
   webui:
@@ -168,7 +178,8 @@ chmod 644 "$WEB/.htpasswd"
 read -rp 'Configure Hikvision 8-camera preset (channels 1-7,9)? [y/N]: ' preset
 if [[ ${preset,,} == y ]]; then python3 "$SRC/preset.py" "$CONFIG/cameras.json"; else printf '{}\n' > "$CONFIG/cameras.json"; fi
 # Guard lives in root-managed project directory.
-install -d -m 700 "$DEST"
+install -d -m 700 "$DEST/nvr_features"
+install -m 600 "$SRC"/nvr_features/*.py "$DEST/nvr_features/"
 install -m 700 "$SRC/cleanup.py" "$DEST/cleanup.py"
 install -m 700 "$SRC/cleanup.py" "$BASE/cleanup.py"
 install -m 755 "$SRC/status.sh" "$BASE/status.sh"

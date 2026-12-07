@@ -1,5 +1,112 @@
 # Kiểm thử Mini NVR
 
+## Multi-destination Backup · ứng viên cục bộ · 07/12/2026
+
+Baseline `v2.9.8`, commit `19d4bf68417b2d65b14bdaca97877b3bd9859f6a`. Kết quả dưới đây áp dụng cho diff cục bộ trên Linux AMD64, với camera, tài khoản và kho thử cô lập. Hai image lab dùng `VERSION=2.9.8` từ baseline.
+
+| Hạng mục | Môi trường và kết quả |
+| --- | --- |
+| Cấu hình cũ, SQLite và ba đích | **PASS** · `python3 selftest-archive-destinations.py`: giữ job cũ, NAS bị giữ trong I/O vẫn tiếp tục xử lý cloud, thử mất phản hồi sau ghi và phục hồi job khi khởi động lại, định danh không đổi khi đổi tên/credential. Provider trong bài này là mock. |
+| Phát lại, seek và xóa theo đích | **PASS** · cùng self-test, HTTP loopback với MP4 tổng hợp: remote-only, Range thường/suffix/416, ffmpeg giải mã hai frame, Auto fallback, cố định nguồn, hai luồng đọc cùng một bản sao, xóa chờ hết reader rồi chỉ tác động đích đã chọn. Xác thực trực tiếp của Nginx được kiểm trong bài smoke riêng. |
+| NAS và SMB | **PASS** · NFSv4 thật trên VM Ubuntu Standalone xác minh upload và SHA-256. Fixture riêng với Samba SMB 3 mã hóa kiểm tra upload, đọc lại SHA-256, Range, capacity và xóa đúng scope. `selftest-platform.py` và `selftest-advanced.py` kiểm tra nhận diện mount, mount sai/thay thế/mất/chỉ đọc và các bất biến trên fixture. **NOT RUN** · CIFS mount thật và mount NAS qua Supervisor trong đợt này. |
+| S3-compatible | **PASS** · MinIO TLS với CA tạm và versioning: upload, retry, read-back SHA-256, Range và xóa đúng version. Boto3 1.39.0 trong image cũng qua xóa có điều kiện trên bucket không versioning, giữ nguyên object bị thay thế hoặc nằm ngoài namespace. **NOT RUN** · AWS/R2 thật và kiểm tra Object Lock/restore-required end-to-end. |
+| Google Drive | **PASS** · OAuth mock kiểm tra state, phiên Admin, callback sau logout và credential tách riêng. Lab Docker AMD64 đã qua cấp quyền trên Google thật, sao lưu một clip tổng hợp, đối chiếu SHA-256 và phát qua Mini NVR. **NOT RUN** · hết hạn/làm mới token có chủ đích, thu hồi quyền, giới hạn quota và Trash/xóa trên Drive thật. |
+| Giao diện | **PASS** · Chromium trên WSL2, `selftest-ui-archives.py` ở 360/390/1440 px với API mock. Kiểm tra mục xổ xuống, bàn phím, icon theo nhà cung cấp, lưu NAS cũ qua đúng ID và lưu đích Drive với secret đã có. Các phần OAuth và chính sách thu gọn mặc định. `selftest-ui-mobile.py` ở 360/390/768/1440 px với video fixture. `selftest-ui-language.py` kiểm tra VI/EN, theme, bàn phím và Live. |
+| Icon tiêu đề và nhập OAuth JSON | **PASS** · Chromium trên WSL2 ở 360/390/1440 px với dữ liệu giả. Kiểm tra icon tiêu đề tĩnh và động, file Web OAuth hợp lệ, file Desktop/hỏng/quá giới hạn, callback duy nhất và chọn giữa nhiều callback. Secret dùng trường mật khẩu, giữ folder ID, không ghi Web Storage và chỉ gửi các trường của biểu mẫu khi bấm Lưu. **NOT RUN** · nhập JSON thật và cấp quyền lại trên HAOS cho thay đổi UI này. |
+| Tải danh sách và gợi ý callback | **PASS** · Chromium với API mock. Admin vào **Lưu trữ & sao lưu** tự thấy danh sách, mỗi đích thu gọn. Viewer không gọi API cấu hình, sau khi có phiên Admin danh sách tự tải. Đích Drive mới tự điền callback cho HTTPS có cổng/prefix và loopback IPv4/IPv6. Đã kiểm tra địa chỉ HTTP trên LAN, HTTPS dùng IP thô, Ingress theo phiên, giữ URI của đích đã lưu và chọn URI từ JSON khi danh sách có nhiều host. **NOT RUN** · cấp quyền thật với URI gợi ý mới trên nhiều host và HAOS. |
+| Bố cục footer NAS/S3 trước khi chuyển vào Tổng quan | **PASS** · Chromium ở 360/390/1440 px kiểm tra nhãn, dung lượng clip, quota, trạng thái lỗi/dữ liệu cũ và liên kết đến thẻ **Hệ thống** với API mock. Trên bản sao VM Ubuntu Standalone AMD64, giao diện thật hiển thị riêng NFSv4 và MinIO TLS, cả hai đã kết nối và có một bản sao 26.822 byte với SHA-256 khớp. Footer hiển thị `26.2 KiB / 3.00 GiB` cho NAS và `26.2 KiB / 2.00 GiB` cho S3. Thẻ NAS có dung lượng trống, thẻ S3 báo nhà cung cấp chưa có số liệu. Đã đối chứng trạng thái lỗi của đích có đường dẫn nằm ngoài namespace và mount chỉ đọc. NFS chỉ ghi được sau khi cấp `ReadWritePaths` cho riêng mount lab. SHA-256 clip mẫu `0c0356262737e1f2b7991788dfe5d7923943b3171ca2290a043894a4a52e05cf`. **NOT RUN** · S3 AWS/R2 và lượt thử footer trên HAOS. |
+| Trạng thái kho trong Hệ thống → Tổng quan | **PASS** · Chromium với API mock ở 360/390/1440 px. Footer không có nút trạng thái kho. Tổng quan hiện chi tiết kho local và các đích NAS/S3/SMB/Drive, gồm dung lượng, quota, kết nối và hàng đợi. Đã kiểm tra đổi sang Logs, cập nhật trạng thái khi đang xem Logs, kho local khi danh sách đích trống và trạng thái mất mount. Nguồn phát lại S3 vẫn có trong bộ chọn Playback. |
+| Hồi quy backend | **PASS** · `selftest.py`, `selftest-v2731.py`, `selftest-v283.py`, `selftest-camera-gallery.py`, `selftest-config.py`, `selftest-backup-archive.py`, `selftest-discovery.py`. Bao gồm playback local, Software Motion, ONVIF/Gallery, cấu hình, snapshot cấu hình và MQTT. |
+| Docker và Home Assistant App | **PASS** · Docker recreate, Ingress proxy fixture, build/smoke AMD64 và ARM64 qua CI #28. Restore chỉ App và phát clip remote-only qua Supervisor HAOS AMD64 đã chạy riêng bên dưới. **NOT RUN** · Supervisor HAOS ARM64. |
+| Standalone | **PASS** · các self-test Linux và nâng cấp từ tag v2.9.8 trên VM Ubuntu KVM. **NOT RUN** · cài mới ứng viên và rollback trong lượt VM này. |
+| Điều kiện bảo vệ dữ liệu | **PASS trên lab** · các đường xóa local chỉ chọn clip khi mọi đích bắt buộc có bằng chứng SHA-256 đúng identity. MediaMTX được cấu hình không xóa native. Xem bài đối chứng và phạm vi kiểm thử bên dưới. |
+
+Bài kiểm tra đích sao lưu dùng video tổng hợp và vùng lưu trữ riêng của lab. Xem kết quả Drive và HAOS AMD64 bên dưới, cùng [hướng dẫn VI](docs/ARCHIVE-STORAGE.vi.md) và [hướng dẫn EN](docs/ARCHIVE-STORAGE.en.md).
+
+### Bảo vệ bản local trước khi đủ bản sao · 07/12/2026
+
+| Kiểm tra | Kết quả |
+| --- | --- |
+| MediaMTX 1.21.4 thật · Linux AMD64 | **PASS** · `selftest-required-archive.py --mediamtx /path/to/lab/mediamtx` xác nhận đối chứng xóa file mẫu khi bật tuổi native ở mặc định hoặc ở một path riêng. Cấu hình chuyển sang tuổi native bằng 0 giữ file qua hai lần khởi động. API báo 0 dưới dạng chuỗi rỗng với MediaMTX 1.21.4. |
+| Cleanup và bằng chứng SQLite · Linux AMD64 | **PASS** · `python3 selftest-required-archive.py` kiểm tra hai đích theo camera/luồng, không chấp nhận proof của identity khác, bảo vệ khi pause/disconnect, khi thiếu hoặc hỏng DB, khi đã có preview cũ, khi còn lease, khi quá tuổi và khi vượt hard quota. Bản sao từng được xác minh nhưng đã xóa từ remote vẫn là bằng chứng giao. Sau khi đích cuối xác minh, cleanup xóa file cũ và giữ file mới nhất. Bài thử dùng tệp/SQLite thật, adapter và lệnh dừng host được giả lập. |
+| Mọi đường xóa của ứng dụng | **PASS** · kiểm tra xóa thủ công, quota, xóa camera, advanced retention và cron trên fixture. Job hết hạn từ cấu hình best effort được đưa lại vào queue khi thành bắt buộc. Hồi quy `selftest.py`, `selftest-v2731.py`, `selftest-v283.py`, `selftest-platform.py`, `selftest-dynamic.py`, `selftest-config.py`, `selftest-advanced.py` và `selftest-archive-destinations.py` đạt. |
+| Docker và Home Assistant App · AMD64 | **PASS** · build hai target. Docker recreate giữ volume. Override tuổi native qua biến môi trường bị loại bỏ, Control API vẫn báo 0. Smoke App dùng Ingress proxy fixture. |
+| UI | **PASS** · `selftest-ui-archives.py`, `selftest-ui-language.py` và checksum tài nguyên. Kiểm tra bằng Chromium với API giả lập. |
+| Cài đặt thực tế | **PASS** · cài v2.9.8, nâng cấp Standalone, chạy helper và xác minh bảo vệ clip trong VM KVM AMD64. **NOT RUN** · cài mới ứng viên, rollback, Supervisor HAOS thật và ARM64. |
+
+Standalone cài mới hoặc đã chuẩn bị áp dụng giới hạn tuổi qua Mini NVR. Standalone nâng cấp có thiết lập native cũ cần chạy quy trình chuẩn bị trong [hướng dẫn VI](docs/ARCHIVE-STORAGE.vi.md#giữ-bản-local-đến-khi-sao-lưu-đủ-đích) trước khi bật đích bắt buộc. Phạm vi HD bắt buộc bao gồm cả HD và EVENT HD. Chưa có thao tác bỏ bảo vệ theo phạm vi, manifest phục hồi catalog ở remote hoặc cache/remux.
+
+### Standalone v2.9.8 → ứng viên · VM Ubuntu KVM · 07/12/2026
+
+Ubuntu 24.04.5 LTS AMD64 chạy systemd trong VM QEMU/KVM riêng. Docker Engine 29.1.3, Compose 2.40.3, MediaMTX 1.21.4. Cài baseline từ tag `v2.9.8` (`19d4bf68417b2d65b14bdaca97877b3bd9859f6a`), sau đó dùng `install.sh` từ checkout ứng viên. Ứng viên giữ `VERSION=2.9.8`. Đối chiếu SHA-256 backend và module bảo vệ đã cài với checkout. Helper kiểm thử có SHA-256 bắt đầu `4f701bffe298`.
+
+| Bước nghiệm thu | Kết quả |
+| --- | --- |
+| Cài baseline và nâng cấp Standalone | **PASS** · Storage Guard báo OK, cấu hình camera và SHA-256 clip H.264/fMP4 tổng hợp giữ nguyên. `install.sh` giữ nguyên thời điểm bắt đầu của container MediaMTX và tuổi native 30 phút. |
+| Chuẩn bị retention và recreate MediaMTX | **PASS** · dry run giữ nguyên YAML, `--apply` bị chặn khi MediaMTX còn chạy. Sau khi dừng MediaMTX, helper lưu YAML cũ, chuyển tuổi 1.800 giây vào cleanup Mini NVR và đặt tuổi native bằng 0. Sau recreate, Control API báo zero ở mặc định và các path, clip quá tuổi native cũ vẫn còn nguyên. |
+| Xác minh một trong hai đích | **PASS** · cấu hình qua Admin hai đích bắt buộc với hai bucket riêng trên MinIO TLS thật trong VM. Bucket thứ hai chưa tồn tại và job báo `NoSuchBucket`. Với 1/2 dấu xác minh trong SQLite, chạy cleanup bằng khóa cron và chạy `docker compose restart mediamtx`. Clip cũ vẫn còn và SHA-256 không đổi. Preview xóa thủ công chọn 0 clip. |
+| Xác minh đủ hai đích | **PASS** · tạo bucket thứ hai, job retry và ghi dấu `sha256-readback`. Tải trực tiếp cả hai object từ MinIO để đối chiếu SHA-256 với clip mẫu. Sau khi đã có 2/2 dấu xác minh, cleanup xóa clip quá tuổi và giữ lại clip local mới nhất. Storage Guard vẫn báo OK. |
+| Phạm vi khác | **NOT RUN** · cài mới ứng viên, rollback, ARM64 và Supervisor HAOS thật. Hai đích là hai bucket trên cùng máy MinIO, dữ liệu là fixture tổng hợp. |
+
+### Restore chỉ App có archive · HAOS AMD64 · 07/12/2026
+
+Hai VM HAOS 18.4 mới trên QEMU/KVM, Core và Supervisor 2026.12.0. Image App build từ commit `cdf8bc7ceab1414a997923adb5a0488f1edca180`, giữ `VERSION=2.9.8`. Registry chỉ mở trong lab, manifest digest `sha256:191b842cbd1961600ef092f2c3c152bc3a62ef6493793528e0d89a899ea3bffb`.
+
+| Bài thử | Kết quả |
+| --- | --- |
+| Backup chỉ App qua Supervisor | **PASS** · App nguồn sao lưu clip H.264 tổng hợp đến MinIO TLS và ghi nhận `sha256-readback`. Archive backup chứa cấu hình camera, chính sách archive, credential tham chiếu và SQLite jobs/catalog. Kiểm kê không thấy video hoặc mục Media. |
+| Restore lạnh và bằng chứng đã giao | **PASS** · VM đích chưa có image ứng viên và kho chứa video cũ trước restore. Sau restore, digest khớp registry riêng, cấu hình REC SD + EVENT HD, mapping provider và chính sách đích bắt buộc trở lại. Job hoàn tất, credential riêng và bản ghi checksum đã xác minh vẫn dùng được. Timeline local của khoảng thời gian thử trống, timeline theo đích MinIO hiện clip cũ. |
+| Phát clip chỉ còn trên remote qua Ingress | **PASS sau khi khởi động lại Supervisor của VM đích** · phiên HA Ingress thật nhận HTTP 503 ban đầu vì Supervisor chưa nhận diện route đã restore. Sau khi làm mới Supervisor, phiên Ingress trả đúng đích, HTTP 206 cho Range, checksum MP4 khớp và FFmpeg giải mã được hai khung hình. Mã App giữ nguyên. |
+| Ghi clip mới sau restore | **PASS** · SD online và ghi trước, trong, sau sự kiện thử. Clip EVENT HD mới và clip SD phát qua MP4 Range 206, ảnh trong Gallery trỏ đúng clip. |
+| Ngoài phạm vi | Supervisor HAOS ARM64, Google Drive trên HAOS, full backup có Media và rollback HAOS cho commit này chưa được xác nhận trong lượt thử này. Kết quả CI Docker/App ARM64 là bài container riêng. |
+
+### Google Drive thật · Docker AMD64 trên WSL2 · 07/12/2026
+
+Lab cục bộ dùng Mini NVR `2.9.8` từ ứng viên PR #28 và image ID `sha256:0051e021bba746109444a94bcd9e075e7356038be50d7cd1d13c55871bf1f57b`. Chủ dự án cấp quyền OAuth trên Google bằng tài khoản lab. Phép thử backfill chọn đúng một clip H.264/fMP4 tổng hợp, 31.359 byte.
+
+| Bài thử | Kết quả |
+| --- | --- |
+| OAuth và sao lưu | **PASS** · Sau callback, đích đã kết nối và có thư mục riêng trên Drive. Preview chọn một clip và job ghi dấu `sha256-readback` trong SQLite. |
+| Đối chiếu SHA-256 | **PASS** · Clip local, dấu xác minh trong SQLite và toàn bộ dữ liệu trả từ nguồn Drive đều có SHA-256 `8998d5f604e2c5cece5c53d3c457afe36eb1f09e078d1db5ce63a0d812827c04`. |
+| Đọc qua Viewer khi clip vắng khỏi kho local | **PASS** · Tạm chuyển clip mẫu ra khỏi thư mục camera. Nguồn Drive trả HTTP 200 bản đầy đủ và HTTP 206 với `Content-Range: bytes 1024-1151/31359`. 128 byte khớp bản đầy đủ, FFmpeg giải mã 30 khung hình video. Clip mẫu đã được đặt lại chỗ cũ và SHA-256 giữ nguyên. |
+| Phát trong Web UI | **PASS** · Tab **Phát lại** hiện một segment khi chọn riêng nguồn Google Drive. **MP4 Range** nhận H.264, hiển thị video 160 × 96 và phát đến hết clip 3,1 giây, không báo lỗi media. |
+| Ngoài phạm vi | **NOT RUN** · Chủ động làm hết hạn token để thử refresh, thu hồi OAuth, vượt quota, Trash/xóa tự động và Google Drive trên ARM64 hoặc HAOS. |
+
+### Nhập OAuth JSON và kết nối Drive trực tiếp · 07/12/2026
+
+| Bài thử | Kết quả |
+| --- | --- |
+| Nhập OAuth JSON trên Docker AMD64/WSL2 | **PASS** · Chủ dự án nhập tệp JSON và lưu cấu hình đích trên UI commit `8b61f7f`. API Admin xác nhận đích đã lưu. |
+| Cấp quyền trên đích vừa cấu hình | **PASS khi thử lại** · Lần đầu API chưa nhận refresh token. Với nút mới, chủ dự án thấy callback `Drive connected`. API Admin xác nhận đã lưu quyền ngoại tuyến và giao diện chuyển từ × **Mất kết nối** sang ✓ **Đã kết nối**. |
+| Sao lưu một clip và đối chiếu SHA-256 | **PASS** · Docker AMD64/WSL2 với Google Drive thật. Preview và backfill chọn đúng một clip SD H.264 tổng hợp, 31.359 byte. Job hoàn tất và SQLite ghi `sha256-readback` cho tài khoản và thư mục hiện tại. Bản local, biên nhận và dữ liệu đọc lại có cùng SHA-256 `8998d5f604e2c5cece5c53d3c457afe36eb1f09e078d1db5ce63a0d812827c04`. Kho local giữ nguyên. |
+| Phát lại từ đích Drive này | **PASS** · Viewer nhận HTTP 200 cho HEAD và GET đầy đủ, HTTP 206 với `Content-Range: bytes 1024-1151/31359` và đúng nguồn Drive. FFmpeg giải mã 30 khung hình. Web UI **Phát lại → MP4 Range** chọn rõ nguồn Drive, phát H.264 160 × 96 đến hết 3,1 giây, không báo lỗi media. |
+| Nút cấp quyền một bước và trạng thái kết nối | **PASS (mock)** · `selftest-ui-archives.py` trên Chromium ở 360/390/1440 px kiểm tra ✓, × và nhãn VI/EN cập nhật theo API. Tại 390 px, nhấn Enter trên nút mở thẳng trang cấp quyền giả lập trong tab tách opener. Bài cấp quyền Google thật trên Docker AMD64/WSL2 ở trên. |
+| Kết nối lại và giữ thư mục đã gắn | **PASS** · `selftest-archive-destinations.py` giữ ID khi lưu với ô thư mục trống, ngắt rồi cấp quyền lại, báo lỗi nếu thư mục đã gắn mất quyền và giữ khả năng đổi sang ID cụ thể. Với cả lần tạo thư mục bị mất phản hồi và lần thử lại sau khởi động lại, Mini NVR dùng chung một ID và thư mục chỉ sinh một lần trong mô phỏng Drive. |
+| Đối chiếu bản vá với thư mục Drive thật | **PASS** · Docker AMD64/WSL2 chạy bản vá với cấu hình thử cô lập. Hai callback giữ cùng ID thư mục và chỉ gọi Drive để đọc tài khoản/thư mục. Trao đổi mã OAuth được mô phỏng bằng quyền của đích lab đã cấp trước đó. **NOT RUN** · cấp quyền mới qua trình duyệt sau bản vá backend. |
+
+### Lịch sử sao lưu, ngôn ngữ và checkbox · 07/12/2026
+
+| Bài thử | Kết quả |
+| --- | --- |
+| Lịch sử tác vụ sao lưu | **PASS** · `selftest-advanced.py` nâng SQLite cũ tại chỗ và giữ cấu hình, ID, biên nhận và khóa chống lặp. Chỉ loại mục đã hoàn tất hoặc đã hủy khỏi danh sách. Tác vụ đang chờ, đang chạy, tạm dừng, lỗi và lịch sử thông báo vẫn còn. |
+| Hiển thị VI/EN, trạng thái và thao tác xác nhận | **PASS (mock API)** · Chromium 360/390/1440 px hiển thị đúng loại/tên NAS, Drive, S3 và nhãn thay thế cho đích đã gỡ. Ô chọn tiếp tục dùng ID. Hoàn tất màu xanh, tạm dừng màu vàng. Đổi ngôn ngữ và thử hủy/xác nhận xóa mục khỏi danh sách. |
+| Checkbox | **PASS (mock API)** · Chromium 360/390/1440 px xác nhận các ô thường, ô sinh từ form sao lưu và hai ô MQTT cùng kích thước. Test bàn phím cho Dùng TLS và Xóa mật khẩu đã lưu. Lựa chọn TLS vẫn giữ cổng người dùng nhập. |
+
+### Nút sao lưu, thư mục theo luồng và nút gạt · 07/12/2026
+
+| Bài thử | Kết quả |
+| --- | --- |
+| Bật hoặc tạm dừng sao lưu | **PASS** · API và Chromium fixture xác nhận đích mới mặc định tắt. Một nút hiển thị ▶ **Đã bật** màu xanh hoặc Ⅱ **Tạm dừng** màu vàng trong VI/EN và giữ focus khi dùng bàn phím. Lưu cấu hình đích giữ trạng thái sao lưu hiện tại. |
+| Thư mục Google Drive theo luồng | **PASS (mock Drive API)** · Tạo đúng nhánh `cam01/`, `cam01hd/` và `cam02/`. Thử lại qua khởi động lại sau khi mất phản hồi tạo thư mục vẫn dùng chung ID. Clip cũ ở gốc và clip mới ở thư mục con đều đọc được Range. Tác vụ xóa từ chối thư mục bị chuyển ra ngoài đích. **NOT RUN** · tải clip lên thư mục con trên Drive thật. |
+| Đối chiếu clip cũ trên Drive thật | **PASS** · Hai adapter kiểm tra cùng ID thư mục và SHA-256, rồi cùng từ chối phát clip đã ở Thùng rác. **NOT RUN** · đọc Range trên Drive thật với clip cũ còn khả dụng. |
+| Nút gạt và nút xóa/gỡ | **PASS (mock API)** · Chromium ở 360/390/1440 px xác nhận các nút gạt cùng kích thước, thao tác MQTT bằng bàn phím và nút xóa có icon × với nền đỏ nhạt. |
+| Nút ngắt Google Drive cạnh tài khoản | **PASS (mock API)** · Chromium ở 360/390/1440 px kiểm tra icon × cạnh tài khoản và thư mục, nhãn hỗ trợ VI/EN và xác nhận ngắt. Sau khi ngắt, dòng tài khoản và thư mục vẫn hiển thị, icon × biến mất. NAS giữ thao tác ngắt hiện có. |
+
+### Ứng viên v2.9.9 · Drive và baseline nâng cấp
+
+- **PASS · Google Drive thật, Docker AMD64/WSL2.** Adapter ứng viên dùng phiên OAuth lab đã có và thư mục thử riêng. Hai clip tổng hợp vào `cam01/` và `cam01hd/`, 31.359 byte mỗi clip. SHA-256 đọc lại khớp `8998d5f604e2c5cece5c53d3c457afe36eb1f09e078d1db5ce63a0d812827c04`. Range 128 byte khớp clip local. Khởi tạo lại backend và thử lại giữ nguyên ID, mỗi thư mục còn đúng một clip thử.
+- Mốc nâng cấp và rollback là `v2.9.8`. CI chạy FRESH trên máy sạch và kiểm tra hủy, quota thiếu dung lượng, quota không hợp lệ và từ chối thay thế runtime đang hoạt động. Docker Compose và Supervisor dùng manifest baseline đã pin theo digest.
+
 ## Nghiệm thu v2.9.8
 
 Baseline phát hành `v2.9.7`. Regression của mã vá trên `e2a97c3` đạt 8/8 job. Dò ONVIF đã qua lab Linux với giới hạn systemd và camera tổng hợp. Bài cài Paho trên Ubuntu 24.04 AMD64 dùng APT thật đạt các nhánh xác nhận, hủy, có sẵn thư viện và lỗi APT. [CI mã vá](https://github.com/binhtph/mini-nvr/actions/runs/47503862246) · [ONVIF](https://github.com/binhtph/mini-nvr/pull/25) · [FRESH](https://github.com/binhtph/mini-nvr/pull/26)

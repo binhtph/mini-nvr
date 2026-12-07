@@ -16,6 +16,18 @@ Container Storage Guard kiểm tra mount ID, loại filesystem, quyền ghi, dev
 
 Ingress giới hạn listener theo peer Supervisor, xác thực prefix trước khi dùng cho cookie và đường dẫn Web UI/API/live. Playlist VOD của App dùng URL tương đối. Backup Supervisor chỉ chọn App lưu cấu hình trong `/data`. Một backup toàn hệ thống có chọn Media có thể chứa video. Kiểm kê backup riêng App trên HAOS VM và restore trên ha2 Supervised thuộc beta.3. Kết quả Supervisor được ghi theo phiên bản. [Bảo mật](SECURITY.md) · [Báo cáo nghiệm thu](TEST-RESULTS.md)
 
+## Bản sao video nhiều đích
+
+`Advanced` dùng `operations.sqlite3` làm queue duy nhất cho upload, kiểm tra và xóa. Migration bổ sung `archive_copies`, `archive_leases` và chỉ mục theo đích. Job cũ và key NAS/S3 theo SHA-256 vẫn đọc được. Bản sao chưa có catalog xác minh chỉ có thể phục hồi theo quy trình legacy và nằm ngoài phạm vi tự dọn.
+
+Đích mới dùng UUID và fingerprint của nơi lưu. Namespace kết hợp UUID với fingerprint. Đổi tên hoặc credential giữ vị trí cũ, còn đổi mount, share/thư mục, account/folder Drive hoặc bucket/prefix tạo thế hệ riêng. Credential của đích mới nằm trong `archive-credentials.json` có quyền `0600`. Config chỉ tham chiếu credential. Google OAuth dùng cookie callback một lần, state, PKCE và kiểm tra Admin chưa hết phiên. Credential runtime phải được bảo vệ khi sao lưu toàn bộ config.
+
+Ba worker archive hữu hạn xử lý mount, SMB trực tiếp và cloud. Queue dùng `queued`, `running`, `done`, `failed` và `expired`. Đọc lại SHA-256 trước khi thêm bản sao vào catalog. Lần khởi động tiếp theo đưa job `running` về `queued`, dùng lại key hoặc file ID đã dành trước. SQLite chỉ dùng transaction ngắn cho claim và commit. Backup streaming không staging video lên `/data`.
+
+Đường Range xác thực dùng ID bản ghi và ID đích. Catalog giữ `verified_at` riêng với availability, dùng kiểm tra phân trang nhỏ để phát hiện bản sao mất. Xóa theo bản sao với identity và preview có hạn, kiểm tra lại trạng thái bảo vệ và provider trước khi xóa. Xóa local không cascade đến bản sao.
+
+Đích bắt buộc bảo vệ mọi clip trong phạm vi camera và luồng đã chọn. Preview, xóa camera, quota, cron và advanced retention dùng cùng điều kiện trên SQLite dưới khóa cleanup. Mỗi đích cần bằng chứng SHA-256 với identity của kho. Bản sao đã hết hạn ở remote vẫn để lại bằng chứng giao thành công. Tạm dừng và ngắt kết nối giữ nguyên yêu cầu. MediaMTX dùng `recordDeleteAfter: 0s` trên Docker, App và Standalone đã chuẩn bị. Cron quản lý tuổi local của Standalone theo giới hạn đã lưu. Khi cần rollback, giữ kho và catalog độc lập, đồng thời dừng cleanup của phiên bản cũ cho tới khi bảo toàn các clip chưa đủ bản sao.
+
 ## HA1 production
 
 Chủ dự án đã nâng cấp Standalone từ `v2.8.3.1` lên beta.3 ngày 03/12/2026. Kiểm tra chỉ đọc sau nâng cấp xác nhận phiên bản runtime, mount kho video và bind của MediaMTX, Storage Guard, trạng thái ghi và Event Provider tại thời điểm quan sát. Snapshot của lần nâng cấp chứa `v2.8.3.1`. Theo dõi 24 giờ và kiểm tra EVENT HD tự nhiên của CAM09 là **NOT RUN**. [Kết quả HA1 production](TEST-RESULTS.md#ha1-production-sau-nâng-cấp-v290-beta3--03122026) · [Triển khai và rollback](DEPLOYMENT.md)
