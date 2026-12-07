@@ -2348,6 +2348,10 @@ class Handler(BaseHTTPRequestHandler):
             if p=='/nvr/calendar': return self.send_data(self.n.recording_calendar(val('path'),val('month'),val('source','auto')))
             if p=='/nvr/timeline': return self.send_data(self.n.timeline(val('path'),epoch(val('start')),epoch(val('end')),val('source','auto')))
             if p=='/nvr/archive/storage': return self.send_data({'destinations':self.n.advanced.archive.summary})
+            if p=='/nvr/archive/drive-oauth-file' and RUNTIME=='homeassistant':
+                relay=Path(__file__).with_name('mini-nvr-drive-oauth.html')
+                return self.send_data(relay.read_bytes(),'application/octet-stream',headers=(
+                    ('Content-Disposition','attachment; filename="mini-nvr-drive-oauth.html"'),))
             m=re.fullmatch(r'/nvr/archive/file/([0-9a-f]{32})',p)
             if m: return self.serve_archive(m[1],val('source','auto'),val('download')=='1')
             if p=='/nvr/archive/oauth' and self.command=='GET':

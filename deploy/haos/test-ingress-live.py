@@ -58,6 +58,11 @@ def check(work, port, ice_address):
         expect(page.locator('#adminSession')).to_have_attribute('data-active','1')
         print('PASS Supervisor Ingress: Enter submits Mini NVR Admin sign-in', flush=True)
 
+        download = page.request.get(origin + prefix + '/nvr/archive/drive-oauth-file')
+        assert download.ok and 'attachment;' in download.headers.get('content-disposition', '')
+        assert download.body() == Path(__file__).with_name('mini-nvr-drive-oauth.html').read_bytes()
+        print('PASS Supervisor Ingress: Google Drive callback file served from the staged image', flush=True)
+
         page.locator("#liveProtocol").select_option("hls")
         requests.clear()
         rule = ["OUTPUT", "-p", "udp", "-d", str(ipaddress.IPv4Address(ice_address)), "--dport", "8189", "-j", "DROP"]

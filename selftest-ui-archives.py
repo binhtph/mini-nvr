@@ -425,6 +425,8 @@ with sync_playwright() as playwright:
         editor.get_by_text('Cấu hình OAuth',exact=True).click()
         expect(editor.locator('input[name=redirectUri]')).to_have_value('http://localhost:8088/nvr/archive/oauth')
         if '/api/hassio_ingress/' in url:
+            download=editor.get_by_role('link',name='Tải tệp callback Drive')
+            expect(download).to_have_attribute('href',urlsplit(url).path+'nvr/archive/drive-oauth-file')
             warning='trang callback Drive trong /local/'
             editor.locator('.archive-drive-connect').click()
             expect(editor.get_by_role('status').filter(has_text=warning)).to_be_visible()

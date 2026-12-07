@@ -659,6 +659,7 @@ Archive source unavailable|Không đọc được nguồn sao lưu
 Operation unavailable. Check destination, mount and private settings.|Không thực hiện được. Kiểm tra đích, điểm gắn và cấu hình riêng.
 Use the Home Assistant Drive callback page under /local/ or connect from the direct Mini NVR address.|Dùng trang callback Drive trong /local/ của Home Assistant hoặc kết nối từ địa chỉ Mini NVR trực tiếp.
 Install mini-nvr-drive-oauth.html in Home Assistant config/www and register its HTTPS URL in Google Cloud.|Chép mini-nvr-drive-oauth.html vào config/www của Home Assistant và đăng ký URL HTTPS của tệp trong Google Cloud.
+Download Drive callback file|Tải tệp callback Drive
 Confirm removal from backup history|Xác nhận xóa tác vụ khỏi lịch sử sao lưu
 LAN interface|Giao diện LAN
 ONVIF devices|Thiết bị ONVIF
@@ -2036,10 +2037,13 @@ function renderArchiveEditor(target){
   }
   if(config.kind==='drive'){
    const suggested=suggestedDriveRedirect();
-   if(!target){
-    providerFields.redirectUri.value=suggested;
-    fields.append(archiveText('p',driveIngressUrl(document.baseURI)?driveRelayHelp:
-     suggested?'Mini NVR đã gợi ý callback theo địa chỉ Web UI. Đăng ký đúng URI này trong Google Cloud trước khi kết nối.':
+   if(!target)providerFields.redirectUri.value=suggested;
+   if(driveIngressUrl(document.baseURI)){
+    const download=archiveText('a','Download Drive callback file');
+    download.className='btn';download.href='/nvr/archive/drive-oauth-file';
+    provider.append(download,archiveText('p',driveRelayHelp));
+   }else if(!target){
+    fields.append(archiveText('p',suggested?'Mini NVR đã gợi ý callback theo địa chỉ Web UI. Đăng ký đúng URI này trong Google Cloud trước khi kết nối.':
      'Nhập callback HTTPS ổn định đã đăng ký với Google Cloud hoặc chọn URI từ file JSON.'));
    }
    addGoogleClientImport(provider,providerFields,suggested);
