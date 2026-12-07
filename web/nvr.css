@@ -122,3 +122,10 @@ button,.btn,select,input{background:var(--control);border-color:var(--line);bord
  .config-picker{display:flex;gap:.35rem;margin-bottom:.65rem}
  .config-picker select{min-height:44px;max-width:100%}
 }
+.archive-footer{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem;padding-block:.25rem}
+.archive-footer[hidden]{display:none}
+.archive-footer button{font-size:inherit;white-space:normal;max-inline-size:100%;overflow-wrap:anywhere}
+.archive-summary-card{padding:.65rem 0;border-block-end:1px solid var(--border);overflow-wrap:anywhere}
+.archive-summary-card button{margin-inline-end:.35rem;margin-block:.2rem}
+.archive-form .controls{align-items:start;flex-wrap:wrap}
+.archive-form label,.archive-form input,.archive-form select{max-inline-size:100%;min-inline-size:0}

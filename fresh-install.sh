@@ -64,7 +64,7 @@ python3 - "$REC" "$HARD" "$RET" <<'PY'
 import sys,shutil,math,re,os
 r,q,t=sys.argv[1:4]; q=float(q); G=1024**3
 assert math.isfinite(q) and .05<=q<=100000,'Invalid hard cap'
-assert re.fullmatch(r'[1-9][0-9]*(?:m|h|s)',t),'Invalid duration (use m/h/s)'
+assert re.fullmatch(r'[1-9][0-9]{0,8}(?:m|h|s)',t),'Invalid duration (use m/h/s)'
 a=shutil.disk_usage('/').free; b=shutil.disk_usage(r).free
 assert a>=3*G and b>=2*G and q*G<=min(b-2*G,a-3*G if os.stat(r).st_dev==os.stat('/').st_dev else b),'Not enough free space for requested hard cap'
 PY
@@ -138,9 +138,17 @@ pathDefaults:
   recordFormat: fmp4
   recordPartDuration: 1s
   recordSegmentDuration: 1m
-  recordDeleteAfter: $RET
+  recordDeleteAfter: 0s
 paths: {}
 EOF
+PYTHONPATH="$SRC" python3 - "$BASE" "$RET" <<'PY'
+import json,sys
+from pathlib import Path
+from nvr_features.local_archive import age_seconds,native_config_stamp
+base=Path(sys.argv[1])
+settings=native_config_stamp((base/'mediamtx.yml').read_bytes(),age_seconds(sys.argv[2]))
+(base/'config/local-recording-age.json').write_text(json.dumps(settings)+'\n')
+PY
 cat > "$WEB/docker-compose.yml" <<'EOF'
 services:
   webui:
@@ -168,7 +176,8 @@ chmod 644 "$WEB/.htpasswd"
 read -rp 'Configure Hikvision 8-camera preset (channels 1-7,9)? [y/N]: ' preset
 if [[ ${preset,,} == y ]]; then python3 "$SRC/preset.py" "$CONFIG/cameras.json"; else printf '{}\n' > "$CONFIG/cameras.json"; fi
 # Guard lives in root-managed project directory.
-install -d -m 700 "$DEST"
+install -d -m 700 "$DEST/nvr_features"
+install -m 600 "$SRC"/nvr_features/*.py "$DEST/nvr_features/"
 install -m 700 "$SRC/cleanup.py" "$DEST/cleanup.py"
 install -m 700 "$SRC/cleanup.py" "$BASE/cleanup.py"
 install -m 755 "$SRC/status.sh" "$BASE/status.sh"

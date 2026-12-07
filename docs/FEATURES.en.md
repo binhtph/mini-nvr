@@ -45,7 +45,9 @@ Open **Configuration → Storage & Backup → Current recording storage**. Check
 
 Select **Retention → Load settings** to manage age, size and free-space thresholds per camera and class. Example: `{"autoRetention":false,"retention":[{"camera":"cam01","type":"sd","days":14}]}`. Use `event_hd` for HD identified by available event history. Save, run **Retention dry-run** and review the reasons and protected clips. **Bind retention to this volume** only after verifying the mount identity. Apply can immediately delete recordings. Save `autoRetention:false` to stop this schedule. The global quota and MediaMTX age policy continue to operate.
 
-## NAS and S3 video backup
+## Video backup destinations
+
+See [multi-destination backup and remote playback](ARCHIVE-STORAGE.en.md) for mounted NAS, direct SMB, S3 and Google Drive. The original NAS/S3 forms are retained for legacy destinations.
 
 In **Configuration → Storage & Backup → Video backup**, open NAS or S3, select **Load settings**, then select a saved target or a new ID. Changing a backup target leaves recording storage and old clips in place. Enable a target to back up newly completed clips. Use a new ID when switching locations so you can inspect history and restore objects from the previous destination. Enter comma-separated camera IDs or leave the field empty for all cameras.
 
@@ -53,7 +55,6 @@ In **Configuration → Storage & Backup → Video backup**, open NAS or S3, sele
 |---|---|
 | NAS | Mount NFS/SMB first. Example ID `nas-lab`, mount `/mnt/nvr-archive`. Use the exact source from `findmnt -n -o SOURCE --mountpoint /mnt/nvr-archive` in the backend namespace. Standalone uses a host mount. Pass that mount into the Compose container. On the App use Supervisor-mapped network Media whose NFS/CIFS source is visible inside the App. |
 | S3-compatible | Enter ID `objects`, endpoint `https://s3.example.invalid`, existing bucket, region, access key and secret access key. Use a trusted CA and permissions to check the bucket and read/write objects. Standalone needs boto3 for S3. The prefix is fixed at `mini-nvr/`; the object key is `mini-nvr/<sha256>.mp4`. Leave key fields empty when editing a saved target to retain the keys. Re-enter keys for a changed endpoint. |
-| Direct Google Drive | Unsupported on all three platforms. |
 
 Save with **Enabled** off to prepare a target. **Test destination** checks the exact NAS mount, source and write access with a private test file. The S3 test checks access to the bucket. To verify write and restore, enable the target, create a new lab clip, open **Job history**, find `done` and the read-back SHA-256, and play the restored file. The queue retries delivery failures. After recovery use **Retry** on a failed job. Clear Enabled and save to stop the target. Local recordings remain subject to their own quota and retention.
 

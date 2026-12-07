@@ -6,17 +6,21 @@ import math
 import os
 from pathlib import Path
 import re
+import secrets
 import sqlite3
+import threading
 import time
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from .archive import copy_digest, destination
+from .archive import LimitedReader, copy_digest, destination
+from .archive_catalog import SECRET_FIELDS, matches, migrate, storage_identity, store_copy, visible_copy
+from .archive_manager import ArchiveManager, MAX_QUEUE
 from .retention import bind_volume, run as retention
 
 MASK = '••••'
-PRIVATE_FIELDS = {'token','accessKey','secretKey','url'}
+PRIVATE_FIELDS = {'token','url'} | SECRET_FIELDS
 EVENT_TYPES = {'offline','recovery','event','storage_ok','storage_error','storage_near_full','backup_error'}
 
 
@@ -43,6 +47,8 @@ def revised_config(data, old, cameras):
         for name,target in targets.items():
             if not re.fullmatch(r'[A-Za-z0-9_-]{1,48}',name) or not isinstance(target,dict):
                 raise ValueError('Invalid destination')
+            if group=='archives' and target.keys() & {'required','managed','credentialRef'}:
+                raise ValueError('Use the managed destination editor for required backup')
             kind=target.get('kind')
             if not isinstance(kind,str) or kind not in kinds or type(target.get('enabled',False)) is not bool:
                 raise ValueError('Invalid destination kind')
@@ -132,6 +138,9 @@ class Advanced:
         self.db_path=nvr.state/'operations.sqlite3'
         self.last_retention=0
         self.last_error=None
+        self.schema_lock=threading.Lock()
+        self.schema_ready=False
+        self.archive=ArchiveManager(self)
 
     def config(self):
         if not self.path.exists():
@@ -143,18 +152,31 @@ class Advanced:
 
     @contextlib.contextmanager
     def db(self):
+        fd=os.open(self.db_path,os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
+        try:
+            if os.fstat(fd).st_mode & 0o077:
+                os.fchmod(fd,0o600)
+        finally:
+            os.close(fd)
         conn=sqlite3.connect(self.db_path,timeout=5)
         conn.row_factory=sqlite3.Row
         try:
             with conn:
-                conn.executescript("""
+                with self.schema_lock:
+                    if not self.schema_ready:
+                        conn.executescript("""
+                    BEGIN IMMEDIATE;
                     CREATE TABLE IF NOT EXISTS jobs (
                       id INTEGER PRIMARY KEY, jobkey TEXT UNIQUE, kind TEXT, dest TEXT, endpoint TEXT,
                       payload TEXT, state TEXT DEFAULT 'queued', attempts INTEGER DEFAULT 0,
                       due REAL DEFAULT 0, created REAL, digest TEXT, error TEXT);
                     CREATE INDEX IF NOT EXISTS jobs_due ON jobs(state,due,id);
                     CREATE TABLE IF NOT EXISTS observed (name TEXT PRIMARY KEY,value TEXT,stamp REAL);
-                """)
+                        """)
+                        migrate(conn)
+                        conn.execute("UPDATE jobs SET state='queued' WHERE state='running'")
+                        conn.commit()
+                        self.schema_ready=True
                 yield conn
         finally:
             conn.close()
@@ -162,9 +184,40 @@ class Advanced:
     def enqueue(self,db,kind,name,cfg,payload,key):
         if not re.fullmatch(r'[A-Za-z0-9_-]{1,48}',name):
             raise ValueError('Invalid destination ID')
-        fp=fingerprint(cfg)
+        fp=self.job_identity(kind,cfg)
         db.execute('INSERT OR IGNORE INTO jobs(jobkey,kind,dest,endpoint,payload,created) VALUES(?,?,?,?,?,?)',
             (kind+'/'+name+'/'+fp+'/'+key,kind,name,fp,json.dumps(payload),time.time()))
+
+    @staticmethod
+    def job_identity(kind,target):
+        if kind.startswith('archive') and (target.get('managed') or kind!='archive'):
+            return storage_identity(target)
+        return fingerprint(target)
+
+    @staticmethod
+    def backup_enabled(target):
+        return not target.get('disconnected') and bool(target.get('backup_enabled',target.get('enabled')))
+
+    def archive_type(self,row):
+        path=row['path']
+        if not path.endswith('hd'):
+            return 'sd'
+        a=row['start']
+        b=a+max(1,row['duration'])
+        if any(e['start']<b and e['end']>=a for e in self.nvr.events.intervals(path[:-2],a,b)):
+            return 'event_hd'
+        return 'hd'
+
+    def enqueue_archive(self,db,name,target,r,clip_type):
+        if db.execute('SELECT 1 FROM archive_copies WHERE recording=? AND dest=? AND identity=?',
+                      (r['id'],name,storage_identity(target))).fetchone():
+            return
+        payload={k:r[k] for k in ('id','path','file','start','size')}
+        payload['type']=clip_type
+        self.enqueue(db,'archive',name,target,payload,r['id'])
+        if target.get('required'):
+            key='archive/'+name+'/'+self.job_identity('archive',target)+'/'+r['id']
+            db.execute("UPDATE jobs SET state='queued',due=0,attempts=0 WHERE jobkey=? AND state='expired'",(key,))
 
     def event(self,db,cfg,kind,cam=''):
         now=time.time()
@@ -213,35 +266,87 @@ class Advanced:
                 for e in self.nvr.events.intervals(cam,now-30,now):
                     if e['start']>=now-30:
                         self.observe(db,cfg,'event/'+cam+'/'+e['provider'],str(e['start']),'event',cam)
+        self.archive.refresh(db,cfg)
         if not safe:
             return
         disabled_paths=set()
-        if any(a.get('enabled') for a in cfg.get('archives',{}).values()):
+        active={name:target for name,target in cfg.get('archives',{}).items() if self.backup_enabled(target)}
+        if active:
             try:
                 disabled_paths={p['name'] for p in self.media_api('/config/paths/list?itemsPerPage=100')['items']
                                 if p.get('record') is False}
             except Exception:
                 pass
-        for name,target in cfg.get('archives',{}).items():
-            if not target.get('enabled'):
-                continue
-            fp=fingerprint(target)
+        queued=db.execute("SELECT COUNT(*) FROM jobs WHERE kind='archive' AND state IN ('queued','running','failed')").fetchone()[0] if active else 0
+        ready=[]
+        if active and queued<MAX_QUEUE:
+            ready=[(r,self.archive_type(r)) for r in self.nvr.snapshot if r['file'].endswith('.mp4') and r['playable'] and
+                   (not r['protected'] or r['path'] in disabled_paths and time.time()-r['mtime']>=180)]
+        for name,target in active.items():
+            fp=self.job_identity('archive',target)
             key='archive-start/'+name+'/'+fp
             db.execute('INSERT OR IGNORE INTO observed VALUES(?,?,?)',(key,'',time.time()))
             since=db.execute('SELECT stamp FROM observed WHERE name=?',(key,)).fetchone()[0]
-            for r in self.nvr.snapshot:
-                if (r['mtime']>=since and r['file'].endswith('.mp4') and r['playable'] and
-                        (not r['protected'] or r['path'] in disabled_paths and time.time()-r['mtime']>=180) and (not target.get('cameras') or r['path'].removesuffix('hd') in target['cameras'])):
-                    self.enqueue(db,'archive',name,target,{'id':r['id'],'path':r['path'],'file':r['file']},r['id'])
+            for r,clip_type in ready:
+                if queued>=MAX_QUEUE:
+                    break
+                if (target.get('required') or r['mtime']>=since) and matches(target,r['path'],clip_type):
+                    changes=db.total_changes
+                    self.enqueue_archive(db,name,target,r,clip_type)
+                    queued+=db.total_changes-changes
         db.execute("DELETE FROM jobs WHERE kind='notify' AND state IN ('done','failed') AND created<?",(time.time()-30*86400,))
+        db.execute("DELETE FROM jobs WHERE kind='archive-check' AND state IN ('done','failed') AND created<?",(time.time()-86400,))
+        db.execute('DELETE FROM archive_leases WHERE expires<=?',(time.time(),))
+
+    @contextlib.contextmanager
+    def pin(self,row):
+        owner=secrets.token_hex(16)
+        with contextlib.ExitStack() as stack:
+            with self.nvr.cleanup_lock():
+                stream=stack.enter_context(self.nvr.open_record(row))
+                with self.db() as db:
+                    db.execute('INSERT INTO archive_leases VALUES(?,?,?)',(row['id'],owner,time.time()+600))
+            try:
+                yield stream
+            finally:
+                with self.db() as db:
+                    db.execute('DELETE FROM archive_leases WHERE recording=? AND owner=?',(row['id'],owner))
 
     def deliver(self,job,cfg):
         payload=json.loads(job['payload'])
-        target=cfg.get('archives' if job['kind']=='archive' else 'notifications',{}).get(job['dest'])
-        if not target or not target.get('enabled') or job['endpoint']!=fingerprint(target):
-            raise ValueError('Destination changed or disabled')
         if job['kind']=='notify':
+            target=cfg.get('notifications',{}).get(job['dest'])
+            if not target or not target.get('enabled') or job['endpoint']!=fingerprint(target):
+                raise ValueError('Destination changed or disabled')
             notify(target,payload)
+            return None
+        with self.archive.hold(job['dest'],allow_readers=job['kind']!='archive-delete'):
+            target=(self.config() if self.path.exists() else cfg).get('archives',{}).get(job['dest'])
+            if not target or target.get('disconnected') or job['endpoint']!=self.job_identity(job['kind'],target):
+                raise ValueError('Destination changed or disabled')
+            return self.deliver_archive(job,target,payload)
+
+    def deliver_archive(self,job,target,payload):
+        backend=self.archive.backend(job['dest'],target,job)
+        if job['kind']=='archive-check':
+            if payload.get('test'):
+                backend.test()
+            capacity=backend.capacity()
+            self.archive.reconcile(backend,job['dest'],target)
+            return capacity
+        if job['kind']=='archive-delete':
+            with self.db() as db:
+                row=db.execute('SELECT * FROM archive_copies WHERE recording=? AND dest=? AND identity=?',
+                               (payload['id'],job['dest'],payload['identity'])).fetchone()
+            if row and row['availability']=='available' and not row['protected'] and visible_copy(row,{job['dest']:target}):
+                backend.delete(row['recording'],row['digest'],json.loads(row['locator']),payload['mode'])
+                with self.db() as db:
+                    db.execute("UPDATE archive_copies SET availability=? WHERE dest=? AND identity=? AND recording=?",
+                               ('trashed' if payload['mode']=='trash' else 'deleted',job['dest'],row['identity'],row['recording']))
+            return None
+        if not self.backup_enabled(target):
+            raise BlockingIOError('Archive backup paused')
+        if not target.get('required') and target.get('days') and payload.get('start',time.time()) < time.time()-target['days']*86400:
             return None
         self.nvr.guard()
         r=self.nvr.find(payload['id'])
@@ -251,46 +356,81 @@ class Advanced:
             policies=self.media_api('/config/paths/list?itemsPerPage=100')['items']
             if not any(p['name']==r['path'] and p.get('record') is False for p in policies):
                 raise ValueError('Recorder may still be writing')
-        self.nvr.probe(r)
-        with self.nvr.open_record(r) as src:
+        duration,codec,_=self.nvr.probe(r)
+        with self.pin(r) as src:
             digest=copy_digest(src)
             src.seek(0)
-            destination(target).put(src,digest)
+            reader=LimitedReader(src,target['rateKiBs']*1024) if target.get('rateKiBs') else src
+            locator=backend.put(reader,digest,r['id'])
             info=os.fstat(src.fileno())
             if (info.st_size,info.st_mtime_ns)!=(r['size'],r['mtime_ns']):
                 raise OSError('Source changed')
-        return digest
+        return r,payload.get('type') or self.archive_type(r),duration,codec,digest,locator,storage_identity(target)
 
-    def process(self,cfg,kind):
-        # One consumer per kind. A crash leaves the job queued for restart.
+    def process(self,cfg,kind,lane=None):
+        now=time.time()
         with self.db() as db:
-            job=db.execute("SELECT * FROM jobs WHERE state='queued' AND kind=? AND due<=? ORDER BY id LIMIT 1",
-                           (kind,time.time())).fetchone()
+            if kind=='notify':
+                rows=db.execute("SELECT * FROM jobs WHERE state='queued' AND kind='notify' AND due<=? ORDER BY due,id LIMIT 1",(now,))
+            else:
+                targets=cfg.get('archives',{})
+                names=[name for name,target in targets.items() if not target.get('disconnected') and
+                       (lane is None or lane=={'nas':'mounted','smb':'smb','drive':'cloud','s3':'cloud'}[target['kind']])]
+                if not names:
+                    return False
+                enabled=[name for name in names if self.backup_enabled(targets[name])]
+                rows=db.execute(f"""SELECT jobs.* FROM jobs LEFT JOIN observed o ON o.name='archive-turn/'||dest
+                    WHERE state='queued' AND due<=? AND kind IN ('archive','archive-check','archive-delete')
+                    AND dest IN ({','.join('?' for _ in names)})
+                    AND (kind!='archive' OR dest IN ({','.join('?' for _ in enabled)}))
+                    ORDER BY COALESCE(o.stamp,0),due,id LIMIT 1""",(now,*names,*enabled))
+            job=rows.fetchone()
+            if job and not db.execute("UPDATE jobs SET state='running' WHERE id=? AND state='queued'",(job['id'],)).rowcount:
+                return False
+            if job and kind!='notify':
+                db.execute('INSERT OR REPLACE INTO observed VALUES(?,?,?)',('archive-turn/'+job['dest'],'',now))
         if not job:
             return False
         try:
-            digest=self.deliver(job,cfg)
+            result=self.deliver(job,cfg)
         except Exception as error:
-            attempts=job['attempts']+1
-            state='failed' if attempts>=6 else 'queued'
+            attempts=job['attempts']+int(not isinstance(error,BlockingIOError))
+            error_name=type(error).__name__
+            state='failed' if attempts>=6 or error_name=='AuthorizationRequired' else 'queued'
             with self.db() as db:
                 db.execute('UPDATE jobs SET state=?,attempts=?,due=?,error=? WHERE id=?',
-                    (state,attempts,time.time()+min(900,5*2**attempts),type(error).__name__,job['id']))
+                    (state,attempts,time.time()+min(900,5*2**attempts)+secrets.randbelow(5),error_name,job['id']))
                 db.execute('INSERT OR REPLACE INTO observed VALUES(?,?,?)',
                            ('delivery/'+kind+'/'+job['dest']+'/error', type(error).__name__, time.time()))
-                if state=='failed' and kind=='archive':
+                if job['kind']=='archive-check' or error_name=='AuthorizationRequired':
+                    target=cfg.get('archives',{}).get(job['dest'])
+                    if target:
+                        db.execute('INSERT OR REPLACE INTO observed VALUES(?,?,?)',
+                                   ('archive-capacity/'+job['dest']+'/'+storage_identity(target)+'/error',error_name,time.time()))
+                if state=='failed' and job['kind']=='archive':
                     self.event(db,cfg,'backup_error',json.loads(job['payload'])['path'].removesuffix('hd'))
         else:
             with self.db() as db:
-                db.execute("UPDATE jobs SET state='done',digest=?,error=NULL WHERE id=?",(digest,job['id']))
+                digest=None
+                state='done'
+                if job['kind']=='archive':
+                    if result is None:
+                        state='expired'
+                    else:
+                        digest=result[4]
+                        store_copy(db,dict(job,endpoint=result[6]),result[:6])
+                elif job['kind']=='archive-check':
+                    db.execute('INSERT OR REPLACE INTO observed VALUES(?,?,?)',
+                               ('archive-capacity/'+job['dest']+'/'+job['endpoint'],json.dumps(result),time.time()))
+                db.execute('UPDATE jobs SET state=?,digest=?,error=NULL WHERE id=?',(state,digest,job['id']))
                 db.execute('INSERT OR REPLACE INTO observed VALUES(?,?,?)',
                            ('delivery/'+kind+'/'+job['dest']+'/success', '', time.time()))
         return True
 
-    def consumer(self,kind):
+    def consumer(self,kind,lane=None):
         while True:
             try:
-                if self.db_path.exists() and self.path.exists() and self.process(self.config(),kind):
+                if self.db_path.exists() and self.path.exists() and self.process(self.config(),kind,lane):
                     continue
             except Exception as error:
                 self.last_error=type(error).__name__
@@ -314,7 +454,7 @@ class Advanced:
     def section(self, cfg, scope):
         if scope in ('nas', 's3'):
             return {'archives': {name: target for name, target in cfg.get('archives', {}).items()
-                                 if target['kind'] == scope}}
+                                 if target['kind'] == scope and not target.get('managed')}}
         if scope == 'notifications':
             return {'notifications': cfg.get('notifications', {})}
         if scope == 'retention':
@@ -336,7 +476,7 @@ class Advanced:
                     raise ValueError('Invalid settings section')
                 changes = revised_config(patch, cfg, self.nvr.cams)
                 if scope in ('nas', 's3'):
-                    others = {n: t for n, t in cfg.get('archives', {}).items() if t['kind'] != scope}
+                    others = {n: t for n, t in cfg.get('archives', {}).items() if t['kind'] != scope or t.get('managed')}
                     if others.keys() & changes['archives'].keys() or any(t['kind'] != scope for t in changes['archives'].values()):
                         raise ValueError('Destination ID already in use')
                     changes['archives'].update(others)
@@ -347,9 +487,11 @@ class Advanced:
                 section = self.section(cfg, scope)
             return {'config': public_config(section), 'revision': revision(section)}
 
-    def action(self,data):
+    def action(self,data,session=None):
         cfg=self.config()
         op=data.get('action','history')
+        if isinstance(op,str) and op.startswith('archive-'):
+            return self.archive.action(data,session)
         if op in ('section', 'save-section'):
             return self.section_action(data)
         if op=='bind-volume' and data.get('confirm')=='BIND':
@@ -362,7 +504,15 @@ class Advanced:
                 if op=='save-settings':
                     if data.get('confirm')!='SAVE' or data.get('revision')!=revision(cfg):
                         raise ValueError('Reload current settings before saving')
-                    cfg=revised_config(data.get('config'),cfg,self.nvr.cams)
+                    proposed=data.get('config')
+                    managed={n:t for n,t in cfg.get('archives',{}).items() if t.get('managed')}
+                    if managed and isinstance(proposed,dict):
+                        archives=proposed.get('archives',{})
+                        if not isinstance(archives,dict): raise ValueError('Invalid archive settings')
+                        proposed=dict(proposed,archives={n:t for n,t in archives.items() if n not in managed})
+                    cfg=revised_config(proposed,cfg,self.nvr.cams)
+                    if managed:
+                        cfg.setdefault('archives',{}).update(managed)
                     self.save(self.path,cfg)
                 return {'config':public_config(cfg),'revision':revision(cfg)}
         if op=='dry-run':
@@ -386,7 +536,7 @@ class Advanced:
             if kind not in (None, 'archive', 'notify'):
                 raise ValueError('Invalid job kind')
             rows=db.execute('SELECT id,kind,dest,payload,state,attempts,created,digest,error FROM jobs '
-                            'WHERE (? IS NULL OR kind=?) ORDER BY id DESC LIMIT 100', (kind,kind))
+                            "WHERE (? IS NULL OR kind=? OR (?='archive' AND kind LIKE 'archive-%')) ORDER BY id DESC LIMIT 100", (kind,kind,kind))
             delivery = {row['name']: {'time':row['stamp'], 'error':row['value']} for row in
                         db.execute("SELECT * FROM observed WHERE name LIKE 'delivery/%'")}
             return {'jobs':[{**dict(row),'payload':json.loads(row['payload'])} for row in rows],

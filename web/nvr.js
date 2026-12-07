@@ -19,6 +19,75 @@ function uiCatalog(rows, sourceLanguage) {
 }
 uiCatalog(`
 Thiết lập thông báo, retention và backup|Notification, retention and archive settings
+Đích sao lưu video|Video backup destinations
+Dung lượng kho sao lưu|Backup storage capacity
+Nguồn phát lại|Playback source
+Kho cục bộ|Local storage
+Đích mới|New destination
+Tên đích|Destination name
+Chưa có đích sao lưu. Đăng nhập Admin để thêm đích.|No backup destination. Sign in as Admin to add one.
+Đọc danh sách đích|Load destinations
+Kiểm tra kết nối|Test connection
+Kết nối Google Drive|Connect Google Drive
+Tạm dừng sao lưu|Pause backup
+Tiếp tục sao lưu|Resume backup
+Ngắt sử dụng|Disconnect
+Gỡ cấu hình đích|Remove destination configuration
+Đã đưa vào hàng đợi|Queued
+Sao lưu video mới|Back up new recordings
+Tự dọn bản sao|Automatic archive cleanup
+Tuổi tối đa (ngày)|Maximum age (days)
+Quota Mini NVR (GiB)|Mini NVR quota (GiB)
+Từ thời điểm|From date and time
+Đến thời điểm|To date and time
+Xem trước sao lưu|Preview backfill
+Sao lưu bản ghi hiện có|Back up existing video
+Xem trước xóa bản sao|Preview archive deletion
+Chỉ bỏ vào Thùng rác|Move to Trash
+Xóa đúng phiên bản đã lưu|Delete the recorded object version
+Xóa vĩnh viễn|Permanent delete
+Ẩn object hiện tại|Delete current object (marker if versioned)
+Không xóa tự động|No automatic deletion
+Chưa có số liệu nhà cung cấp|Provider capacity unavailable
+Dữ liệu cũ|Stale
+Đang chờ sao lưu|Pending backup
+Đích sao lưu bắt buộc|Required backup destination
+Giữ clip local đến khi mọi đích bắt buộc đã xác minh. Tạm dừng hoặc ngắt kết nối vẫn giữ clip.|Keep local clips until every required destination has verified its copy. Pausing or disconnecting still keeps clips.
+Xác nhận áp dụng sao lưu bắt buộc cho cả clip hiện có và clip mới trong phạm vi đã chọn?|Require verified backups for existing and new clips in the selected scope?
+Chuẩn bị retention Standalone trước khi bật sao lưu bắt buộc.|Prepare Standalone retention before enabling required backups
+Cấu hình MediaMTX đã đổi. Kiểm tra lại cấu hình xóa native trước khi bật sao lưu bắt buộc.|Standalone MediaMTX config changed; verify native deletion before enabling required backup
+Tắt xóa native của MediaMTX trên mọi path trước khi bật sao lưu bắt buộc.|Required backup needs MediaMTX native deletion disabled on every path
+Chọn cùng lúc HD và EVENT HD hoặc bỏ chọn cả hai khi sao lưu bắt buộc.|Required backup must include both HD and EVENT HD, or neither
+Kết nối và bật sao lưu trước khi đặt đích bắt buộc.|Connect and enable backup before making the destination required
+Phạm vi đích sao lưu bắt buộc đã được khóa.|Cannot remove or narrow an active required backup policy
+Không thể gỡ đích sao lưu bắt buộc.|Cannot remove a required backup destination
+Còn trống theo nhà cung cấp|Provider free space
+Đã kết nối lại|Reconnected
+Mở Google để cấp quyền|Open Google to grant access
+Đang chờ cấp quyền|Needs authorization
+Mất kết nối|Disconnected
+Đang kiểm tra kết nối|Checking connection
+Phát video từ đích sao lưu|Play from backup destination
+Bảo vệ bản sao|Protect backup copy
+Bỏ bảo vệ bản sao|Unprotect backup copy
+Tất cả bản sao của đích này|All copies owned by this destination
+Loại bản ghi|Recording type
+Chỉ đọc|Read-only
+Gợi ý Drive: 10 ngày, 45 GB|Drive preset: 10 days, 45 GB
+Đường dẫn mount|Mount path
+Nguồn mount|Mount source
+Thư mục con|Subdirectory
+Vùng|Region
+Tiền tố|Prefix
+Đường dẫn CA|CA bundle path
+Kiểu địa chỉ|Addressing style
+Mã OAuth client|OAuth client ID
+Bí mật OAuth client|OAuth client secret
+URI chuyển hướng OAuth|OAuth redirect URI
+ID thư mục Drive|Drive folder ID
+Độ ưu tiên|Priority
+Cách xóa|Delete mode
+Giới hạn upload (KiB/s)|Upload limit (KiB/s)
 Đọc cấu hình|Load settings
 Lưu cấu hình|Save settings
 Lưu quy tắc và các đích đã bật?|Save rules and enabled destinations?
@@ -680,7 +749,8 @@ function uiIsUserLabel(value) {
     const cameras = state.status.cameras || [];
     const sources = state.status.events?.sources || [];
     return cameras.some(c=>c.label===label || c.name===label) ||
-        sources.some(source=>source.name===label || source.id===label);
+        sources.some(source=>source.name===label || source.id===label) ||
+        (state.status.archiveStorage||[]).some(destination=>destination.label===label);
 }
 function uiApplyString(node, key, initial=false) {
     const read = key ? node.getAttribute(key) : node.data;
@@ -1442,7 +1512,7 @@ document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{switchTab(b.da
 function streamState(s){return pill(s.state,s.state==='ONLINE'?'ok':s.state==='OFFLINE'?'bad':s.state==='UNKNOWN'?'warn':'');}
 function recState(s){return s.record===null||s.record===undefined?pill('UNKNOWN','warn'):!s.record?pill('OFF'):s.online&&s.recent&&state.status?.storageOK?pill('REC','ok'):pill('WAIT','warn');}
 let refreshing=false,quotaInitialized=false,modeInitialized=false;
-async function refreshStatus(){if(refreshing)return;refreshing=true;try{const s=await api('status');const oldDisplay=state.status?.settings?.defaultAspectRatio;state.status=s;syncCameraList(s);if(!displayDirty && oldDisplay!==s.settings.defaultAspectRatio)$('globalAspect').value=s.settings.defaultAspectRatio||'auto';$('displayCurrent').textContent='Đã lưu: '+aspectLabel(s.settings.defaultAspectRatio);for(const f of $('liveGrid').querySelectorAll('iframe')){const ratio=effectiveAspect(f.dataset.camera,f.dataset.quality);if(f.dataset.appliedAspect!==ratio){applyLiveAspect(f,ratio);f.dataset.appliedAspect=ratio;}}applyPlaybackAspect();$('host').textContent=s.host||'—';document.title='Mini NVR'+(s.host?' · '+s.host:'');$('clock').textContent=wall(s.time)+' '+zoneLabel;$('apiState').textContent=s.api?'MediaMTX online':'Control API unavailable';$('apiState').className='pill '+(s.api?'ok':'bad');$('liveAlert').hidden=s.api&&s.storageOK;$('liveAlert').textContent=!s.storageOK?'Storage Guard · MOUNT ERROR':!s.api?'Control API unavailable':'';const count=s.cameras.filter(c=>c.streams.some(x=>x.online)).length;$('summaryOnline').textContent=s.api?`${count}/${s.cameras.filter(c=>!c.archived).length}`:'—';$('summaryCpu').textContent=s.cpu===null?'—':s.cpu.toFixed(1)+'%';$('cpuBar').style.width=(s.cpu||0)+'%';$('summaryRam').textContent=bytes(s.ram.used)+' / '+bytes(s.ram.total);$('ramBar').style.width=percent(s.ram.used,s.ram.total)+'%';$('summaryStorage').textContent=s.storageOK?`${bytes(s.totalBytes)} / ${s.settings.totalGiB} GiB`:'MOUNT ERROR';$('storeBar').style.width=percent(s.totalBytes,s.settings.totalGiB*GIB)+'%';metricTone('cpu',s.cpu);renderTemperature(s);metricTone('ram',s.ram.total?percent(s.ram.used,s.ram.total):null);metricTone('storage',s.storageOK?percent(s.totalBytes,s.settings.totalGiB*GIB):100);metricTone('camera',s.api?(count===s.cameras.filter(c=>!c.archived).length?0:85):null);updateLiveNav(s);document.querySelectorAll('.tile-camera-label').forEach(e=>{const f=e.closest('.tile')?.querySelector('iframe');if(f)e.querySelector('.camera-dot')?.replaceWith(cameraDot(cameraInfo(f.dataset.camera),f.dataset.quality));});
+async function refreshStatus(){if(refreshing)return;refreshing=true;try{const s=await api('status');const oldDisplay=state.status?.settings?.defaultAspectRatio;state.status=s;syncCameraList(s);archiveSummary(s.archiveStorage||[]);if(!displayDirty && oldDisplay!==s.settings.defaultAspectRatio)$('globalAspect').value=s.settings.defaultAspectRatio||'auto';$('displayCurrent').textContent='Đã lưu: '+aspectLabel(s.settings.defaultAspectRatio);for(const f of $('liveGrid').querySelectorAll('iframe')){const ratio=effectiveAspect(f.dataset.camera,f.dataset.quality);if(f.dataset.appliedAspect!==ratio){applyLiveAspect(f,ratio);f.dataset.appliedAspect=ratio;}}applyPlaybackAspect();$('host').textContent=s.host||'—';document.title='Mini NVR'+(s.host?' · '+s.host:'');$('clock').textContent=wall(s.time)+' '+zoneLabel;$('apiState').textContent=s.api?'MediaMTX online':'Control API unavailable';$('apiState').className='pill '+(s.api?'ok':'bad');$('liveAlert').hidden=s.api&&s.storageOK;$('liveAlert').textContent=!s.storageOK?'Storage Guard · MOUNT ERROR':!s.api?'Control API unavailable':'';const count=s.cameras.filter(c=>c.streams.some(x=>x.online)).length;$('summaryOnline').textContent=s.api?`${count}/${s.cameras.filter(c=>!c.archived).length}`:'—';$('summaryCpu').textContent=s.cpu===null?'—':s.cpu.toFixed(1)+'%';$('cpuBar').style.width=(s.cpu||0)+'%';$('summaryRam').textContent=bytes(s.ram.used)+' / '+bytes(s.ram.total);$('ramBar').style.width=percent(s.ram.used,s.ram.total)+'%';$('summaryStorage').textContent=s.storageOK?`${bytes(s.totalBytes)} / ${s.settings.totalGiB} GiB`:'MOUNT ERROR';$('storeBar').style.width=percent(s.totalBytes,s.settings.totalGiB*GIB)+'%';metricTone('cpu',s.cpu);renderTemperature(s);metricTone('ram',s.ram.total?percent(s.ram.used,s.ram.total):null);metricTone('storage',s.storageOK?percent(s.totalBytes,s.settings.totalGiB*GIB):100);metricTone('camera',s.api?(count===s.cameras.filter(c=>!c.archived).length?0:85):null);updateLiveNav(s);document.querySelectorAll('.tile-camera-label').forEach(e=>{const f=e.closest('.tile')?.querySelector('iframe');if(f)e.querySelector('.camera-dot')?.replaceWith(cameraDot(cameraInfo(f.dataset.camera),f.dataset.quality));});
 document.querySelectorAll('.tile-status').forEach(renderTileStatus);renderStorage(s);renderSystem(s);renderModes(s);renderEventStatus(s);renderForecast(s);renderConfig(s);}catch(e){$('liveAlert').hidden=false;$('liveAlert').textContent='Backend offline';$('apiState').textContent='Backend offline';$('apiState').className='pill bad';state.status=null;renderTemperature(null);const tempDetail=$('hostDetails').querySelector('.temperature-detail');if(tempDetail)tempDetail.replaceWith(temperatureMetric(null));document.querySelectorAll('.metric-cell').forEach(e=>e.dataset.tone='unknown');document.querySelectorAll('.camera-dot').forEach(e=>{e.className='camera-dot unknown';e.title='Backend offline · chưa xác định';e.setAttribute('aria-label',e.title);});$('liveSummary').textContent='Backend offline · trạng thái chưa xác định';document.querySelectorAll('.tile-status').forEach(renderTileStatus);notice(e.message,true);}finally{refreshing=false;}}
 function renderStorage(s){$('currentStore').textContent=s.storagePath+' · '+bytes(s.storageDisk?.free)+' · Storage Guard '+(s.storageOK?'OK':'UNSAFE');$('storagePath').textContent=s.storagePath+(s.storageOK?'':' · NOT MOUNTED');$('storageUsed').textContent=bytes(s.totalBytes);$('diskFree').textContent=bytes(s.storageDisk?.free);$('rootFree').textContent=bytes(s.rootDisk.free);$('protectedFiles').textContent=`${s.protectedCount}/${s.fileCount}`;$('hardCap').textContent=`Tối đa ${s.hardGiB} GiB (hard cap) · còn trống ${bytes(s.storageDisk?.free)}`;$('quotaStatus').textContent=s.lastQuota;$('storageBars').replaceChildren();const max=Math.max(1,...s.cameras.map(c=>c.bytes));for(const c of s.cameras){const d=document.createElement('div');d.className='storagebar';const a=document.createElement('span');a.textContent=c.label;const bar=document.createElement('div');for(let i=0;i<2;i++){const e=document.createElement('i');e.className=i?'hd':'sd';e.style.width=percent(c.streams[i].bytes,max)+'%';bar.append(e);}const v=document.createElement('span');v.textContent=bytes(c.bytes);d.append(a,bar,v);$('storageBars').append(d);}
 if(!quotaInitialized){$('totalQuota').value=quotaDrafts.get('totalQuota')??s.settings.totalGiB;$('totalQuota').max=s.hardGiB;for(const c of s.cameras){const tr=document.createElement('tr');cell(tr,c.label);cell(tr,'—').id='sdbytes-'+c.name;cell(tr,'—').id='hdbytes-'+c.name;cell(tr,'—').id='totalbytes-'+c.name;const input=document.createElement('input');input.type='number';input.min='0';input.max=s.hardGiB;input.step='0.01';input.id='quota-'+c.name;input.value=quotaDrafts.get(input.id)??c.quotaGiB;cell(tr,input);$('quotaRows').append(tr);}quotaInitialized=true;}for(const c of s.cameras){$('sdbytes-'+c.name).textContent=bytes(c.streams[0].bytes);$('hdbytes-'+c.name).textContent=bytes(c.streams[1].bytes);$('totalbytes-'+c.name).textContent=bytes(c.bytes);}}
@@ -1491,6 +1561,222 @@ $('prevEvent').onclick=()=>moveEvent(-1);$('nextEvent').onclick=()=>moveEvent(1)
 
 function setSelected(t,center=false){if(state.playlist||state.smart||state.abort)stopPlayback();state.selected=Math.round(t);const p=vnParts(state.selected);$('pbDate').value=p.date;$('pbTime').value=p.time;if(center||state.selected<state.windowStart||state.selected>=state.windowEnd)calcWindow();else renderTimeline();}
 function calcWindow(){const size=Number($('zoom').value)*3600;const day=localEpoch(vnParts(state.selected).date,'00:00:00');state.windowStart=size===86400?day:day+Math.floor((state.selected-day)/size)*size;state.windowEnd=state.windowStart+size;return loadTimeline();}
+
+const archiveProviders={nas:'NAS · NFS/SMB mount',smb:'SMB 3',s3:'S3-compatible',drive:'Google Drive'};
+const archiveForms={
+ nas:[['mount','Mount path'],['source','Mount source']],
+ smb:[['host','Host'],['port','Port','number',445],['share','Share'],['directory','Subdirectory'],['username','Username'],['password','Password','password'],['domain','Domain']],
+ s3:[['endpoint','HTTPS endpoint'],['region','Region'],['bucket','Bucket'],['prefix','Prefix'],['accessKey','Access key','password'],['secretKey','Secret access key','password'],['sessionToken','Session token','password'],['caFile','CA bundle path'],['addressingStyle','Addressing style',[['path','Path'],['virtual','Virtual host'],['auto','Auto']]]],
+ drive:[['clientId','OAuth client ID'],['clientSecret','OAuth client secret','password'],['redirectUri','OAuth redirect URI'],['folderId','Drive folder ID']]
+};
+const archiveModes={nas:[['permanent','Xóa vĩnh viễn']],smb:[['permanent','Xóa vĩnh viễn']],drive:[['trash','Chỉ bỏ vào Thùng rác'],['permanent','Xóa vĩnh viễn']],s3:[['marker','Ẩn object hiện tại'],['permanent','Xóa đúng phiên bản đã lưu']]};
+const archiveStatusText={connected:'Đã kết nối',disconnected:'Mất kết nối',checking:'Đang kiểm tra kết nối',error:'Lỗi', 'needs-authorization':'Đang chờ cấp quyền','read-only':'Chỉ đọc'};
+function archiveField(parent,name,label,type='text',value=''){
+ const wrap=document.createElement('label');wrap.textContent=label;
+ const input=document.createElement(Array.isArray(type)?'select':'input');input.name=name;
+ if(Array.isArray(type))addOptions(input,type);else input.type=type;
+ if(type==='checkbox')input.checked=Boolean(value);else if(value!=='')input.value=value;
+ if(type==='password')input.autocomplete='new-password';
+ wrap.append(input);parent.append(wrap);return input;
+}
+function archiveText(tag,text){const entry=document.createElement(tag);entry.textContent=text;return entry;}
+function archiveCameraOptions(){return (state.status?.cameras||[]).map(c=>[c.name,c.label]);}
+const archiveSource=document.createElement('select');archiveSource.id='pbArchiveSource';
+const archiveSourceLabel=archiveText('label','Nguồn phát lại');archiveSourceLabel.append(archiveSource);
+$('pbQuality').closest('label')?.after(archiveSourceLabel);
+addOptions(archiveSource,[['auto','Auto'],['local','Kho cục bộ']]);archiveSourceLabel.hidden=true;
+archiveSource.onchange=()=>{stopPlayback();state.rows=[];renderTimeline();loadTimeline();};
+const archiveFooter=document.createElement('div');archiveFooter.className='archive-footer';archiveFooter.hidden=true;
+document.querySelector('footer').prepend(archiveFooter);
+const archiveSystem=document.createElement('section');archiveSystem.id='archiveSystem';archiveSystem.className='panel system-overview';archiveSystem.hidden=true;
+$('hostDetails').closest('.system-overview').after(archiveSystem);
+const archiveEditor=document.createElement('details');archiveEditor.className='panel';archiveEditor.id='archiveDestinations';
+archiveEditor.append(archiveText('summary','Đích sao lưu video'));
+$('config-storage').prepend(archiveEditor);
+const archiveFormHost=document.createElement('div');const archiveResult=archiveText('p','');archiveResult.setAttribute('role','status');
+archiveEditor.append(button('Đọc danh sách đích',()=>loadArchives()),archiveFormHost,archiveResult);
+let archiveSettings=null;
+let archiveSelection='';
+let archiveLoadSequence=0;
+let archiveSummaryKey='';
+function archiveSummary(rows){
+ const key=JSON.stringify(rows);
+ if(key===archiveSummaryKey)return;
+ archiveSummaryKey=key;
+ archiveFooter.hidden=!rows.length;archiveSystem.hidden=!rows.length||$('systemOverview').getAttribute('aria-pressed')!=='true';archiveSourceLabel.hidden=!rows.length;
+ const chosen=archiveSource.value;
+ archiveSource.replaceChildren();addOptions(archiveSource,[['auto','Auto'],['local','Kho cục bộ'],...rows.map(row=>[row.id,row.label])]);
+ archiveSource.value=[...archiveSource.options].some(o=>o.value===chosen)?chosen:'auto';
+ archiveFooter.replaceChildren();archiveSystem.replaceChildren(archiveText('h3','Dung lượng kho sao lưu'));
+ if(rows.length){const localButton=button('Kho cục bộ',()=>{switchTab('system');$('summaryStorage').scrollIntoView({block:'nearest'});});archiveFooter.append(localButton);}
+ for(const row of rows){
+  const status=archiveStatusText[row.status]||'—', label=`${archiveProviders[row.kind]} · ${row.label}`;
+  const used=`NVR ${bytes(row.managedBytes)}${row.quotaBytes?' / '+bytes(row.quotaBytes):''}`;
+  const id='archive-summary-'+row.id;
+  const short=button(`${label} · ${used}`,()=>{switchTab('system');$(id)?.scrollIntoView({block:'center'});});
+  const tone=row.status==='connected'&&!row.stale?'ok':row.status==='checking'?'':'warn';
+  short.append(' ',pill(row.stale?'Dữ liệu cũ':status,tone));
+  archiveFooter.append(short);
+  const card=document.createElement('article');card.id=id;card.className='archive-summary-card';
+  const metrics=archiveText('p',used);
+  const metric=(name,value)=>{
+   metrics.append(' · ',archiveText('span',name));
+   if(value!==undefined)metrics.append(' '+value);
+  };
+  metric(status);
+  if(row.required)metric('Đích sao lưu bắt buộc');
+  if(row.capacity?.free!=null)metric('Còn trống theo nhà cung cấp',bytes(row.capacity.free));
+  else metric('Chưa có số liệu nhà cung cấp');
+  if(row.capacity?.total!=null)metric('Total',bytes(row.capacity.total));
+  if(row.pending)metric('Đang chờ sao lưu',row.pending+' · '+bytes(row.pendingBytes));
+  if(row.updatedAt)metrics.append(' · '+wall(row.updatedAt));
+  if(row.stale)metric('Dữ liệu cũ');
+  card.append(archiveText('strong',label),metrics);
+  card.append(button('Đích sao lưu video',()=>{
+   switchTab('configuration');selectConfigGroup('storage');
+   if(row.managed===false){const legacy=document.querySelector('[data-dest-editor="'+row.kind+'"]');if(legacy){legacy.open=true;legacy.scrollIntoView({block:'start'});}return;}
+   archiveSelection=row.id;archiveEditor.open=true;loadArchives(row.id);
+  }));
+  card.append(button('Phát video từ đích sao lưu',()=>{archiveSource.value=row.id;switchTab('playback');loadTimeline();}));
+  archiveSystem.append(card);
+ }
+}
+async function archiveRequest(action,fields={}){return api('advanced',{action,...fields});}
+async function loadArchives(name=archiveSelection){
+ const sequence=++archiveLoadSequence;
+ try{const result=await archiveRequest('archive-settings');if(sequence!==archiveLoadSequence)return;archiveSettings=result;archiveSelection=name;renderArchiveEditor();archiveResult.textContent='';}
+ catch(e){if(sequence===archiveLoadSequence)archiveResult.textContent=e.message;}
+}
+archiveEditor.addEventListener('toggle',()=>{if(archiveEditor.open&&!archiveSettings)loadArchives();});
+function renderArchiveEditor(){
+ const target=archiveSettings.destinations.find(row=>row.id===archiveSelection&&row.managed);
+ archiveSelection=target?.id||'';
+ archiveFormHost.replaceChildren();
+ const toolbar=document.createElement('div');toolbar.className='controls';archiveFormHost.append(toolbar);
+ const list=archiveField(toolbar,'id','Destination',[['','Đích mới'],...archiveSettings.destinations.filter(r=>r.managed).map(r=>[r.id,r.label])],archiveSelection);
+ list.onchange=()=>{archiveSelection=list.value;renderArchiveEditor();};
+ const kind=archiveField(toolbar,'kind','Provider',archiveSettings.providers.map(id=>[id,archiveProviders[id]]),target?.kind||'nas');
+ kind.disabled=!!target;
+ const form=document.createElement('form');form.className='archive-form';archiveFormHost.append(form);
+ const fields=document.createElement('div');fields.className='controls';form.append(fields);
+ function editFields(){
+  const config=target||{kind:kind.value};fields.replaceChildren();
+  const label=archiveField(fields,'label','Tên đích','text',config.label||'');label.required=true;label.maxLength=80;
+  for(const [key,title,type,initial] of archiveForms[config.kind]){
+   const inp=archiveField(fields,key,title,type,config[key]??initial??'');
+   if(type==='password'&&config.secretSet?.[key])inp.placeholder=uiTranslate('Đã lưu mật khẩu');
+  }
+  const cameras=archiveField(fields,'cameras','Camera',archiveCameraOptions());cameras.multiple=true;
+  for(const choice of cameras.options)choice.selected=config.cameras?.includes(choice.value)||false;
+  const types=archiveField(fields,'types','Loại bản ghi',[['sd','SD'],['hd','HD'],['event_hd','EVENT HD']]);types.multiple=true;
+  for(const choice of types.options)choice.selected=config.types?.includes(choice.value)||false;
+  const required=archiveField(fields,'required','Đích sao lưu bắt buộc','checkbox',config.required);
+  required.disabled=Boolean(config.required);
+  if(config.required){cameras.disabled=true;types.disabled=true;}
+  fields.append(archiveText('small','Giữ clip local đến khi mọi đích bắt buộc đã xác minh. Tạm dừng hoặc ngắt kết nối vẫn giữ clip.'));
+  const days=archiveField(fields,'days','Tuổi tối đa (ngày)','number',config.days||0);days.min=0;
+  const quota=archiveField(fields,'quota','Quota Mini NVR (GiB)','number',config.quotaBytes?config.quotaBytes/GIB:0);quota.min=0;quota.step='any';
+  archiveField(fields,'priority','Priority','number',config.priority??100).min=0;
+  archiveField(fields,'rateKiBs','Giới hạn upload (KiB/s)','number',config.rateKiBs||0).min=0;
+  archiveField(fields,'deleteMode','Delete mode',[['','Không xóa tự động'],...archiveModes[config.kind]],config.deleteMode||'');
+  archiveField(fields,'backup_enabled','Sao lưu video mới','checkbox',config.backup_enabled);
+  archiveField(fields,'autoCleanup','Tự dọn bản sao','checkbox',config.autoCleanup);
+  if(config.kind==='drive'){
+   const preset=button('Gợi ý Drive: 10 ngày, 45 GB',()=>{days.value=10;quota.value=45e9/GIB;});
+   preset.type='button';fields.append(preset);
+  }
+ }
+ kind.onchange=editFields;editFields();
+ const save=archiveText('button','Lưu cấu hình');save.type='submit';form.append(save);
+ form.onsubmit=async e=>{
+  e.preventDefault();save.disabled=true;
+  try{
+   const data={kind:kind.value};
+   for(const input of fields.querySelectorAll('input,select')){
+    if(input.name==='quota')data.quotaBytes=Math.round(Number(input.value)*GIB);
+    else data[input.name]=input.multiple?[...input.selectedOptions].map(o=>o.value):input.type==='checkbox'?input.checked:input.type==='number'?Number(input.value):input.value;
+   }
+   if(data.required&&!target?.required&&!uiConfirm('Xác nhận áp dụng sao lưu bắt buộc cho cả clip hiện có và clip mới trong phạm vi đã chọn?'))return;
+   const response=await archiveRequest('archive-save',{name:archiveSelection,config:data});await loadArchives(response.id);
+  }catch(e){archiveResult.textContent=e.message;}finally{save.disabled=false;}
+ };
+ if(!target)return;
+ if(target.accountName||target.folderName)archiveFormHost.append(archiveText('p',[target.accountName,target.folderName].filter(Boolean).join(' · ')));
+ const actions=document.createElement('div');actions.className='controls';archiveFormHost.append(actions);
+ async function action(op,confirm=false){
+  if(confirm&&!uiConfirm(archiveSelection+' · '+target.label+' · '+uiTranslate('Confirm')+'?'))return;
+  try{await archiveRequest(op,{name:target.id,confirm:op});if(op==='archive-check')archiveResult.textContent='Đã đưa vào hàng đợi';else await loadArchives();}
+  catch(e){archiveResult.textContent=e.message;}
+ }
+ actions.append(button('Kiểm tra kết nối',()=>action('archive-check')));
+ if(target.kind==='drive')actions.append(button('Kết nối Google Drive',async()=>{
+  try{const result=await archiveRequest('archive-oauth',{name:target.id});const link=archiveText('a','Mở Google để cấp quyền');
+   link.href=result.authorizationUrl;link.target='_blank';link.rel='noopener noreferrer';archiveResult.replaceChildren(link);
+  }catch(e){archiveResult.textContent=e.message;}
+ }));
+ const remove=button('Gỡ cấu hình đích',()=>action('archive-remove',true));
+ remove.disabled=Boolean(target.required);
+ actions.append(button(target.backup_enabled?'Tạm dừng sao lưu':'Tiếp tục sao lưu',()=>action(target.backup_enabled?'archive-pause':'archive-resume')),
+  button('Ngắt sử dụng',()=>action('archive-disconnect',true)),remove);
+ const scope=document.createElement('div');scope.className='controls';archiveFormHost.append(scope);
+ const camera=archiveField(scope,'camera','Camera',[['','All cameras'],...archiveCameraOptions()]);
+ const start=archiveField(scope,'start','Từ thời điểm','datetime-local'),end=archiveField(scope,'end','Đến thời điểm','datetime-local');
+ const mode=archiveField(scope,'mode','Delete mode',archiveModes[target.kind]);
+ const all=archiveField(scope,'all','Tất cả bản sao của đích này','checkbox');
+ const epoch=input=>input.value?localEpoch(...input.value.split('T')):null;
+ const query=()=>({name:target.id,camera:camera.value,start:epoch(start),end:epoch(end),mode:mode.value,all:all.checked});
+ async function scopedAction(op){
+  try{
+   const data=query();const result=await archiveRequest(op,data);
+   const info=`${target.label} · ${camera.value||uiTranslate('All cameras')} · ${data.all?uiTranslate('Tất cả bản sao của đích này'):start.value+' → '+end.value} · ${result.count} · ${bytes(result.bytes)}`;
+   archiveResult.textContent=info;
+   if(op==='archive-delete-preview'&&result.count&&uiConfirm(`${info} · ${mode.selectedOptions[0].textContent} · protected ${result.protected}`)){
+    await archiveRequest('archive-delete',{name:target.id,token:result.token,confirm:'DELETE'});archiveResult.textContent='Đã đưa vào hàng đợi';
+   }
+   if(op==='archive-backfill-preview'&&result.count&&uiConfirm(info)){
+    await archiveRequest('archive-backfill',{...data,confirm:'BACKUP'});archiveResult.textContent='Đã đưa vào hàng đợi';
+   }
+  }catch(e){archiveResult.textContent=e.message;}
+ }
+ scope.append(button('Sao lưu bản ghi hiện có',()=>scopedAction('archive-backfill-preview')),button('Xem trước xóa bản sao',()=>scopedAction('archive-delete-preview')));
+}
+
+function archiveURL(row,source=archiveSource.value,download=false){
+ return '/nvr/archive/file/'+row.id+'?'+new URLSearchParams({source,download:download?'1':'0'});
+}
+function archiveRecordingActions(row){
+ const wrapper=document.createElement('span');
+ wrapper.append(button('Chọn',()=>setSelected(row.start)));
+ const copy=row.copies?.find(item=>item.managed&&item.id===archiveSource.value);
+ if(copy&&$('adminSession').dataset.active==='1')wrapper.append(button(copy.protected?'Bỏ bảo vệ bản sao':'Bảo vệ bản sao',async()=>{
+  try{await archiveRequest('archive-protect',{name:copy.id,id:row.id,protected:!copy.protected});await loadTimeline();}
+  catch(e){message(e.message);}
+ }));
+ return wrapper;
+}
+async function playArchive(row, desired=archiveSource.value, failed=new Set()){
+ const {id,signal}=startPlayback(), requested=archiveSource.value;
+ const fallback=()=>{
+  if(requested!=='auto'||id!==state.generation)return false;
+  const other=row.copies?.find(copy=>!failed.has(copy.id));
+  if(!other)return false;
+  playArchive(row,other.id,failed);return true;
+ };
+ try{
+  const response=await fetch(archiveURL(row,desired),{method:'HEAD',signal,cache:'no-store'});
+  if(!response.ok)throw Error('HTTP '+response.status);
+  if(id!==state.generation)return;
+  const actual=response.headers.get('X-NVR-Source');
+  if(!actual)throw Error('Archive source unavailable');
+  const name=row.copies?.find(copy=>copy.id===actual)?.label||actual;
+  state.playingQuality=row.quality;$('playingQuality').textContent=row.quality.toUpperCase();applyPlaybackAspect();
+  state.playlist={segments:[{start:row.start,offset:0,duration:row.duration}]};
+  const v=$('player');
+  v.addEventListener('loadedmetadata',()=>{if(id===state.generation){try{v.currentTime=Math.max(0,Math.min(v.duration-.1,state.selected-row.start));}catch{}playVideo(v);}},{once:true,signal});
+  v.addEventListener('error',()=>{failed.add(actual);fallback();},{once:true,signal});
+  v.src=archiveURL(row,actual);v.load();message(name+' · MP4 Range · '+(row.codec||''));
+ }catch(e){failed.add(desired);if(id===state.generation&&!fallback())message(e.message);}
+}
 let timelineReq=0;
 let calMonth='',calReq=0,calDays={},calEventDays=[],calPath='',timelineKey='';
 function closeCalendar(){$('pbCalendar').hidden=true;$('openCalendar').setAttribute('aria-expanded','false');calReq++;}
@@ -1502,14 +1788,14 @@ function renderCalendar(){
  for(let d=1;d<=days;d++){const date=`${y}-${pad(m)}-${pad(d)}`,entry=calDays[date],b=document.createElement('button');b.type='button';b.className='calendar-day';b.textContent=d;b.classList.toggle('selected-day',date===$('pbDate').value);b.classList.toggle('has-recording',!!entry?.playable);b.classList.toggle('pending-day',!!entry&&!entry.playable);b.classList.toggle('has-event',calEventDays.includes(date));if(entry){const dots=document.createElement('span');dots.className='cal-dots';for(const q of ['sd','hd'])if(entry[q]){const dot=document.createElement('i');dot.className='dot '+(entry[q].playable?(q==='hd'?'blue':'green'):'amber');dots.append(dot);}if(calEventDays.includes(date)){const dot=document.createElement('i');dot.className='dot event';dots.append(dot);}b.append(dots);b.classList.add('multi-dots');}b.title=entry?`${date} · ${entry.count} file · ${entry.playable} sẵn sàng`:`${date} · chưa thấy bản ghi`;if(calEventDays.includes(date))b.title+=' · Có event';b.setAttribute('aria-label',b.title);b.setAttribute('aria-pressed',String(date===$('pbDate').value));b.onclick=()=>{stopPlayback();const t=entry?.first??localEpoch(date,'00:00:00');setSelected(t,true);closeCalendar();};grid.append(b);}
  $('calMonth').textContent=`Tháng ${m}/${y}`;
 }
-async function loadCalendar(){if($('pbCalendar').hidden||state.tab!=='playback')return;const paths=pbPaths(),month=calMonth,id=++calReq,key=paths.join(',')+'|'+month;if(calPath!==key){calDays={};calEventDays=[];calPath=key;renderCalendar();}$('calInfo').textContent='Đang kiểm tra bản ghi…';try{const results=await Promise.all(paths.map(path=>api('calendar?'+new URLSearchParams({path,month}))));if(id!==calReq)return;calDays={};calEventDays=[...new Set(results.flatMap(r=>r.eventDays||[]))];results.forEach((r,i)=>{for(const [day,entry] of Object.entries(r.days)){const d=calDays[day]??={count:0,playable:0,first:null};d[rowQuality(paths[i])]=entry;d.count+=entry.count;d.playable+=entry.playable;if(entry.first!=null)d.first=d.first==null?entry.first:Math.min(d.first,entry.first);}});renderCalendar();$('calInfo').textContent=`${cameraLabel($('pbCam').value)} · ${$('pbQuality').value.toUpperCase()} · ${Object.keys(calDays).length} ngày có file (${zoneLabel})`;}catch(e){if(id===calReq){calDays={};calEventDays=[];renderCalendar();$('calInfo').textContent=e.message;}}}
+async function loadCalendar(){if($('pbCalendar').hidden||state.tab!=='playback')return;const paths=pbPaths(),month=calMonth,id=++calReq,key=paths.join(',')+'|'+month+'|'+archiveSource.value;if(calPath!==key){calDays={};calEventDays=[];calPath=key;renderCalendar();}$('calInfo').textContent='Đang kiểm tra bản ghi…';try{const results=await Promise.all(paths.map(path=>api('calendar?'+new URLSearchParams({path,month,source:archiveSource.value}))));if(id!==calReq)return;calDays={};calEventDays=[...new Set(results.flatMap(r=>r.eventDays||[]))];results.forEach((r,i)=>{for(const [day,entry] of Object.entries(r.days)){const d=calDays[day]??={count:0,playable:0,first:null};d[rowQuality(paths[i])]=entry;d.count+=entry.count;d.playable+=entry.playable;if(entry.first!=null)d.first=d.first==null?entry.first:Math.min(d.first,entry.first);}});renderCalendar();$('calInfo').textContent=`${cameraLabel($('pbCam').value)} · ${$('pbQuality').value.toUpperCase()} · ${Object.keys(calDays).length} ngày có file (${zoneLabel})`;}catch(e){if(id===calReq){calDays={};calEventDays=[];renderCalendar();$('calInfo').textContent=e.message;}}}
 function shiftMonth(n){const [y,m]=calMonth.split('-').map(Number),d=new Date(Date.UTC(y,m-1+n,1));calMonth=`${d.getUTCFullYear()}-${pad(d.getUTCMonth()+1)}`;loadCalendar();}
 $('openCalendar').onclick=()=>{if(!$('pbCalendar').hidden){closeCalendar();return;}calMonth=($('pbDate').value||vnParts(Date.now()/1000).date).slice(0,7);$('pbCalendar').hidden=false;$('openCalendar').setAttribute('aria-expanded','true');loadCalendar();};
 $('calPrev').onclick=()=>shiftMonth(-1);$('calNext').onclick=()=>shiftMonth(1);$('calToday').onclick=()=>{calMonth=vnParts(Date.now()/1000).date.slice(0,7);loadCalendar();};
-async function loadTimeline(){if(state.tab!=='playback')return;if(!CAMS.length){timelineReq++;timelineKey='';state.rows=[];state.eventRows=[];renderTimeline();$('timelineInfo').textContent='Chưa có camera';closeCalendar();return;}if(!state.windowEnd){calcWindow();return;}const id=++timelineReq;const c=cameraInfo($('pbCam').value);$('pbQuality').querySelector('[value=hd]').disabled=!c?.hasHD;if(!c?.hasHD&&$('pbQuality').value==='hd')$('pbQuality').value='auto';applyPlaybackAspect();loadCalendar();const paths=pbPaths(),a=state.windowStart,b=state.windowEnd,key=paths.join(',')+'|'+a+'|'+b;if(timelineKey!==key){timelineKey=key;state.rows=[];state.eventRows=[];renderTimeline();$('timelineInfo').textContent='Đang tải timeline…';}try{const query=path=>new URLSearchParams({path,start:iso(a),end:iso(b)});const [groups,events]=await Promise.all([Promise.all(paths.map(path=>api('timeline?'+query(path)))),api('events/history?'+query(paths[0])).catch(()=>[])]);if(id!==timelineReq||state.tab!=='playback')return;state.rows=sortRows(groups.flatMap((rows,i)=>rows.map(r=>({...r,path:paths[i],quality:rowQuality(paths[i])}))));state.eventRows=events;const old=$('pbProvider').value;$('pbProvider').replaceChildren();addOptions($('pbProvider'),[['all','All providers'],...[...new Set(events.map(e=>e.provider||'isapi'))].sort().map(p=>[p,p.toUpperCase()])]);if([...$('pbProvider').options].some(o=>o.value===old))$('pbProvider').value=old;renderTimeline();if(!state.playlist)applyPlaybackAspect();}catch(e){if(id!==timelineReq)return;state.rows=[];state.eventRows=[];renderTimeline();$('timelineInfo').textContent=e.message;}}
+async function loadTimeline(){if(state.tab!=='playback')return;if(!CAMS.length){timelineReq++;timelineKey='';state.rows=[];state.eventRows=[];renderTimeline();$('timelineInfo').textContent='Chưa có camera';closeCalendar();return;}if(!state.windowEnd){calcWindow();return;}const id=++timelineReq;const c=cameraInfo($('pbCam').value);$('pbQuality').querySelector('[value=hd]').disabled=!c?.hasHD;if(!c?.hasHD&&$('pbQuality').value==='hd')$('pbQuality').value='auto';applyPlaybackAspect();loadCalendar();const paths=pbPaths(),a=state.windowStart,b=state.windowEnd,key=paths.join(',')+'|'+a+'|'+b+'|'+archiveSource.value;if(timelineKey!==key){timelineKey=key;state.rows=[];state.eventRows=[];renderTimeline();$('timelineInfo').textContent='Đang tải timeline…';}try{const query=path=>new URLSearchParams({path,start:iso(a),end:iso(b),source:archiveSource.value});const [groups,events]=await Promise.all([Promise.all(paths.map(path=>api('timeline?'+query(path)))),api('events/history?'+query(paths[0])).catch(()=>[])]);if(id!==timelineReq||state.tab!=='playback')return;state.rows=sortRows(groups.flatMap((rows,i)=>rows.map(r=>({...r,path:paths[i],quality:rowQuality(paths[i])}))));state.eventRows=events;const old=$('pbProvider').value;$('pbProvider').replaceChildren();addOptions($('pbProvider'),[['all','All providers'],...[...new Set(events.map(e=>e.provider||'isapi'))].sort().map(p=>[p,p.toUpperCase()])]);if([...$('pbProvider').options].some(o=>o.value===old))$('pbProvider').value=old;renderTimeline();if(!state.playlist)applyPlaybackAspect();}catch(e){if(id!==timelineReq)return;state.rows=[];state.eventRows=[];renderTimeline();$('timelineInfo').textContent=e.message;}}
 function selectedRow(){return state.rows.filter(r=>r.playable&&r.start<=state.selected&&r.start+Math.max(r.duration,1)>state.selected).sort((a,b)=>Number(b.quality==='hd')-Number(a.quality==='hd')||b.start-a.start)[0]||null;}
 function nextRow(){return state.rows.find(r=>r.playable&&r.start>=state.selected)||null;}
-function renderTimeline(){const a=state.windowStart,b=state.windowEnd,span=b-a;if(!span)return;$('tickLayer').replaceChildren();for(let i=0;i<=6;i++){const t=document.createElement('span');t.className='tick';t.style.left=`${i/6*100}%`;t.textContent=vnParts(a+i/6*span).time.slice(0,5);$('tickLayer').append(t);}$('rangesLayer').replaceChildren();for(const r of state.rows){const start=Math.max(a,r.start),end=Math.min(b,r.start+Math.max(1,r.duration));if(end<=start)continue;const d=document.createElement('i');d.className='range '+(autoMode()?r.quality:'single '+r.quality)+(r.playable?'':' pending');d.title=r.quality.toUpperCase();d.style.left=percent(start-a,span)+'%';d.style.width=Math.max(.15,percent(end-start,span))+'%';$('rangesLayer').append(d);}$('eventLayer').replaceChildren();$('eventRows').replaceChildren();for(const e of filteredEvents()){const start=Math.max(a,e.start),end=Math.min(b,Math.max(e.end,e.start+1));if(end<=start)continue;const d=document.createElement('i');d.className='event-range';d.style.left=percent(start-a,span)+'%';d.style.width=Math.max(.15,percent(end-start,span))+'%';$('eventLayer').append(d);}for(const e of filteredEvents().slice(0,180))$('eventRows').append(button(wall(e.start)+' · '+(e.provider||'isapi').toUpperCase(),()=>setSelected(Math.max(a,e.start))));$('eventFiles').replaceChildren();const evs=filteredEvents();for(const r of state.rows.filter(r=>r.playable&&evs.some(e=>r.start<Math.max(e.end,e.start+1)&&r.start+r.duration>e.start)).slice(0,180)){const link=document.createElement('a');link.className='btn';link.href='/nvr/file/'+r.id+'?download=1';link.textContent=r.quality.toUpperCase()+' · '+wall(r.start);$('eventFiles').append(link);}const pos=state.playlist?.segments?.length&&Number.isFinite($('player').currentTime)?[...state.playlist.segments].reverse().find(x=>$('player').currentTime>=x.offset):null;const cursorTime=pos?pos.start+Math.min(pos.duration,Math.max(0,$('player').currentTime-pos.offset)):state.selected;$('cursor').style.left=percent(cursorTime-a,span)+'%';$('timeline').setAttribute('aria-valuemax',String(span));$('timeline').setAttribute('aria-valuenow',String(Math.max(0,Math.min(span,state.selected-a))));$('timeline').setAttribute('aria-valuetext',wall(state.selected));$('chosenTime').textContent=wall(state.selected);const row=selectedRow();$('chosenHint').textContent=row?'Có bản ghi '+row.quality.toUpperCase()+' tại vị trí này':nextRow()?(autoMode()&&!$('skipGaps').checked?'Khoảng trống — Auto sẽ dừng.':'Khoảng trống — có segment kế tiếp.'):'Chưa tìm thấy video tại vị trí này';$('timelineInfo').textContent=`${state.rows.length} segment · timeline ước tính theo file`;const file=chosenFile();$('downloadSegment').hidden=!file;$('downloadCompatible').hidden=!file;if(file){$('downloadSegment').textContent='Tải file '+file.quality.toUpperCase()+' gốc';$('downloadSegment').href='/nvr/file/'+file.id+'?download=1';$('downloadCompatible').textContent='Tải MP4 '+file.quality.toUpperCase()+' + AAC';$('downloadCompatible').href='/nvr/file/'+file.id+'?compatible=1';}$('segmentRows').replaceChildren();for(const r of state.rows.slice(0,180)){const tr=document.createElement('tr');cell(tr,r.quality.toUpperCase());cell(tr,wall(r.start));cell(tr,r.duration.toFixed(1)+'s');cell(tr,bytes(r.bytes));cell(tr,r.playable?pill('Ready','ok'):pill('Pending','warn'));cell(tr,button('Chọn',()=>setSelected(r.start)));$('segmentRows').append(tr);}}
+function renderTimeline(){const a=state.windowStart,b=state.windowEnd,span=b-a;if(!span)return;$('tickLayer').replaceChildren();for(let i=0;i<=6;i++){const t=document.createElement('span');t.className='tick';t.style.left=`${i/6*100}%`;t.textContent=vnParts(a+i/6*span).time.slice(0,5);$('tickLayer').append(t);}$('rangesLayer').replaceChildren();for(const r of state.rows){const start=Math.max(a,r.start),end=Math.min(b,r.start+Math.max(1,r.duration));if(end<=start)continue;const d=document.createElement('i');d.className='range '+(autoMode()?r.quality:'single '+r.quality)+(r.playable?'':' pending');d.title=[r.quality.toUpperCase(),...(r.remote?[]:[uiTranslate('Kho cục bộ')]),...(r.copies||[]).map(copy=>copy.label)].join(' · ');d.style.left=percent(start-a,span)+'%';d.style.width=Math.max(.15,percent(end-start,span))+'%';$('rangesLayer').append(d);}$('eventLayer').replaceChildren();$('eventRows').replaceChildren();for(const e of filteredEvents()){const start=Math.max(a,e.start),end=Math.min(b,Math.max(e.end,e.start+1));if(end<=start)continue;const d=document.createElement('i');d.className='event-range';d.style.left=percent(start-a,span)+'%';d.style.width=Math.max(.15,percent(end-start,span))+'%';$('eventLayer').append(d);}for(const e of filteredEvents().slice(0,180))$('eventRows').append(button(wall(e.start)+' · '+(e.provider||'isapi').toUpperCase(),()=>setSelected(Math.max(a,e.start))));$('eventFiles').replaceChildren();const evs=filteredEvents();for(const r of state.rows.filter(r=>r.playable&&evs.some(e=>r.start<Math.max(e.end,e.start+1)&&r.start+r.duration>e.start)).slice(0,180)){const link=document.createElement('a');link.className='btn';link.href=r.remote?archiveURL(r,archiveSource.value,true):'/nvr/file/'+r.id+'?download=1';link.textContent=r.quality.toUpperCase()+' · '+wall(r.start);$('eventFiles').append(link);}const pos=state.playlist?.segments?.length&&Number.isFinite($('player').currentTime)?[...state.playlist.segments].reverse().find(x=>$('player').currentTime>=x.offset):null;const cursorTime=pos?pos.start+Math.min(pos.duration,Math.max(0,$('player').currentTime-pos.offset)):state.selected;$('cursor').style.left=percent(cursorTime-a,span)+'%';$('timeline').setAttribute('aria-valuemax',String(span));$('timeline').setAttribute('aria-valuenow',String(Math.max(0,Math.min(span,state.selected-a))));$('timeline').setAttribute('aria-valuetext',wall(state.selected));$('chosenTime').textContent=wall(state.selected);const row=selectedRow();$('chosenHint').textContent=row?'Có bản ghi '+row.quality.toUpperCase()+' tại vị trí này':nextRow()?(autoMode()&&!$('skipGaps').checked?'Khoảng trống — Auto sẽ dừng.':'Khoảng trống — có segment kế tiếp.'):'Chưa tìm thấy video tại vị trí này';$('timelineInfo').textContent=`${state.rows.length} segment · timeline ước tính theo file`;const file=chosenFile();$('downloadSegment').hidden=!file;$('downloadCompatible').hidden=!file||file.remote;if(file){$('downloadSegment').textContent='Tải file '+file.quality.toUpperCase()+' gốc';$('downloadSegment').href=file.remote?archiveURL(file,archiveSource.value,true):'/nvr/file/'+file.id+'?download=1';$('downloadCompatible').textContent='Tải MP4 '+file.quality.toUpperCase()+' + AAC';$('downloadCompatible').href='/nvr/file/'+file.id+'?compatible=1';}$('segmentRows').replaceChildren();for(const r of state.rows.slice(0,180)){const tr=document.createElement('tr');cell(tr,r.quality.toUpperCase());cell(tr,wall(r.start));cell(tr,r.duration.toFixed(1)+'s');cell(tr,bytes(r.bytes));cell(tr,r.copies?.length?r.copies.map(copy=>copy.label).join(' · '):(r.playable?pill('Ready','ok'):pill('Pending','warn')));cell(tr,archiveRecordingActions(r));$('segmentRows').append(tr);}}
 $('timeline').onclick=e=>{const rect=$('track').getBoundingClientRect();const x=Math.max(0,Math.min(.999999,(e.clientX-rect.left)/rect.width));setSelected(state.windowStart+x*(state.windowEnd-state.windowStart));};$('timeline').onkeydown=e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();setSelected(state.selected+(e.key==='ArrowLeft'?-60:60));}};
 for(const id of ['pbCam','pbQuality'])$(id).onchange=()=>{stopPlayback();if(id==='pbQuality')pbPref('quality',$('pbQuality').value);$('pbAspect').value='inherit';applyPlaybackAspect();state.rows=[];state.eventRows=[];renderTimeline();loadTimeline();};for(const id of ['pbDate','pbTime'])$(id).onchange=()=>{try{setSelected(localEpoch($('pbDate').value,$('pbTime').value),true);}catch(e){notice(e.message,true);}};$('zoom').onchange=()=>{stopPlayback();calcWindow();};$('refreshTimeline').onclick=loadTimeline;$('latest').onclick=()=>setSelected(Date.now()/1000-120,true);$('prevWindow').onclick=()=>setSelected(state.selected-(state.windowEnd-state.windowStart),true);$('nextWindow').onclick=()=>setSelected(state.selected+(state.windowEnd-state.windowStart),true);
 function stopPlayback(reset=true){if(reset)state.smart=null;state.playingQuality=null;$('playingQuality').textContent='—';state.generation++;if(state.abort){state.abort.abort();state.abort=null;}if(state.hls){state.hls.destroy();state.hls=null;}const v=$('player');v.pause();v.removeAttribute('src');v.load();if(state.blob){URL.revokeObjectURL(state.blob);state.blob=null;}state.playlist=null;$('playingTime').textContent='—';$('pbMessage').textContent='';}
@@ -1518,14 +1804,14 @@ function message(txt){$('pbMessage').textContent=txt;}
 let hlsLoading=null;
 function loadHlsLibrary(path=pbPath()){if(window.Hls)return Promise.resolve();if(!hlsLoading)hlsLoading=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='/live/'+path+'/hls.min.js';script.onload=resolve;script.onerror=()=>{hlsLoading=null;script.remove();reject(Error('Không tải được HLS player; thử MP4 Range hoặc Blob.'));};document.head.append(script);});return hlsLoading;}
 function playVideo(v){const id=state.generation;v.play().catch(()=>{if(id===state.generation)message('Nhấn Play trên video để bắt đầu (trình duyệt có thể chặn autoplay).');});}
-$('playVod').onclick=async()=>{if(autoMode())return playSmart();const {id,signal}=startPlayback();message('Đang lập playlist HLS VOD…');try{const p=await api('playlist',{path:pbPath(),start:iso(state.selected),minutes:Number($('pbMinutes').value)},signal);if(id!==state.generation)return;state.playlist=p;state.playingQuality=rowQuality(pbPath());$('playingQuality').textContent=state.playingQuality.toUpperCase();applyPlaybackAspect();const v=$('player');if(v.canPlayType('application/vnd.apple.mpegurl')){v.addEventListener('loadedmetadata',()=>{if(id===state.generation){try{v.currentTime=p.seek;}catch{}playVideo(v);}},{once:true});v.src=p.url;v.load();}else {await loadHlsLibrary();if(id!==state.generation)return;if(!window.Hls?.isSupported())throw Error('Trình duyệt không hỗ trợ HLS; thử MP4 Range hoặc Blob.');const h=new Hls({startPosition:p.seek,maxBufferLength:90,maxMaxBufferLength:120});state.hls=h;h.on(Hls.Events.ERROR,(_,d)=>{if(d.fatal&&id===state.generation)message('HLS lỗi: '+d.details+' · thử MP4 Range hoặc Blob.');});h.on(Hls.Events.MANIFEST_PARSED,()=>{if(id===state.generation)playVideo(v);});h.loadSource(p.url);h.attachMedia(v);}message(`HLS VOD · ${p.segments.length} segment · ${p.videoOnly?'không có audio':'AAC audio'} · khoảng trống được bỏ qua · ${p.codec}${p.truncated?' · dừng tại điểm đổi codec/audio; chọn thời gian tiếp theo để xem tiếp':''}`);}catch(e){if(id===state.generation)message(e.message);}};
+$('playVod').onclick=async()=>{const row=chosenFile();if(row?.remote)return playArchive(row);if(archiveSource.value!=='auto'&&archiveSource.value!=='local'){message('Không tìm thấy file hoàn thành trong khung giờ.');return;}if(autoMode())return playSmart();const {id,signal}=startPlayback();message('Đang lập playlist HLS VOD…');try{const p=await api('playlist',{path:pbPath(),start:iso(state.selected),minutes:Number($('pbMinutes').value)},signal);if(id!==state.generation)return;state.playlist=p;state.playingQuality=rowQuality(pbPath());$('playingQuality').textContent=state.playingQuality.toUpperCase();applyPlaybackAspect();const v=$('player');if(v.canPlayType('application/vnd.apple.mpegurl')){v.addEventListener('loadedmetadata',()=>{if(id===state.generation){try{v.currentTime=p.seek;}catch{}playVideo(v);}},{once:true});v.src=p.url;v.load();}else {await loadHlsLibrary();if(id!==state.generation)return;if(!window.Hls?.isSupported())throw Error('Trình duyệt không hỗ trợ HLS; thử MP4 Range hoặc Blob.');const h=new Hls({startPosition:p.seek,maxBufferLength:90,maxMaxBufferLength:120});state.hls=h;h.on(Hls.Events.ERROR,(_,d)=>{if(d.fatal&&id===state.generation)message('HLS lỗi: '+d.details+' · thử MP4 Range hoặc Blob.');});h.on(Hls.Events.MANIFEST_PARSED,()=>{if(id===state.generation)playVideo(v);});h.loadSource(p.url);h.attachMedia(v);}message(`HLS VOD · ${p.segments.length} segment · ${p.videoOnly?'không có audio':'AAC audio'} · khoảng trống được bỏ qua · ${p.codec}${p.truncated?' · dừng tại điểm đổi codec/audio; chọn thời gian tiếp theo để xem tiếp':''}`);}catch(e){if(id===state.generation)message(e.message);}};
 function playSmart(){stopPlayback();const run={cam:$('pbCam').value,end:state.selected+Number($('pbMinutes').value)*60,skip:$('skipGaps').checked,step:null,busy:false};state.smart=run;return smartLoad(run,state.selected);}
 async function smartLoad(run,at){if(state.smart!==run)return;if(at>=run.end-.001){stopPlayback();message('Auto: hết khoảng phát đã chọn.');return;}stopPlayback(false);run.step=null;run.busy=true;state.abort=new AbortController();const id=state.generation,signal=state.abort.signal;message('Auto: đang tìm bản ghi tốt nhất…');try{const p=await api('smart/step',{camera:run.cam,start:iso(at),end:iso(run.end),skip:run.skip},signal);if(id!==state.generation||state.smart!==run)return;if(p.done){stopPlayback();message('Auto: không có bản ghi tiếp theo hoặc gặp khoảng trống.');return;}if(!(p.end>at)||!(p.cut>p.seek))throw Error('Auto: khoảng phát không hợp lệ');state.playlist=p;state.playingQuality=p.quality.toLowerCase();$('playingQuality').textContent='AUTO → '+p.quality;applyPlaybackAspect();const v=$('player');const ready=()=>{if(id!==state.generation||state.smart!==run)return;run.step=p;run.busy=false;playVideo(v);};if(v.canPlayType('application/vnd.apple.mpegurl')){v.addEventListener('loadedmetadata',()=>{if(id===state.generation){try{v.currentTime=p.seek;}catch{}ready();}},{once:true,signal});v.src=p.url;v.load();}else{await loadHlsLibrary(p.path);if(id!==state.generation)return;if(!window.Hls?.isSupported())throw Error('Trình duyệt không hỗ trợ HLS. Thử MP4 Range.');const h=new Hls({startPosition:p.seek,maxBufferLength:30,maxMaxBufferLength:45});state.hls=h;h.on(Hls.Events.ERROR,(_,d)=>{if(d.fatal&&id===state.generation){stopPlayback();message('Auto HLS lỗi: '+d.details+' · chọn lại mốc hoặc MP4 Range.');}});h.on(Hls.Events.MANIFEST_PARSED,ready);h.loadSource(p.url);h.attachMedia(v);}message(`Auto → ${p.quality} · ${p.codec} · ${p.videoOnly?'không audio':'AAC audio'}${p.skipped>0?' · bỏ qua '+p.skipped.toFixed(1)+'s':''}`);}catch(e){if(id===state.generation){stopPlayback();message('Auto: '+e.message);}}}
 function smartAdvance(ended=false){const run=state.smart,p=run?.step;if(!run||run.busy||!p)return;const t=$('player').currentTime;if(!ended&&t+0.02<p.cut)return;run.busy=true;run.step=null;$('player').pause();smartLoad(run,p.next??p.end);}
 $('player').addEventListener('ended',()=>smartAdvance(true));
 $('player').addEventListener('timeupdate',()=>smartAdvance());
-$('playFile').onclick=()=>{const r=chosenFile();if(!r){message('Không tìm thấy file hoàn thành trong khung giờ.');return;}const {id}=startPlayback();state.playingQuality=r.quality;$('playingQuality').textContent=r.quality.toUpperCase();applyPlaybackAspect();state.playlist={segments:[{start:r.start,offset:0,duration:r.duration}]};const v=$('player');v.addEventListener('loadedmetadata',()=>{if(id===state.generation){try{v.currentTime=Math.max(0,Math.min(v.duration-.1,state.selected-r.start));}catch{}playVideo(v);}},{once:true});v.src='/nvr/file/'+r.id;v.load();message('MP4 Range · phát file gốc một segment (có audio nếu bản ghi có).');};
-$('playBlob').onclick=async()=>{if(cameraInfo($('pbCam').value)?.archived){message('Camera archived: dùng HLS hoặc MP4 Range.');return;}const r=chosenFile();if(!r){message('Không có file hoàn thành trong khung giờ.');return;}const {id,signal}=startPlayback();state.playingQuality=r.quality;$('playingQuality').textContent=r.quality.toUpperCase();applyPlaybackAspect();const controller=state.abort;const start=Math.max(r.start,state.selected);const params=new URLSearchParams({path:r.path,start:iso(start),duration:'60',format:'mp4'});message('Đang tải clip tương thích…');try{const response=await fetch('/api/get?'+params,{signal,cache:'no-store'});if(!response.ok)throw Error('HTTP '+response.status);const reader=response.body.getReader(),chunks=[];let size=0;while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>32*1024**2){controller.abort();throw Error('Clip vượt 32 MiB. Dùng MP4 Range hoặc HLS.');}chunks.push(value);}if(id!==state.generation)return;state.blob=URL.createObjectURL(new Blob(chunks,{type:'video/mp4'}));state.playlist={segments:[{start,offset:0,duration:60}]};$('player').src=state.blob;$('player').load();playVideo($('player'));message('Blob · tối đa 1 phút.');}catch(e){if(id===state.generation)message(e.message);}};
+$('playFile').onclick=()=>{const r=chosenFile();if(!r){message('Không tìm thấy file hoàn thành trong khung giờ.');return;}if(r.remote)return playArchive(r);const {id}=startPlayback();state.playingQuality=r.quality;$('playingQuality').textContent=r.quality.toUpperCase();applyPlaybackAspect();state.playlist={segments:[{start:r.start,offset:0,duration:r.duration}]};const v=$('player');v.addEventListener('loadedmetadata',()=>{if(id===state.generation){try{v.currentTime=Math.max(0,Math.min(v.duration-.1,state.selected-r.start));}catch{}playVideo(v);}},{once:true});if(archiveSource.value==='auto'&&r.copies?.length)v.addEventListener('error',()=>{if(id===state.generation)playArchive(r);},{once:true,signal:state.abort.signal});v.src='/nvr/file/'+r.id;v.load();message('MP4 Range · phát file gốc một segment (có audio nếu bản ghi có).');};
+$('playBlob').onclick=async()=>{const remote=chosenFile();if(remote?.remote)return playArchive(remote);if(archiveSource.value!=='auto'&&archiveSource.value!=='local')return;if(cameraInfo($('pbCam').value)?.archived){message('Camera archived: dùng HLS hoặc MP4 Range.');return;}const r=chosenFile();if(!r){message('Không có file hoàn thành trong khung giờ.');return;}const {id,signal}=startPlayback();state.playingQuality=r.quality;$('playingQuality').textContent=r.quality.toUpperCase();applyPlaybackAspect();const controller=state.abort;const start=Math.max(r.start,state.selected);const params=new URLSearchParams({path:r.path,start:iso(start),duration:'60',format:'mp4'});message('Đang tải clip tương thích…');try{const response=await fetch('/api/get?'+params,{signal,cache:'no-store'});if(!response.ok)throw Error('HTTP '+response.status);const reader=response.body.getReader(),chunks=[];let size=0;while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>32*1024**2){controller.abort();throw Error('Clip vượt 32 MiB. Dùng MP4 Range hoặc HLS.');}chunks.push(value);}if(id!==state.generation)return;state.blob=URL.createObjectURL(new Blob(chunks,{type:'video/mp4'}));state.playlist={segments:[{start,offset:0,duration:60}]};$('player').src=state.blob;$('player').load();playVideo($('player'));message('Blob · tối đa 1 phút.');}catch(e){if(id===state.generation)message(e.message);}};
 $('stopPlayback').onclick=stopPlayback;$('player').addEventListener('error',()=>{if(state.smart&&($('player').getAttribute('src')||state.hls)){stopPlayback();message('Auto: lỗi phát video; chọn lại mốc hoặc MP4 Range.');return;}if($('player').getAttribute('src')||state.hls)message(`Video error ${$('player').error?.code||''}. Thử phương thức khác hoặc tải file gốc.`);});$('player').addEventListener('timeupdate',()=>{const t=$('player').currentTime;const list=state.playlist?.segments||[];const r=[...list].reverse().find(x=>t>=x.offset);if(r){const at=r.start+Math.min(r.duration,Math.max(0,t-r.offset));$('playingTime').textContent='Đang phát: '+wall(at);if(at>=state.windowStart&&at<state.windowEnd)$('cursor').style.left=percent(at-state.windowStart,state.windowEnd-state.windowStart)+'%';}});
 window.addEventListener('pagehide',()=>{if(audioRelay){const r=audioRelay;clearInterval(r.timer);audioRelay=null;fetch('/nvr/audio/stop',{method:'POST',headers:{'Content-Type':'application/json','X-NVR-Action':'1'},body:JSON.stringify({token:r.token}),keepalive:true}).catch(()=>{});}audioGeneration++;audioBusy=false;clearRtc();$('liveGrid').replaceChildren();stopPlayback();});window.addEventListener('pageshow',e=>{if(e.persisted&&state.tab==='live')renderLive();});
 
@@ -1631,7 +1917,7 @@ function logLevel(line){if(/\b(?:ERR|ERROR|FATAL|CRIT|PANIC)\b|out of memory|DTS
 function renderLogs(){const out=$('logOutput'),scroll=out.scrollTop,filter=$('logLevel').value,search=$('logSearch').value.toLowerCase().trim();out.replaceChildren();let count=0;timestampSummary(logSnapshot,search);if(!logSnapshot){out.textContent='—';return;}const frag=document.createDocumentFragment();for(const section of logSnapshot.sections){const title=document.createElement('div');title.className='log-heading';title.textContent=(logNames[section.source]||section.source)+(section.ok?'':' · unavailable')+(section.truncated?' · truncated':'');frag.append(title);for(const line of String(section.text||'').split('\n')){if(!line)continue;const level=logLevel(line);if(section.ok&&((filter!=='all'&&filter!==level)||!matchesLog(line,search)))continue;const row=document.createElement('div');row.className='log-line '+(section.ok?level:'error');row.textContent=line;frag.append(row);count++;}}out.append(frag);out.scrollTop=scroll;$('logMeta').textContent=`${wall(logSnapshot.time)} · ${count} dòng hiển thị · ${logSnapshot.minutes} phút · tối đa ${logSnapshot.lines} dòng/nguồn`;}
 async function loadLogs(interactive){if(logBusy)return;const params=logParams();if(!interactive&&(!$('logAuto').checked||state.tab!=='system'||document.querySelector('.log-panel').hidden||params.source==='all'||logKey!==JSON.stringify(params)))return;const generation=logEpoch;logBusy=true;$('loadSystemLogs').disabled=true;$('loadSystemLogs').setAttribute('aria-busy','true');$('logMeta').textContent='Đang đọc log…';try{if(interactive){if(!await adminPassword())throw Error('Cần đăng nhập Admin.');}else if($('adminSession').dataset.active!=='1'){ $('logAuto').checked=false;throw Error('Phiên Admin đã hết hạn.'); }const j=await api('system/logs',params);if(!Array.isArray(j.sections))throw Error('API log không hợp lệ');if(generation!==logEpoch||JSON.stringify(params)!==JSON.stringify(logParams())||$('adminSession').dataset.active!=='1')return;logSnapshot=j;logKey=JSON.stringify(params);renderLogs();$('copySystemLogs').disabled=false;$('downloadSystemLogs').disabled=false;}catch(e){if(generation!==logEpoch)return;$('logAuto').checked=false;$('logMeta').textContent='Không đọc được log: '+e.message;logSnapshot=null;logKey=null;timestampSummary(null,'');$('logOutput').textContent='—';$('copySystemLogs').disabled=true;$('downloadSystemLogs').disabled=true;}finally{logBusy=false;$('loadSystemLogs').disabled=false;$('loadSystemLogs').removeAttribute('aria-busy');}}
 function systemView(view){
-    document.querySelectorAll('#system .system-overview').forEach(e=>e.hidden=view!=='systemOverview');
+    document.querySelectorAll('#system .system-overview').forEach(e=>e.hidden=view!=='systemOverview'||(e===archiveSystem&&archiveFooter.hidden));
     document.querySelector('#system .log-panel').hidden=view!=='systemLogsView';
     $('diagnosticsPanel').hidden=view!=='systemDiagnostics';
     for(const id of ['systemOverview','systemLogsView','systemDiagnostics']){

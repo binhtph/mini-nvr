@@ -38,15 +38,19 @@ while True:
         raise SystemExit('Storage Guard blocked MediaMTX startup')
     fd = None
     options = {}
+    if cfg is not None:
+        env = {key:value for key,value in os.environ.items()
+               if not (key.startswith('MTX_') and 'RECORDDELETEAFTER' in key)}
+        env['MTX_PATHDEFAULTS_RECORDDELETEAFTER'] = '0s'
+        options['env'] = env
     if cfg and cfg.get('haDedicatedMedia'):
         try:
             fd = open_recording_root(cfg)
         except OSError:
             raise SystemExit('Storage Guard blocked MediaMTX startup') from None
         # Retain the recording directory if the named mount disappears during a write.
-        env = os.environ.copy()
         env['MTX_PATHDEFAULTS_RECORDPATH'] = f'/proc/self/fd/{fd}/%path/%Y-%m-%d_%H-%M-%S-%f_%z'
-        options = {'env': env, 'pass_fds': (fd,)}
+        options['pass_fds'] = (fd,)
     try:
         process = subprocess.Popen(commands[service], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **options)
     finally:

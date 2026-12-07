@@ -7,6 +7,9 @@ from pathlib import Path
 from urllib.parse import urlsplit, parse_qs, urlencode, quote
 from urllib.request import Request, urlopen
 
+from nvr_features.archive_catalog import recording_key
+from nvr_features.local_archive import native_deletion_disabled, recording_age, removal_policy
+
 GIB=1024**3; MIB=1024**2
 TZ=dt.timezone(dt.timedelta(hours=7))
 RUNTIME=os.environ.get('MINI_NVR_RUNTIME','standalone')
@@ -1374,6 +1377,9 @@ class NVR:
                     if time.time()-info.st_mtime<180: raise Problem('Còn file mới ghi trong 180 giây; thử lại sau.',409)
                     files.append((f,info))
             if files and data.get('deleteRecordings') is not True: raise Problem('Camera còn video. Dùng Archive để giữ video, hoặc xác nhận xóa toàn bộ video.',409)
+            with removal_policy(self.state) as eligible:
+                if any(not eligible(recording_key(f.parent.name,f.name,info),f.parent.name) for f,info in files):
+                    raise Problem('Camera còn clip đang được bảo vệ hoặc chưa đủ bản sao xác minh.',409)
             # No stream is configured, shared cleanup lock held; verify every inode before unlink.
             for f,info in files:
                 self.guard(); now=f.lstat()
@@ -1471,6 +1477,8 @@ class NVR:
         return sum(float(a)*units[b] for a,b in pieces)
     def forecast(self,rows,conf,cameras,settings,valid):
         now=time.time(); total_rate=0; missing=False; limits=[]; enabled=0
+        try: managed_age=recording_age(self.state)
+        except (OSError,ValueError,KeyError,TypeError): managed_age=None
         for c in cameras:
             rate=0; unknown=False; caps=[]; active=0
             for st in c['streams']:
@@ -1480,7 +1488,7 @@ class NVR:
                 seconds=sum(r['duration'] for r in sample)
                 if seconds<60 or len(sample)<2: unknown=True
                 else: rate+=sum(r['allocated'] for r in sample)/seconds
-                retention=self.duration_seconds(conf.get(st['path'],{}).get('recordDeleteAfter'))
+                retention=managed_age if managed_age is not None else self.duration_seconds(conf.get(st['path'],{}).get('recordDeleteAfter'))
                 if retention: caps.append(retention); limits.append(retention)
             c['bytesPerSecond']=rate if active and not unknown else (0 if not active else None)
             c['retentionCapSeconds']=min(caps) if caps else None
@@ -1540,6 +1548,11 @@ class NVR:
         return self.root.is_dir() and not self.root.is_symlink() and self.root.resolve()==self.root and (self.mount==Path('/') or self.mount.is_mount()) and (self.root==self.mount or self.mount in self.root.parents) and self.root.stat().st_dev==self.mount.stat().st_dev
     def guard(self):
         if not self.storage_ok(): raise Problem('Storage không được mount đúng; đã khóa ghi/xóa qua Web UI.',503)
+    def require_native_deletion_disabled(self):
+        if RUNTIME=='standalone' and recording_age(self.state,check_config=True) is None:
+            raise ValueError('Prepare Standalone retention before enabling required backups')
+        if not native_deletion_disabled(mtx):
+            raise ValueError('Required backup needs MediaMTX native deletion disabled on every path')
     @contextlib.contextmanager
     def cleanup_lock(self):
         self.guard()
@@ -1563,7 +1576,7 @@ class NVR:
                     try: s=p.lstat()
                     except FileNotFoundError: continue
                     if not stat.S_ISREG(s.st_mode): continue
-                    key=hashlib.sha256(f'{path}/{p.name}:{s.st_dev}:{s.st_ino}:{s.st_size}:{s.st_mtime_ns}'.encode()).hexdigest()[:32]
+                    key=recording_key(path,p.name,s)
                     group.append({'id':key,'path':path,'file':p.name,'start':t,'mtime':s.st_mtime,'mtime_ns':s.st_mtime_ns,'inode':s.st_ino,'dev':s.st_dev,'size':s.st_size,'allocated':max(s.st_size,s.st_blocks*512)})
                 group.sort(key=lambda r:r['start'])
                 for i,r in enumerate(group):
@@ -1634,19 +1647,32 @@ class NVR:
             mode=next((m for m,pair in MODES.items() if tuple(x['record'] for x in streams)==pair and all(x['record'] is not None for x in streams)),None)
             cameras.append({'name':c,'channel':self.registry.get(c,{}).get('channel',9 if i==7 else i+1),'label':self.registry.get(c,{}).get('label',c.upper()),'dynamic':c in self.registry,'archived':bool(self.registry.get(c,{}).get('archived')),'hasHD':self.has_hd(c),**display_fields(self.registry.get(c,{})),'streams':streams,'mode':mode,'managed':settings['modes'].get(c),'bytes':sum(x['bytes'] for x in streams),'quotaGiB':settings['cameraGiB'].get(c,0)})
         forecast=self.forecast(rows,conf,cameras,settings,valid) if api and valid else {}
-        return {'forecast':forecast,'time':time.time(),'host':socket.gethostname(),'cpu':cpu,'cpuTemperature':cpu_temperature(),'cores':os.cpu_count(),'ram':{'total':mem['MemTotal'],'available':mem['MemAvailable'],'used':mem['MemTotal']-mem['MemAvailable']},'swap':{'total':mem['SwapTotal'],'used':mem['SwapTotal']-mem['SwapFree']},'load':os.getloadavg(),'uptime':float(Path('/proc/uptime').read_text().split()[0]),'rootDisk':disk('/'),'storageDisk':disk(self.root) if valid else None,'storageOK':valid,'storagePath':str(self.root),'hardGiB':self.hard,'settings':settings,'totalBytes':sum(r['allocated'] for r in rows),'fileCount':len(rows),'protectedCount':sum(r['protected'] for r in rows),'api':api,'cameras':cameras,'lastQuota':self.last_quota,'lastMode':self.last_mode,'events':self.events.status()}
-    def timeline(self,path,start,end):
+        return {'forecast':forecast,'time':time.time(),'host':socket.gethostname(),'cpu':cpu,'cpuTemperature':cpu_temperature(),'cores':os.cpu_count(),'ram':{'total':mem['MemTotal'],'available':mem['MemAvailable'],'used':mem['MemTotal']-mem['MemAvailable']},'swap':{'total':mem['SwapTotal'],'used':mem['SwapTotal']-mem['SwapFree']},'load':os.getloadavg(),'uptime':float(Path('/proc/uptime').read_text().split()[0]),'rootDisk':disk('/'),'storageDisk':disk(self.root) if valid else None,'storageOK':valid,'storagePath':str(self.root),'hardGiB':self.hard,'settings':settings,'totalBytes':sum(r['allocated'] for r in rows),'fileCount':len(rows),'protectedCount':sum(r['protected'] for r in rows),'api':api,'cameras':cameras,'lastQuota':self.last_quota,'lastMode':self.last_mode,'events':self.events.status(),'archiveStorage':self.advanced.archive.summary}
+    def timeline(self,path,start,end,source='auto'):
         if path not in self.paths or not 0<end-start<=86401: raise Problem('Khoảng thời gian hoặc camera không hợp lệ.')
-        rows=[r for r in self.scan() if r['path']==path and r['start']<end and r['start']+max(r['duration'],1)>start]
-        return [{'id':r['id'],'start':r['start'],'duration':r['duration'],'bytes':r['size'],'playable':r['playable'],'protected':r['protected']} for r in rows]
-    def recording_calendar(self,path,month):
+        if not re.fullmatch(r'[A-Za-z0-9_-]{1,48}',source): raise Problem('Invalid recording source')
+        records={}
+        if source in ('auto','local') and (self.storage_ok() or source=='local'):
+            records={r['id']:{'id':r['id'],'start':r['start'],'duration':r['duration'],'bytes':r['size'],
+                               'playable':r['playable'],'protected':r['protected']}
+                     for r in self.scan() if r['path']==path and r['start']<end and r['start']+max(r['duration'],1)>start}
+        for r in self.advanced.archive.rows(path,start,end,source):
+            if r['id'] in records and records[r['id']]['playable']:
+                records[r['id']]['copies']=r['copies']
+            else:
+                records[r['id']]=r
+        return sorted(records.values(),key=lambda r:r['start'])
+    def recording_calendar(self,path,month,source='auto'):
         if path not in self.paths or not isinstance(month,str) or not re.fullmatch(r'\d{4}-\d{2}',month): raise Problem('Camera hoặc tháng không hợp lệ.')
         try:
             year,mon=map(int,month.split('-')); days=calendar.monthrange(year,mon)[1]
             start=dt.datetime(year,mon,1,tzinfo=TZ).timestamp(); end=start+days*86400
         except (ValueError,OverflowError): raise Problem('Tháng không hợp lệ.')
         result={}
-        for r in self.scan():
+        local=[r for r in self.scan() if r['path']==path] if source in ('auto','local') and (self.storage_ok() or source=='local') else []
+        ids={r['id'] for r in local}
+        remote=[dict(r,path=path,size=r['bytes']) for r in self.advanced.archive.rows(path,start,end,source) if r['id'] not in ids]
+        for r in local+remote:
             if r['path']!=path or r['size']<=0: continue
             a=max(start,r['start']); b=min(end,r['start']+max(r['duration'],1))
             if a>=b: continue
@@ -1806,6 +1832,8 @@ class NVR:
         scope=data.get('camera','all'); quality=data.get('quality','all'); method=data.get('method')
         if scope not in ['all']+self.cams or quality not in ('all','sd','hd'): raise Problem('Camera/stream không hợp lệ.')
         rows=[r for r in self.scan(True) if not r['protected'] and (scope=='all' or r['path'] in (scope,scope+'hd')) and (quality=='all' or r['path'].endswith('hd')==(quality=='hd'))]
+        with removal_policy(self.state) as eligible:
+            rows=[row for row in rows if eligible(row['id'],row['path'])]
         if method=='range':
             start,end=epoch(data.get('start')),epoch(data.get('end'))
             if end<=start: raise Problem('Khoảng xóa không hợp lệ.')
@@ -1826,17 +1854,18 @@ class NVR:
         return {'token':token,'count':len(rows),'bytes':sum(r['allocated'] for r in rows),'first':rows[0]['start'] if rows else None,'last':rows[-1]['start'] if rows else None,'expiresIn':120}
     def remove(self,rows):
         count=0; freed=0
-        for r in rows:
-            if r['protected']: continue
-            try:
-                with self.open_record(r):
-                    p=self.root/r['path']/r['file']; s=p.lstat()
-                    if time.time()-s.st_mtime<180 or (s.st_ino,s.st_mtime_ns)!=(r['inode'],r['mtime_ns']): continue
-                    if RUNTIME!='standalone':
-                        if not unlink_record(self.cfg,p,s): continue
-                    else: p.unlink()
-                    count+=1; freed+=r['allocated']
-            except (OSError,Problem): continue
+        with removal_policy(self.state) as eligible:
+            for r in rows:
+                if r['protected'] or not eligible(r['id'],r['path']): continue
+                try:
+                    with self.open_record(r) as stream:
+                        p=self.root/r['path']/r['file']; s=p.lstat()
+                        if time.time()-s.st_mtime<180 or not os.path.samestat(s,os.fstat(stream.fileno())) or recording_key(r['path'],r['file'],s)!=r['id']: continue
+                        if RUNTIME!='standalone':
+                            if not unlink_record(self.cfg,p,s): continue
+                        else: p.unlink()
+                        count+=1; freed+=r['allocated']
+                except (OSError,Problem): continue
         self.scan_at=0
         return {'count':count,'bytes':freed}
     def delete_commit(self,data):
@@ -1860,15 +1889,17 @@ class NVR:
         if total<=settings['totalGiB']*GIB and all(not q or sum(r['allocated'] for r in rows if r['path'] in (c,c+'hd'))<=q*GIB for c,q in settings['cameraGiB'].items()): self.last_quota='OK — trong giới hạn'; return
         with self.cleanup_lock():
             rows=self.scan(True); chosen={}; total=sum(r['allocated'] for r in rows)
+            with removal_policy(self.state) as eligible:
+                deletable=[r for r in rows if not r['protected'] and eligible(r['id'],r['path'])]
             for c,q in settings['cameraGiB'].items():
                 if not q: continue
                 used=sum(r['allocated'] for r in rows if r['path'] in (c,c+'hd'))
-                for r in rows:
+                for r in deletable:
                     if used<=q*GIB: break
-                    if not r['protected'] and r['path'] in (c,c+'hd'): chosen[r['id']]=r; used-=r['allocated']; total-=r['allocated']
-            for r in rows:
+                    if r['path'] in (c,c+'hd'): chosen[r['id']]=r; used-=r['allocated']; total-=r['allocated']
+            for r in deletable:
                 if total<=settings['totalGiB']*GIB: break
-                if not r['protected'] and r['id'] not in chosen: chosen[r['id']]=r; total-=r['allocated']
+                if r['id'] not in chosen: chosen[r['id']]=r; total-=r['allocated']
             result=self.remove(chosen.values()); remaining=self.scan(True); over=sum(r['allocated'] for r in remaining)>settings['totalGiB']*GIB or any(q and sum(r['allocated'] for r in remaining if r['path'] in (c,c+'hd'))>q*GIB for c,q in settings['cameraGiB'].items())
             self.last_quota=('CẢNH BÁO: vẫn vượt quota (file được bảo vệ). ' if over else 'OK. ')+f'Đã xóa {result["count"]} file.'
             if result['count']: print('Quota cleanup:',result,flush=True)
@@ -2177,6 +2208,57 @@ class Handler(BaseHTTPRequestHandler):
                 buf=f.read(min(left,256*1024))
                 if not buf: break
                 self.wfile.write(buf); left-=len(buf)
+    def serve_archive(self,recording,source,download):
+        if not re.fullmatch(r'[A-Za-z0-9_-]{1,48}',source) or source=='local':
+            raise Problem('Invalid archive source')
+        manager=self.n.advanced.archive
+        rows=manager.candidates(recording,source)
+        if not rows:
+            raise Problem('Archive copy unavailable',404)
+        size=rows[0]['size']
+        range_header=self.headers.get('Range')
+        start,end=0,size-1
+        if range_header:
+            match=re.fullmatch(r'bytes=(\d{0,18})-(\d{0,18})',range_header)
+            if match and (match[1] or match[2]):
+                if match[1]:
+                    start=int(match[1]); end=min(end,int(match[2])) if match[2] else end
+                else:
+                    start=max(0,size-int(match[2]))
+            else:
+                start=size
+        if not 0<=start<=end<size:
+            self.send_response(416); self.send_header('Content-Range',f'bytes */{size}')
+            self.send_header('Content-Length','0'); self.end_headers(); return
+        length=end-start+1
+        for row in rows:
+            if row['size']!=size:
+                continue
+            with contextlib.ExitStack() as stack:
+                try:
+                    src=stack.enter_context(manager.media(row,start,min(1,length) if self.command=='HEAD' else length))
+                except Exception:
+                    # Select another verified copy before committing response headers.
+                    continue
+                self.send_response(206 if range_header else 200)
+                self.send_header('Accept-Ranges','bytes'); self.send_header('Content-Type','video/mp4')
+                self.send_header('Content-Length',str(length)); self.send_header('Cache-Control','private, no-store')
+                self.send_header('X-Content-Type-Options','nosniff'); self.send_header('X-NVR-Source',row['dest'])
+                if range_header: self.send_header('Content-Range',f'bytes {start}-{end}/{size}')
+                if download: self.send_header('Content-Disposition',f'attachment; filename="{row["path"]}-{recording}.mp4"')
+                self.end_headers()
+                if self.command!='HEAD':
+                    self.close_connection=True
+                    try:
+                        while length:
+                            block=src.read(min(256*1024,length))
+                            if not block: break
+                            self.wfile.write(block); length-=len(block)
+                    except Exception:
+                        pass  # Provider errors are private and headers were already sent.
+                return
+        raise Problem('Archive copy offline, missing or unreadable',503)
+
     def request_body(self):
         if self.headers.get('X-NVR-Action')!='1' or self.headers.get('Content-Type','').split(';')[0]!='application/json': raise Problem('Thiếu CSRF header.',403)
         origin=self.headers.get('Origin')
@@ -2192,6 +2274,9 @@ class Handler(BaseHTTPRequestHandler):
         try:
             c=SimpleCookie(self.headers.get('Cookie','')); return c['nvr_admin'].value if 'nvr_admin' in c else None
         except CookieError: return None
+    def archive_cookie(self,value='',secure=True):
+        age='600' if value else '0'
+        return ('Set-Cookie',f'nvr_archive_oauth={value}; Path=/nvr/; HttpOnly; SameSite=Lax; Max-Age={age}'+('; Secure' if secure else ''))
     def cookie_header(self,token,clear=False):
         secure='; Secure' if self.headers.get('X-Forwarded-Proto')=='https' else ''
         return ('Set-Cookie',f'nvr_admin={token}; Path=/nvr/; HttpOnly; SameSite=Strict'+secure+('; Max-Age=0' if clear else ''))
@@ -2235,8 +2320,19 @@ class Handler(BaseHTTPRequestHandler):
                 path=val('path'); a=epoch(val('start')); b=epoch(val('end'))
                 if path not in self.n.paths or not 0<b-a<=86401: raise Problem('Camera hoặc khoảng thời gian không hợp lệ.')
                 return self.send_data(self.n.events.intervals(path.removesuffix('hd'),a,b))
-            if p=='/nvr/calendar': return self.send_data(self.n.recording_calendar(val('path'),val('month')))
-            if p=='/nvr/timeline': return self.send_data(self.n.timeline(val('path'),epoch(val('start')),epoch(val('end'))))
+            if p=='/nvr/calendar': return self.send_data(self.n.recording_calendar(val('path'),val('month'),val('source','auto')))
+            if p=='/nvr/timeline': return self.send_data(self.n.timeline(val('path'),epoch(val('start')),epoch(val('end')),val('source','auto')))
+            if p=='/nvr/archive/storage': return self.send_data({'destinations':self.n.advanced.archive.summary})
+            m=re.fullmatch(r'/nvr/archive/file/([0-9a-f]{32})',p)
+            if m: return self.serve_archive(m[1],val('source','auto'),val('download')=='1')
+            if p=='/nvr/archive/oauth' and self.command=='GET':
+                headers=(('Referrer-Policy','no-referrer'),self.archive_cookie())
+                try:
+                    browser=SimpleCookie(self.headers.get('Cookie',''))['nvr_archive_oauth'].value
+                    self.n.advanced.archive.oauth_finish(val('state'),val('code'),browser,self.n.admin_session)
+                except Exception:
+                    return self.send_data(b'Drive connection failed. Return to Mini NVR and reconnect.','text/plain; charset=utf-8',400,headers)
+                return self.send_data(b'Drive connected. Return to Mini NVR and refresh archive settings.','text/plain; charset=utf-8',headers=headers)
             if p=='/nvr/health': return self.send_data({'ok':True,'storageOK':self.n.storage_ok()})
             m=re.fullmatch(r'/nvr/file/([0-9a-f]{32})',p)
             if m:
@@ -2265,8 +2361,23 @@ class Handler(BaseHTTPRequestHandler):
             if p=='/nvr/advanced':
                 if not self.n.admin_session(self.admin_cookie(),True):
                     raise Problem('Admin session required',403)
-                try: return self.send_data(self.n.advanced.action(data))
-                except (ValueError,OSError,KeyError): raise Problem('Operation unavailable. Check destination, mount and private settings.',409)
+                try:
+                    result=self.n.advanced.action(data,self.admin_cookie())
+                    cookie=result.pop('_oauthCookie',None)
+                    headers=(self.archive_cookie(cookie,result.pop('_oauthSecure')), ) if cookie else ()
+                    return self.send_data(result,headers=headers)
+                except (ValueError,OSError,KeyError) as error:
+                    public_errors={
+                        'Prepare Standalone retention before enabling required backups',
+                        'Standalone MediaMTX config changed; verify native deletion before enabling required backup',
+                        'Required backup needs MediaMTX native deletion disabled on every path',
+                        'Required backup must include both HD and EVENT HD, or neither',
+                        'Connect and enable backup before making the destination required',
+                        'Cannot remove or narrow an active required backup policy',
+                        'Cannot remove a required backup destination',
+                    }
+                    message=str(error) if type(error) is ValueError and str(error) in public_errors else 'Operation unavailable. Check destination, mount and private settings.'
+                    raise Problem(message,409)
             if p.startswith('/nvr/wizard/') or p=='/nvr/gallery/config':
                 if not self.n.admin_session(self.admin_cookie(), True):
                     raise Problem('Admin session required',403)
@@ -2369,8 +2480,8 @@ if __name__=='__main__':
     app=NVR(cfg); server=Server(('127.0.0.1',int(cfg.get('port',8091))),Handler); server.nvr=app
     if not args.no_worker:
         threading.Thread(target=app.advanced.serve,daemon=True).start()
-        for kind in ('notify','archive'):
-            threading.Thread(target=app.advanced.consumer,args=(kind,),daemon=True).start()
+        for kind,lane in (('notify',None),('archive','mounted'),('archive','smb'),('archive','cloud')):
+            threading.Thread(target=app.advanced.consumer,args=(kind,lane),daemon=True).start()
         threading.Thread(target=app.gallery.serve,daemon=True).start()
         threading.Thread(target=app.discovery.serve,daemon=True).start()
         threading.Thread(target=app.worker,daemon=True).start()

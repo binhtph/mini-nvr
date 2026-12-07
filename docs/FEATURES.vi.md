@@ -45,7 +45,9 @@ Admin mở **Cấu hình → Lưu trữ & sao lưu → Ổ ghi hiện tại**. K
 
 **Retention → Đọc cấu hình** cho phép quản lý tuổi, dung lượng và dung lượng trống theo camera/loại. Ví dụ `{"autoRetention":false,"retention":[{"camera":"cam01","type":"sd","days":14}]}`. Dùng `event_hd` cho HD theo lịch sử sự kiện còn lưu. Lưu, chạy **Retention dry-run**, đọc lý do và file được bảo vệ. Chỉ **Gắn retention với kho hiện tại** sau khi xác nhận đúng mount. **Áp dụng retention** có thể xóa ngay. Để ngừng lịch riêng, lưu `autoRetention:false`; quota và chính sách MediaMTX vẫn có hiệu lực.
 
-## Đích sao lưu video NAS và S3
+## Đích sao lưu video
+
+Xem [hướng dẫn sao lưu nhiều đích và phát từ xa](ARCHIVE-STORAGE.vi.md) cho NAS mount, SMB trực tiếp, S3 và Google Drive. Các form NAS/S3 có từ v2.9.8 được giữ để quản lý đích legacy.
 
 Ở **Cấu hình → Lưu trữ & sao lưu → Sao lưu video**, mở NAS hoặc S3, bấm **Đọc cấu hình**, chọn đích mới hoặc ID đã lưu. Đổi đích giữ kho ghi hiện tại và clip cũ tại chỗ. Chỉ bật đích khi muốn sao lưu clip mới đã hoàn tất. Dùng ID riêng khi thay nơi lưu để đối chiếu lịch sử và khôi phục từ đích cũ. Có thể giới hạn camera bằng danh sách ID cách nhau bằng dấu phẩy. Để trống áp dụng cho tất cả camera.
 
@@ -53,7 +55,6 @@ Admin mở **Cấu hình → Lưu trữ & sao lưu → Ổ ghi hiện tại**. K
 |---|---|
 | NAS | Mount NFS/SMB trước. Điền ví dụ ID `nas-lab`, mount `/mnt/nvr-archive`, source lấy từ `findmnt -n -o SOURCE --mountpoint /mnt/nvr-archive` trong namespace backend. Standalone dùng mount Linux. Compose cần bind thêm đúng mount vào container. App cần Media mạng mà Supervisor đã map và backend thấy đúng NFS/CIFS source. |
 | S3-compatible | Điền ID `objects`, endpoint `https://s3.example.invalid`, bucket đã tạo, region, Access Key và Secret Access Key. Dùng CA tin cậy, quyền kiểm tra bucket và đọc/ghi object. Standalone cần boto3 khi bật S3. Prefix cố định là `mini-nvr/`; key clip là `mini-nvr/<sha256>.mp4`. Giữ trống hai ô khóa khi sửa cùng đích để giữ khóa đã lưu. Nhập lại khóa khi đổi endpoint. |
-| Google Drive trực tiếp | Chưa hỗ trợ trên cả ba nền tảng. |
 
 Lưu với **Bật** bỏ chọn để chuẩn bị đích; **Kiểm tra đích** trên NAS kiểm tra mount, source, quyền ghi bằng tệp thử riêng. Trên S3, nút này kiểm tra truy cập bucket. Bật đích, tạo clip lab mới, mở **Lịch sử tác vụ**, đối chiếu `done`, SHA-256 sau khi đọc lại và mở thử clip khôi phục. Hàng đợi thử lại khi đích lỗi. Sau khi sửa kết nối, dùng **Thử lại** ở job failed. Bỏ chọn **Bật** rồi lưu để dừng đích. Clip trên kho ghi vẫn chịu quota/retention riêng.
 

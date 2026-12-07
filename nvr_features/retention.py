@@ -7,6 +7,8 @@ import stat
 import time
 from pathlib import Path
 
+from .local_archive import removal_policy
+
 GIB = 1024**3
 MARKER = '.mini-nvr-retention-volume'
 
@@ -101,6 +103,8 @@ def run(nvr,rules,apply=False):
                 if not secrets.compare_digest(volume_token(root),expected):
                     raise OSError('Recording mount identity mismatch')
             rows=nvr.scan(True)
+            with removal_policy(nvr.state) as eligible:
+                rows=[dict(row,protected=True) if not eligible(row['id'],row['path']) else row for row in rows]
             now=time.time()
             windows={cam:nvr.events.intervals(cam,now-7*86400,now) for cam in
                      {r['camera'] for r in rules if r.get('type')=='event_hd'}}

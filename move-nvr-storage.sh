@@ -53,6 +53,7 @@ exec 9>/run/camera-backup.lock
 flock -w 30 9 || { echo 'Cleanup busy'; exit 1; }
 BACKUP=$(mktemp -d "$BASE/backups/storage-move-XXXXXX"); chmod 700 "$BACKUP"
 files=(.env .storage-mount mediamtx.yml config/mini-nvr.json config/storage.json config/settings.json system/mini-nvr.service)
+[[ ! -f "$CONFIG/local-recording-age.json" ]] || files+=(config/local-recording-age.json)
 for f in "${files[@]}"; do mkdir -p "$BACKUP/$(dirname "$f")"; cp -a -- "$BASE/$f" "$BACKUP/$f"; done
 cp -a "$UNIT" "$BACKUP/installed.service"
 rollback(){
@@ -102,7 +103,12 @@ for f in ('mini-nvr.json','storage.json','settings.json'):
     else: d.update(recordings=r,mount=m,hardGiB=q)
     save(p,json.dumps(d,indent=2)+'\n')
 if ret:
-    p=b/'mediamtx.yml'; s,n=re.subn(r'^(\s*recordDeleteAfter:\s*)\S+\s*$',lambda x:x.group(1)+ret,p.read_text(),flags=re.M); assert n==1,'Expected one retention setting'; save(p,s+'\n' if not s.endswith('\n') else s)
+    age=b/'config/local-recording-age.json'
+    if age.is_file():
+        d=json.loads(age.read_text()); d['maxAgeSeconds']=int(ret[:-1])*{'h':3600,'m':60,'s':1}[ret[-1]]
+        save(age,json.dumps(d,indent=2)+'\n')
+    else:
+        p=b/'mediamtx.yml'; s,n=re.subn(r'^(\s*recordDeleteAfter:\s*)\S+\s*$',lambda x:x.group(1)+ret,p.read_text(),flags=re.M); assert n==1,'Expected one retention setting'; save(p,s+'\n' if not s.endswith('\n') else s)
 s=unit.read_text(); s=s.replace('RequiresMountsFor='+old+'\n','RequiresMountsFor='+r+'\n').replace('ReadWritePaths='+old+' ','ReadWritePaths='+r+' ')
 assert 'RequiresMountsFor='+r+'\n' in s and 'ReadWritePaths='+r+' ' in s
 save(unit,s); save(b/'system/mini-nvr.service',s)

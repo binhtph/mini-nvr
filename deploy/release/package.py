@@ -17,7 +17,7 @@ RUNTIME_FILES = {"docker-compose.yml", "mediamtx.yml"}
 PRIVATE_NAMES = {
     ".coverage", ".ds_store", ".fresh-nvr", ".git", ".htpasswd",
     ".mypy_cache", ".pytest_cache", ".ruff_cache", ".storage-mount",
-    ".venv", "__pycache__", "thumbs.db",
+    ".venv", "__pycache__", "archive-credentials.json", "thumbs.db",
 }
 PRIVATE_SUFFIXES = (
     ".7z", ".age", ".bak", ".key", ".log", ".m4s", ".mkv", ".mp4",

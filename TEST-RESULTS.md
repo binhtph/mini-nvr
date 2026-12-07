@@ -1,5 +1,49 @@
 # Kiểm thử Mini NVR
 
+## Multi-destination Backup · ứng viên cục bộ · 07/12/2026
+
+Baseline `v2.9.8`, commit `19d4bf68417b2d65b14bdaca97877b3bd9859f6a`. Kết quả dưới đây áp dụng cho diff cục bộ trên Linux AMD64, với camera, tài khoản và kho thử cô lập. Hai image lab dùng `VERSION=2.9.8` từ baseline.
+
+| Hạng mục | Môi trường và kết quả |
+| --- | --- |
+| Cấu hình cũ, SQLite và ba đích | **PASS** · `python3 selftest-archive-destinations.py`: giữ job cũ, NAS bị giữ trong I/O vẫn tiếp tục xử lý cloud, thử mất phản hồi sau ghi và phục hồi job khi khởi động lại, định danh không đổi khi đổi tên/credential. Provider trong bài này là mock. |
+| Phát lại, seek và xóa theo đích | **PASS** · cùng self-test, HTTP loopback với MP4 tổng hợp: remote-only, Range thường/suffix/416, ffmpeg giải mã hai frame, Auto fallback, cố định nguồn, hai luồng đọc cùng một bản sao, xóa chờ hết reader rồi chỉ tác động đích đã chọn. Xác thực trực tiếp của Nginx được kiểm trong bài smoke riêng. |
+| NAS và SMB | **PASS** · fixture riêng với Samba SMB 3 mã hóa cho upload, đọc lại SHA-256, Range, capacity và xóa đúng scope. `selftest-platform.py` và `selftest-advanced.py` kiểm tra nhận diện mount, mount sai/thay thế/mất/chỉ đọc và các bất biến trên fixture. **NOT RUN** · NFS/CIFS mount thật trên host hoặc Home Assistant trong đợt này. |
+| S3-compatible | **PASS** · MinIO TLS với CA tạm và versioning: upload, retry, read-back SHA-256, Range và xóa đúng version. Boto3 1.39.0 trong image cũng qua xóa có điều kiện trên bucket không versioning, giữ nguyên object bị thay thế hoặc nằm ngoài namespace. **NOT RUN** · AWS/R2 thật và kiểm tra Object Lock/restore-required end-to-end. |
+| Google Drive | **PASS** · OAuth mock kiểm tra state, phiên Admin, callback sau logout và credential tách riêng. Thư viện thực đã tạo URL consent có PKCE và offline access. **NOT RUN** · consent, refresh/revoke, quota, Trash/xóa và upload/phát qua Drive thật. |
+| Giao diện | **PASS** · Chromium, `selftest-ui-archives.py` 360/390 px với API mock. `selftest-ui-mobile.py` 360/390/768/1440 px với video fixture. `selftest-ui-language.py` kiểm tra VI/EN, theme, bàn phím và Live. |
+| Hồi quy backend | **PASS** · `selftest.py`, `selftest-v2731.py`, `selftest-v283.py`, `selftest-camera-gallery.py`, `selftest-config.py`, `selftest-backup-archive.py`, `selftest-discovery.py`. Bao gồm playback local, Software Motion, ONVIF/Gallery, cấu hình, snapshot cấu hình và MQTT. |
+| Docker và Home Assistant App | **PASS** · build hai target AMD64, Docker recreate và giữ cấu hình qua volume, Ingress proxy fixture chạy Live HLS, VOD/MP4 Range, Admin và khôi phục MediaMTX sau restart trong lab. **NOT RUN** · Home Assistant Supervisor thật, restore App-only với queue/catalog mới, remote-only Range qua HAOS thật và build/smoke ARM64. |
+| Standalone | **PASS** · các self-test Linux và nâng cấp từ tag v2.9.8 trên VM Ubuntu KVM. **NOT RUN** · cài mới ứng viên và rollback trong lượt VM này. |
+| Điều kiện bảo vệ dữ liệu | **PASS trên lab** · các đường xóa local chỉ chọn clip khi mọi đích bắt buộc có bằng chứng SHA-256 đúng identity. MediaMTX được cấu hình không xóa native. Xem bài đối chứng và phạm vi kiểm thử bên dưới. |
+
+Bài kiểm tra Drive/NAS/S3 thật còn lại dùng video tổng hợp và một namespace riêng. Trên HAOS lab, xác nhận image ứng viên đúng kiến trúc rồi thử Ingress, chọn nguồn theo đích, backup riêng App và restore sạch trước khi dựa vào catalog. Xem [hướng dẫn VI](docs/ARCHIVE-STORAGE.vi.md) và [hướng dẫn EN](docs/ARCHIVE-STORAGE.en.md).
+
+### Bảo vệ bản local trước khi đủ bản sao · 07/12/2026
+
+| Kiểm tra | Kết quả |
+| --- | --- |
+| MediaMTX 1.21.4 thật · Linux AMD64 | **PASS** · `selftest-required-archive.py --mediamtx /path/to/lab/mediamtx` xác nhận đối chứng xóa file mẫu khi bật tuổi native ở mặc định hoặc ở một path riêng. Cấu hình chuyển sang tuổi native bằng 0 giữ file qua hai lần khởi động. API báo 0 dưới dạng chuỗi rỗng với MediaMTX 1.21.4. |
+| Cleanup và bằng chứng SQLite · Linux AMD64 | **PASS** · `python3 selftest-required-archive.py` kiểm tra hai đích theo camera/luồng, không chấp nhận proof của identity khác, bảo vệ khi pause/disconnect, khi thiếu hoặc hỏng DB, khi đã có preview cũ, khi còn lease, khi quá tuổi và khi vượt hard quota. Bản sao từng được xác minh nhưng đã xóa từ remote vẫn là bằng chứng giao. Sau khi đích cuối xác minh, cleanup xóa file cũ và giữ file mới nhất. Bài thử dùng tệp/SQLite thật, adapter và lệnh dừng host được giả lập. |
+| Mọi đường xóa của ứng dụng | **PASS** · kiểm tra xóa thủ công, quota, xóa camera, advanced retention và cron trên fixture. Job hết hạn từ cấu hình best effort được đưa lại vào queue khi thành bắt buộc. Hồi quy `selftest.py`, `selftest-v2731.py`, `selftest-v283.py`, `selftest-platform.py`, `selftest-dynamic.py`, `selftest-config.py`, `selftest-advanced.py` và `selftest-archive-destinations.py` đạt. |
+| Docker và Home Assistant App · AMD64 | **PASS** · build hai target. Docker recreate giữ volume. Override tuổi native qua biến môi trường bị loại bỏ, Control API vẫn báo 0. Smoke App dùng Ingress proxy fixture. |
+| UI | **PASS** · `selftest-ui-archives.py`, `selftest-ui-language.py` và checksum tài nguyên. Kiểm tra bằng Chromium với API giả lập. |
+| Cài đặt thực tế | **PASS** · cài v2.9.8, nâng cấp Standalone, chạy helper và xác minh bảo vệ clip trong VM KVM AMD64. **NOT RUN** · cài mới ứng viên, rollback, Supervisor HAOS thật và ARM64. |
+
+Standalone cài mới hoặc đã chuẩn bị áp dụng giới hạn tuổi qua Mini NVR. Standalone nâng cấp có thiết lập native cũ cần chạy quy trình chuẩn bị trong [hướng dẫn VI](docs/ARCHIVE-STORAGE.vi.md#giữ-bản-local-đến-khi-sao-lưu-đủ-đích) trước khi bật đích bắt buộc. Phạm vi HD bắt buộc bao gồm cả HD và EVENT HD. Chưa có thao tác bỏ bảo vệ theo phạm vi, manifest phục hồi catalog ở remote hoặc cache/remux.
+
+### Standalone v2.9.8 → ứng viên · VM Ubuntu KVM · 07/12/2026
+
+Ubuntu 24.04.5 LTS AMD64 chạy systemd trong VM QEMU/KVM riêng. Docker Engine 29.1.3, Compose 2.40.3, MediaMTX 1.21.4. Cài baseline từ tag `v2.9.8` (`19d4bf68417b2d65b14bdaca97877b3bd9859f6a`), sau đó dùng `install.sh` từ checkout ứng viên. Ứng viên giữ `VERSION=2.9.8`. Đối chiếu SHA-256 backend và module bảo vệ đã cài với checkout. Helper kiểm thử có SHA-256 bắt đầu `4f701bffe298`.
+
+| Bước nghiệm thu | Kết quả |
+| --- | --- |
+| Cài baseline và nâng cấp Standalone | **PASS** · Storage Guard báo OK, cấu hình camera và SHA-256 clip H.264/fMP4 tổng hợp giữ nguyên. `install.sh` giữ nguyên thời điểm bắt đầu của container MediaMTX và tuổi native 30 phút. |
+| Chuẩn bị retention và recreate MediaMTX | **PASS** · dry run giữ nguyên YAML, `--apply` bị chặn khi MediaMTX còn chạy. Sau khi dừng MediaMTX, helper lưu YAML cũ, chuyển tuổi 1.800 giây vào cleanup Mini NVR và đặt tuổi native bằng 0. Sau recreate, Control API báo zero ở mặc định và các path, clip quá tuổi native cũ vẫn còn nguyên. |
+| Xác minh một trong hai đích | **PASS** · cấu hình qua Admin hai đích bắt buộc với hai bucket riêng trên MinIO TLS thật trong VM. Bucket thứ hai chưa tồn tại và job báo `NoSuchBucket`. Với 1/2 dấu xác minh trong SQLite, chạy cleanup bằng khóa cron và chạy `docker compose restart mediamtx`. Clip cũ vẫn còn và SHA-256 không đổi. Preview xóa thủ công chọn 0 clip. |
+| Xác minh đủ hai đích | **PASS** · tạo bucket thứ hai, job retry và ghi dấu `sha256-readback`. Tải trực tiếp cả hai object từ MinIO để đối chiếu SHA-256 với clip mẫu. Sau khi đã có 2/2 dấu xác minh, cleanup xóa clip quá tuổi và giữ lại clip local mới nhất. Storage Guard vẫn báo OK. |
+| Phạm vi khác | **NOT RUN** · cài mới ứng viên, rollback, ARM64 và Supervisor HAOS thật. Hai đích là hai bucket trên cùng máy MinIO, dữ liệu là fixture tổng hợp. |
+
 ## Nghiệm thu v2.9.8
 
 Baseline phát hành `v2.9.7`. Regression của mã vá trên `e2a97c3` đạt 8/8 job. Dò ONVIF đã qua lab Linux với giới hạn systemd và camera tổng hợp. Bài cài Paho trên Ubuntu 24.04 AMD64 dùng APT thật đạt các nhánh xác nhận, hủy, có sẵn thư viện và lỗi APT. [CI mã vá](https://github.com/binhtph/mini-nvr/actions/runs/47503862246) · [ONVIF](https://github.com/binhtph/mini-nvr/pull/25) · [FRESH](https://github.com/binhtph/mini-nvr/pull/26)
