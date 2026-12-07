@@ -68,6 +68,10 @@ Nếu **Publish app** bị mờ, đọc thông báo cạnh nút. Kiểm tra đú
 
 #### Nhập cấu hình vào Mini NVR và thử clip đầu tiên
 
+**Đang mở Mini NVR bằng IP LAN hoặc tên máy ngắn?** Hãy mở địa chỉ HTTPS có tên miền đã đăng ký trong OAuth Web client, hoặc nhập JSON để chọn URI hợp lệ. Mini NVR ưu tiên URI đã lưu nếu khớp danh sách của client, URI khớp trang hiện tại hoặc URI đăng ký duy nhất cùng hostname. Với nhiều URI khác nhau mà không có lựa chọn rõ, chọn thủ công. Bắt đầu cấp quyền từ chính địa chỉ Web UI tương ứng với URI đã lưu để trình duyệt gửi đúng cookie khi Google chuyển hướng. Cấu hình HA Ingress tiếp tục dùng callback riêng dưới `/local/`.
+
+Trên Standalone hoặc Docker có quyền SSH, có thể chuyển tiếp cổng từ **máy chạy trình duyệt** bằng `ssh -N -L 127.0.0.1:18088:127.0.0.1:8088 user@NVR_HOST` (đổi `8088` nếu listener dùng cổng khác). Đăng ký chính xác `http://localhost:18088/nvr/archive/oauth` trong Google Cloud, rồi mở `http://localhost:18088/` để kết nối. Giữ phiên SSH mở đến khi Google trả về Mini NVR.
+
 1. Đăng nhập Mini NVR Admin, mở **Cấu hình → Lưu trữ & sao lưu → Thêm đích sao lưu → Google Drive**. Chọn **Nhập cấu hình OAuth từ JSON** để điền từ file Google Cloud, hoặc nhập **Mã OAuth client**, **Bí mật OAuth client** và **URI chuyển hướng OAuth**. Nếu danh sách URI trong JSON thuộc nhiều máy, chọn URI đã đăng ký cho máy này. Giữ file JSON trong kho riêng vì nó chứa secret. Mini NVR nhận các trường cấu hình khi bạn bấm **Lưu cấu hình**.
 2. Đặt tên đích. Để trống **ID thư mục Drive** để Mini NVR tạo thư mục mới. Nếu dùng thư mục có sẵn, OAuth client cần quyền `drive.file` với thư mục đó. Bấm **Lưu cấu hình**.
 3. Mở đích vừa lưu và bấm **Kết nối Google Drive** để mở thẳng trang cấp quyền trong tab mới. Cho phép cửa sổ bật lên nếu trình duyệt chặn. Chọn đúng tài khoản Drive và kiểm tra quyền trước khi đồng ý. Trở về Mini NVR. Nút hiện ✓ **Đã kết nối** khi kiểm tra đạt, hoặc × kèm trạng thái lỗi hay mất kết nối. Bấm **Làm mới danh sách đích** để xem tài khoản và thư mục. Khi đã kết nối, bấm **Sao lưu video mới** để nút hiện **Đã bật**. Chờ một clip mới hoàn tất và kiểm tra **Lịch sử tác vụ** có mục **Hoàn tất** cùng SHA-256.

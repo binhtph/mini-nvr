@@ -2,6 +2,10 @@
 
 Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiểm thử và phạm vi nghiệm thu được ghi riêng theo môi trường. [TEST-RESULTS.md](TEST-RESULTS.md)
 
+## v2.9.10.2
+
+- Hướng dẫn URI Google Drive khi truy cập từ LAN, nhận URI HTTPS phù hợp từ JSON và chỉ rõ địa chỉ cần mở để cấp quyền. Đích hiện có giữ URI đã lưu. / Drive setup explains LAN callback limits, selects a matching registered HTTPS URI from OAuth JSON and identifies the page from which to authorize.
+
 ## v2.9.10.1
 
 - FRESH Standalone tự cài thư viện Google Drive, S3-compatible và SMB 3 sau khi xác nhận và kiểm tra kho ghi. Host Standalone đã cài có tùy chọn bổ sung thư viện. / Standalone FRESH installs archive provider dependencies. Existing installations can opt in.

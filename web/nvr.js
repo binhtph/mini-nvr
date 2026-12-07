@@ -39,7 +39,9 @@ Nhập cấu hình OAuth từ JSON|Import OAuth settings from JSON
 Chọn URI đã đăng ký|Select a registered redirect URI
 Chọn callback sẽ dùng cho Mini NVR.|Choose the callback Mini NVR will use.
 Mini NVR đã gợi ý callback theo địa chỉ Web UI. Đăng ký đúng URI này trong Google Cloud trước khi kết nối.|Mini NVR suggested a callback from the Web UI address. Register this exact URI in Google Cloud before connecting.
-Nhập callback HTTPS ổn định đã đăng ký với Google Cloud hoặc chọn URI từ file JSON.|Enter a stable HTTPS callback registered in Google Cloud or choose a URI from the JSON file.
+Google không chấp nhận callback từ địa chỉ LAN như IP hoặc tên máy ngắn. Mở Mini NVR bằng tên miền HTTPS đã đăng ký hoặc qua localhost, hay nhập file OAuth JSON để chọn URI đã đăng ký.|Google rejects callback addresses such as LAN IPs and short hostnames. Open Mini NVR on its registered HTTPS domain or through localhost, or import the OAuth JSON to select a registered URI.
+Mở lại Mini NVR tại địa chỉ sau để kết nối Google Drive.|Reopen Mini NVR at the following address to connect Google Drive.
+URI chuyển hướng cần dùng tên miền HTTPS hoặc localhost và đúng đường dẫn callback Mini NVR.|The redirect URI needs an HTTPS domain or localhost and the correct Mini NVR callback path.
 URI của trang này chưa có trong danh sách JSON. Kiểm tra URI đã đăng ký trong Google Cloud.|This page's URI is missing from the JSON list. Check the registered redirect URIs in Google Cloud.
 Đã đọc cấu hình OAuth. Kiểm tra URI rồi bấm Lưu cấu hình.|OAuth settings loaded. Review the redirect URI, then save.
 Đã đọc ID và secret. Nhập URI chuyển hướng đã đăng ký với Google.|Client ID and secret loaded. Enter the redirect URI registered with Google.
@@ -1780,13 +1782,20 @@ function archiveHeading(tag,label,icon){
  const heading=archiveText(tag,label);heading.prepend(uiIcon(icon));
  return heading;
 }
+function googleRedirectHost(hostname){
+ const host=hostname.replace(/\.$/,'');
+ return ['localhost','127.0.0.1','[::1]'].includes(host)||
+  (host.includes('.')&&!/^[\d.]+$/.test(host)&&
+   !/\.(?:localhost|local|lan|internal|test|invalid|home\.arpa)$/i.test(host)&&!/(?:^|\.)googleusercontent\.com$/i.test(host));
+}
 function googleRedirect(value){
  if(typeof value!=='string'||value.length>2048||!/^https?:\/\//.test(value)||
     value!==value.trim()||/[\u0000-\u0020\\]|\/\.\.(?:\/|$)/.test(value))return false;
  try{
   const uri=new URL(value);
   const local=uri.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(uri.hostname);
-  return (uri.protocol==='https:'||local)&&!uri.username&&!uri.password&&!uri.search&&!uri.hash&&
+  return (uri.protocol==='https:'||local)&&googleRedirectHost(uri.hostname)&&
+   !uri.username&&!uri.password&&!uri.search&&!uri.hash&&
    (/\/nvr\/archive\/oauth$/.test(uri.pathname)||uri.protocol==='https:'&&uri.pathname===driveHaCallback);
  }catch{return false;}
 }
@@ -1798,14 +1807,24 @@ function driveIngressUrl(value){
  try{return /\/api\/hassio_ingress\//.test(decodeURIComponent(new URL(value).pathname));}catch{return false;}
 }
 function suggestedDriveRedirect(){
- if(driveIngressUrl(document.baseURI))return location.protocol==='https:'?location.origin+driveHaCallback:'';
- const uri=new URL('nvr/archive/oauth',document.baseURI);
- const host=uri.hostname;
- const local=['localhost','127.0.0.1','[::1]'].includes(host);
- const hostname=host.includes('.')&&!/^[\d.]+$/.test(host)&&
-  !/\.(?:localhost|local|lan|internal|test|invalid|home\.arpa)\.?$/i.test(host);
- // HA Ingress requires its own browser session on each callback.
- return (local||hostname)&&!driveIngressUrl(uri.href)&&googleRedirect(uri.href)?uri.href:'';
+ const ingress=driveIngressUrl(document.baseURI);
+ const uri=ingress?new URL(driveHaCallback,location.origin):new URL('nvr/archive/oauth',document.baseURI);
+ return googleRedirect(uri.href)&&!driveIngressUrl(uri.href)?uri.href:'';
+}
+function registeredDriveRedirect(redirects,current,suggested){
+ const exact=[current,suggested].find(uri=>redirects.includes(uri));
+ if(exact||driveIngressUrl(document.baseURI))return exact||suggested;
+ // A registered HTTPS endpoint can match the browser hostname even when the current page uses HTTP.
+ const sameHost=redirects.filter(uri=>new URL(uri).hostname===location.hostname);
+ if(sameHost.length===1)return sameHost[0];
+ return suggested||(redirects.length===1?redirects[0]:'');
+}
+function driveDirectPage(callback){
+ if(!googleRedirect(callback)||driveIngressUrl(callback))return '';
+ const uri=new URL(callback);
+ if(uri.pathname===driveHaCallback)return '';
+ uri.pathname=uri.pathname.slice(0,-'nvr/archive/oauth'.length);
+ return uri.href;
 }
 function addGoogleClientImport(parent,{clientId,clientSecret,redirectUri},suggested){
  const label=archiveText('label','Nhập cấu hình OAuth từ JSON');
@@ -1840,11 +1859,10 @@ function addGoogleClientImport(parent,{clientId,clientSecret,redirectUri},sugges
    result.textContent='Chọn file JSON của OAuth client kiểu Web application có client ID và secret.';
    return;
   }
-  const registered=Array.isArray(client.redirect_uris)?client.redirect_uris.filter(googleRedirect):[];
+  const registered=Array.isArray(client.redirect_uris)?client.redirect_uris:[];
   const hasIngress=registered.some(driveIngressUrl);
-  const redirects=[...new Set(registered.filter(uri=>!driveIngressUrl(uri)))];
-  const chosen=[redirectUri.value,suggested].find(uri=>redirects.includes(uri))||
-   suggested||(redirects.length===1?redirects[0]:'');
+  const redirects=[...new Set(registered.filter(uri=>googleRedirect(uri)&&!driveIngressUrl(uri)))];
+  const chosen=registeredDriveRedirect(redirects,redirectUri.value,suggested);
   clientId.value=client.client_id.trim();clientSecret.value=client.client_secret;
   if(redirects.length||hasIngress)redirectUri.value=chosen;
   const missing=redirects.length>0&&chosen&&!redirects.includes(chosen);
@@ -2048,7 +2066,7 @@ function renderArchiveEditor(target){
     provider.append(download,archiveText('p',driveRelayHelp));
    }else if(!target){
     fields.append(archiveText('p',suggested?'Mini NVR đã gợi ý callback theo địa chỉ Web UI. Đăng ký đúng URI này trong Google Cloud trước khi kết nối.':
-     'Nhập callback HTTPS ổn định đã đăng ký với Google Cloud hoặc chọn URI từ file JSON.'));
+     'Google không chấp nhận callback từ địa chỉ LAN như IP hoặc tên máy ngắn. Mở Mini NVR bằng tên miền HTTPS đã đăng ký hoặc qua localhost, hay nhập file OAuth JSON để chọn URI đã đăng ký.'));
    }
    addGoogleClientImport(provider,providerFields,suggested);
    fields.append(archiveText('p','Thiết lập OAuth một lần. Sau khi lưu, chọn Kết nối Google Drive để đăng nhập Google và cấp quyền sao lưu.'));
@@ -2100,7 +2118,8 @@ function renderArchiveEditor(target){
   if(redirect){
    const uri=redirect.value.trim();
    const error=!uri?'Nhập hoặc chọn URI chuyển hướng trước khi lưu.':
-    uri!==target?.redirectUri&&driveIngressUrl(uri)?driveIngressError:'';
+    uri!==target?.redirectUri&&driveIngressUrl(uri)?driveIngressError:
+    uri!==target?.redirectUri&&!googleRedirect(uri)?'URI chuyển hướng cần dùng tên miền HTTPS hoặc localhost và đúng đường dẫn callback Mini NVR.':'';
    if(error){
     const details=redirect.closest('details.archive-options');if(details)details.open=true;
     redirect.focus();archiveResult.textContent=error;
@@ -2153,6 +2172,15 @@ function renderArchiveEditor(target){
    if((ingress?!relay:target.redirectUri.endsWith(driveHaCallback))||driveIngressUrl(target.redirectUri)){
     archiveResult.textContent=driveIngressError;
     return;
+   }
+   if(!ingress){
+    const page=driveDirectPage(target.redirectUri);
+    if(!page||new URL(page).origin!==location.origin){
+     archiveResult.textContent=page?
+      uiTranslate('Mở lại Mini NVR tại địa chỉ sau để kết nối Google Drive.')+' '+page:
+      'URI chuyển hướng cần dùng tên miền HTTPS hoặc localhost và đúng đường dẫn callback Mini NVR.';
+     return;
+    }
    }
    const popup=window.open('about:blank','_blank');
    if(!popup){archiveResult.textContent='Cho phép mở cửa sổ bật lên rồi bấm Kết nối Google Drive lại.';return;}
