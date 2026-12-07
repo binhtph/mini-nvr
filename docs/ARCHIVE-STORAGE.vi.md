@@ -83,7 +83,15 @@ Mini NVR tạo thư mục con theo luồng khi sao lưu clip đầu tiên của 
 | Callback về Mini NVR nhưng kết nối lỗi | Bắt đầu lại từ hostname callback đã đăng ký, dùng cùng trình duyệt và phiên Mini NVR Admin còn hiệu lực. |
 | Đích báo **Đang chờ cấp quyền** | Mở **Kết nối Google Drive** và cấp quyền lại bằng tài khoản đã gắn với đích. Kiểm tra trạng thái Testing nếu lỗi lặp lại sau 7 ngày. |
 
-Docker/App có thư viện cần thiết trong image. Trên Standalone, Google Drive cần `python3-google-auth-oauthlib`, xóa S3 có điều kiện cần boto3/botocore `1.39.0` trở lên, SMB trực tiếp cần `smbprotocol==1.17.0` và `pyspnego==0.12.0` trên Python của backend. Nếu cài wheel vào thư mục riêng cho Standalone, đặt `PYTHONPATH` đến thư mục root quản lý trong systemd drop-in của `mini-nvr.service`. Áp dụng dependency trong cửa sổ bảo trì đã duyệt. Khi chưa có thư viện, provider tương ứng không xuất hiện trong form.
+Docker Compose và Home Assistant App có sẵn thư viện trong image. FRESH trên Debian/Ubuntu cài thư viện Drive qua APT và tạo môi trường Python riêng trong runtime cho S3 và SMB. Host cần truy cập kho APT và PyPI.
+
+Với Standalone đã cài, chạy từ checkout có thay đổi này trong cửa sổ bảo trì. Thay đường dẫn bằng runtime hiện tại. Installer tạo snapshot và khởi động lại backend/Web UI.
+
+```bash
+sudo env NVR_INSTALL_ARCHIVE_DEPS=1 bash ./install.sh --project-dir /path/to/mini-nvr
+```
+
+Sau đó mở **Thêm đích sao lưu** và kiểm tra Google Drive, S3-compatible và SMB 3. MediaMTX và kho video tiếp tục dùng cấu hình cũ. Khi chuyển sang host mới, cài lại thư viện bằng FRESH hoặc tùy chọn trên.
 
 ### Dung lượng, phát lại và xóa
 

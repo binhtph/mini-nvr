@@ -50,7 +50,9 @@ Systemd unit, cron, compose, MediaMTX YAML và JSON runtime được tạo hoặ
 4. Trong cửa sổ bảo trì, chạy full installer bằng `sudo bash "$SOURCE_DIR/install.sh" --project-dir "$RUNTIME_DIR"`. Installer giữ maintenance lock, tạo snapshot, restart backend và recreate Web UI. MediaMTX được giữ chạy. Phiên Admin và event đang active có thể gián đoạn. Ghi lại đúng đường dẫn `Backup:` do installer in ra.
 5. Đối chiếu `VERSION`, Header/Footer, `/nvr/health`, `storageOK`, `/nvr/status`, Basic Auth, dịch vụ và cron. So mốc `StartedAt` của MediaMTX trước và sau cài. Chạy Diagnostics 1.2 Quick qua System → Diagnostics với Admin hoặc dùng `sudo bash "$RUNTIME_DIR/status.sh" --project-dir "$RUNTIME_DIR" --since 10`. Quick thụ động với stream. Chỉ dùng `--deep` khi đã duyệt việc kích hoạt OnDemand. Nghiệm thu live SD/HD, REC SD, clip EVENT HD và playback theo phạm vi đã duyệt rồi ghi riêng kết quả production. [TEST-RESULTS.md](TEST-RESULTS.md)
 
-`fresh-install.sh` dành cho host/thư mục mới. `resume-install.sh` chạy từ bundle release khi cài bị gián đoạn và bộ tệp runtime đã đủ. `restore-project.sh` giải mã vào staging mới để xem xét trước khi phục hồi riêng. Xem README để biết yêu cầu của từng chế độ.
+`fresh-install.sh` dành cho host/thư mục mới. Sau xác nhận FRESH và kiểm tra kho ghi, installer cài thư viện Drive, S3 và SMB qua APT và PyPI. Với Standalone đang chạy, dùng tùy chọn `NVR_INSTALL_ARCHIVE_DEPS=1` trong cửa sổ bảo trì để bổ sung các đích này. [Hướng dẫn cấu hình đích sao lưu](docs/ARCHIVE-STORAGE.vi.md)
+
+`resume-install.sh` chạy từ bundle release khi cài bị gián đoạn và bộ tệp runtime đã đủ. `restore-project.sh` giải mã vào staging mới để xem xét trước khi phục hồi riêng. Xem README để biết yêu cầu của từng chế độ.
 
 ## Rollback
 

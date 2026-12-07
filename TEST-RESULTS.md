@@ -1,5 +1,19 @@
 # Kiểm thử Mini NVR
 
+## Live HD qua POST · v2.9.10.1 · 07/12/2026
+
+Baseline `8a48ca5`. Lab WSL2 Linux AMD64 chạy Docker Engine và **MediaMTX 1.21.4 AMD64**. Mini NVR dùng UI và backend thật qua proxy HTTP loopback. RTSP H.264 do FFmpeg phát, tín hiệu bật/tắt sự kiện tổng hợp đi qua Event Engine với POST 15 giây. Chạy `python3 selftest-live-hd-post.py` trong môi trường có Docker, FFmpeg và Playwright Chromium.
+
+| Hạng mục | Kết quả |
+| --- | --- |
+| Live View HD qua hết POST | **PASS** · Chromium mở HLS trước sự kiện. Cùng phần tử video chạy từ 17,3 → 19,6 → 23,1 giây qua mốc hết POST. MediaMTX giữ nguyên thời điểm online của nguồn RTSP và thời điểm tạo HLS muxer. Log không ghi đóng path HD của camera đã bật tùy chọn. |
+| Đối chứng OnDemand | **PASS** · Camera thứ hai để mặc định có HD OnDemand lúc chờ. Khi hết POST, config trả về OnDemand và log MediaMTX ghi đóng path HD của camera đối chứng. |
+| REC SD, EVENT HD và Playback | **PASS** · Các segment SD nối tiếp từ trước sự kiện đến sau POST. HD ghi trong sự kiện, qua POST rồi tắt recorder. Sau thời gian bảo vệ segment cuối, FFmpeg đọc luồng VOD của Mini NVR và giải mã hết 7 segment HD, gồm segment cuối. |
+| Lưu lựa chọn và cấu hình cũ | **PASS** · Bật bằng phím Space, reload trình duyệt, nạp lại cấu hình backend và reconcile vẫn giữ lựa chọn. Tắt công tắc trả về OnDemand. `selftest-v2731.py` kiểm tra file cấu hình cũ, cả camera registry và camera YAML. |
+| Chính sách ghi và bảo vệ kho | **PASS** · Khi lab mô phỏng mount mất, ghi SD/HD bị chặn và thiết lập giữ nguồn HD vẫn được áp dụng. `selftest-v2731.py` dùng API mock để xác nhận HD chỉ PATCH `record` khi kết thúc POST, đồng thời kiểm tra Software Motion, fallback và các mode khác. |
+| Regression | **PASS** · `selftest-multisource.py`, `selftest-dynamic.py`, `selftest-config-transfer.py`, `selftest.py`, `selftest-aspect.py`, `selftest-platform.py`, `selftest-config.py`, `selftest-ui-language.py`, kiểm tra checksum UI và `git diff --check`. |
+| Môi trường bổ sung | **NOT RUN** · HAOS Supervisor/Ingress, HA1, WebRTC, camera/DVR thật và ARM64 cho bản vá này. |
+
 ## Multi-destination Backup · ứng viên cục bộ · 07/12/2026
 
 Baseline `v2.9.8`, commit `19d4bf68417b2d65b14bdaca97877b3bd9859f6a`. Kết quả dưới đây áp dụng cho diff cục bộ trên Linux AMD64, với camera, tài khoản và kho thử cô lập. Hai image lab dùng `VERSION=2.9.8` từ baseline.
@@ -106,6 +120,10 @@ Lab cục bộ dùng Mini NVR `2.9.8` từ ứng viên PR #28 và image ID `sha2
 
 - **PASS · Google Drive thật, Docker AMD64/WSL2.** Adapter ứng viên dùng phiên OAuth lab đã có và thư mục thử riêng. Hai clip tổng hợp vào `cam01/` và `cam01hd/`, 31.359 byte mỗi clip. SHA-256 đọc lại khớp `8998d5f604e2c5cece5c53d3c457afe36eb1f09e078d1db5ce63a0d812827c04`. Range 128 byte khớp clip local. Khởi tạo lại backend và thử lại giữ nguyên ID, mỗi thư mục còn đúng một clip thử.
 - Mốc nâng cấp và rollback là `v2.9.8`. CI chạy FRESH trên máy sạch và kiểm tra hủy, quota thiếu dung lượng, quota không hợp lệ và từ chối thay thế runtime đang hoạt động. Docker Compose và Supervisor dùng manifest baseline đã pin theo digest.
+
+## Kiểm thử v2.9.10.1
+
+- PASS trong container Debian 12 và Ubuntu 24.04 AMD64, cài các thư viện thật và nhận diện NAS, S3, SMB, Drive. Debian xác nhận chạy lại trình cài dependency thành công. CI kiểm thử FRESH và rollback trên VM riêng.
 
 ## Kiểm thử bản vá v2.9.10
 

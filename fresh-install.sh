@@ -78,10 +78,12 @@ fresh_host_available
 mkdir -p "$REC"
 [[ "$(findmnt -n -o TARGET -T "$REC")" == "$MOUNT" ]] || { echo 'Recording storage mount changed; retry after verifying it.'; exit 1; }
 [[ -z "$(find "$REC" -mindepth 1 -maxdepth 1 -print -quit)" ]] || { echo 'Recording directory is not empty. Choose an empty directory to avoid orphaned video or deletion by quota.'; exit 1; }
+# All service files are root-managed. Do not run from a user-writable repository on untrusted multi-user machines.
+mkdir -p "$BASE"
+chown root:root "$BASE"; chmod 700 "$BASE"
+bash "$SRC/deploy/standalone/install-archive-deps.sh" "$BASE"
 mkdir -p "$WEB/html"
 chmod 755 "$WEB/html"
-# All service files are root-managed. Do not run from a user-writable repository on untrusted multi-user machines.
-chown root:root "$BASE"; chmod 700 "$BASE"
 install -d -o root -g root -m 700 "$CONFIG" "$DEST" "$BASE/backups"
 printf 'RECORDINGS_DIR=%s\nRECORDINGS_LIMIT_GIB=%s\n' "$REC" "$HARD" > "$BASE/.env"
 printf '%s\n' "$MOUNT" > "$BASE/.storage-mount"

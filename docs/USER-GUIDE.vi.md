@@ -40,7 +40,7 @@ sudo bash fresh-install.sh --project-dir "$RUNTIME_DIR"
 
 Chọn một thư mục runtime mới, tuyệt đối, không có khoảng trắng hoặc symlink, nằm ngoài thư mục giải nén. Gõ `FRESH`, chọn kho ghi trống, hard cap và thời gian lưu. Nếu dùng ổ rời, mount ổ trước rồi nhập thư mục trống trên ổ đó. Tạo hai mật khẩu khác nhau cho viewer và Admin. Bỏ qua preset DVR nếu định thêm từng camera.
 
-FRESH kiểm tra runtime, cổng và kho ghi trước khi cài gói hoặc tạo thư mục ghi. Quota gợi ý tối đa 1 GiB trên ổ hệ thống và 20 GiB trên kho gắn riêng. Installer chừa 3 GiB trên ổ hệ thống và 2 GiB trên ổ ghi riêng. Sau khi xác nhận `FRESH` và kiểm tra quota, installer dùng APT để cài `python3-paho-mqtt` nếu Python hệ thống chưa import được Paho. Chuẩn bị quyền truy cập kho APT nếu thiếu gói. Bật và cấu hình MQTT Discovery sau khi đăng nhập Admin. [Thiết lập MQTT](INTEGRATIONS.md)
+FRESH kiểm tra runtime, cổng và kho ghi trước khi cài gói hoặc tạo thư mục ghi. Quota gợi ý tối đa 1 GiB trên ổ hệ thống và 20 GiB trên kho gắn riêng. Installer chừa 3 GiB trên ổ hệ thống và 2 GiB trên ổ ghi riêng. Sau khi xác nhận `FRESH` và kiểm tra quota, installer dùng APT để cài `python3-paho-mqtt` nếu Python hệ thống chưa import được Paho. Chuẩn bị quyền truy cập kho APT nếu thiếu gói. Bật và cấu hình MQTT Discovery sau khi đăng nhập Admin. [Thiết lập MQTT](INTEGRATIONS.md) FRESH cũng tự cài thư viện Google Drive, S3 và SMB. Chuẩn bị kết nối APT và PyPI. [Đích sao lưu](ARCHIVE-STORAGE.vi.md)
 
 Mở `http://<may-nvr>:8088` trong trình duyệt. Đăng nhập hộp thoại bằng tên `viewer` và mật khẩu viewer. Chọn **Đăng nhập Admin (Admin Login)** trên thanh trên cùng và nhập mật khẩu Mini NVR Admin để thay đổi cấu hình.
 
@@ -85,6 +85,8 @@ Catalog và test Supervisor được theo dõi theo từng phiên bản. Nếu p
 
 1. Trong **Ghi hình (Recording) → Quản lý ghi hình (Recording Management)**, chọn mode **SD** cho camera, nhấn **Áp dụng (Apply)** và xác nhận quyền Admin khi được yêu cầu. UI phải báo `REC SD` khi luồng SD đang ghi. Kiểm tra **Lưu trữ (Storage)** báo kho đã mount.
 2. Nếu cần SD liên tục cùng HD khi có sự kiện, mở **Ghi hình theo sự kiện (Unified Event Recording)** trong cùng tab. Tạo nguồn **Phát hiện chuyển động phần mềm (Software Motion)**, ánh xạ `cam01=SD` với ID thật, bật và lưu nguồn. Xác nhận provider sẵn sàng (`EVT RDY`), rồi chọn mode **SD + Event HD** (`SD_EVENT_HD`). Khi có sự kiện, kiểm tra ghi SD và HD cùng hoạt động. Chọn **Event HD** (`EVENT_HD`) nếu chỉ cần HD theo sự kiện. Nguồn chưa sẵn sàng có thể fallback sang SD.
+
+   Trong **Cấu hình → Camera**, bật **Giữ kết nối luồng HD** ở dòng camera nếu muốn giữ nguồn HD trong lúc chờ, khi có sự kiện và sau POST. Tùy chọn mặc định tắt và chỉ có tác dụng với **SD + Event HD**. Camera hoặc DVR vẫn gửi luồng HD khi không có người xem, nên tốn thêm băng thông. Ghi HD vẫn kết thúc theo POST, còn SD vẫn ghi liên tục nếu kho ghi an toàn. Tắt công tắc để trở về OnDemand.
 3. Chờ segment đầu đóng, thường khoảng một phút. Nếu bản ghi còn chờ (**Pending**), đợi và làm mới timeline. Mở **Phát lại (Playback)**, chọn camera, ngày/giờ, chọn **SD** nếu bạn ghi SD hoặc **HD** cho đoạn sự kiện. Chọn đoạn sẵn sàng trên timeline hoặc danh sách segment. Dùng **MP4 Range** để phát segment gốc hoặc **Phát HLS (Play HLS)** để xem qua các segment.
 4. Trong cùng phần Playback, dùng nút tải của segment đã chọn. Dùng **Tải MP4 + AAC (tương thích)** khi cần remux audio sang AAC. Mở tệp tải về để kiểm tra. Chọn **Auto** nếu muốn Mini NVR ưu tiên HD tại thời điểm có bản ghi và dùng SD ở các đoạn còn lại.
 

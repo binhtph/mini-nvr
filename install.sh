@@ -78,6 +78,15 @@ fi
 # The project holds root-executed code and credentials. All ancestors must be trusted.
 # All project ancestors must belong to trusted administrators.
 chown root:root "$BASE"; chmod 700 "$BASE"
+if [[ ${NVR_INSTALL_ARCHIVE_DEPS:-0} == 1 ]]; then
+  bash "$SRC/deploy/standalone/install-archive-deps.sh" "$BASE"
+fi
+backend_python=/usr/bin/python3
+if [[ -e "$BASE/archive-python" || -L "$BASE/archive-python" ]]; then
+  [[ ! -L "$BASE/archive-python" && "$(stat -c '%u:%a' -- "$BASE/archive-python")" == 0:700 &&
+     -x "$BASE/archive-python/bin/python3" ]] || { echo 'Invalid archive-python environment' >&2; exit 1; }
+  backend_python=$BASE/archive-python/bin/python3
+fi
 install -d -o root -g root -m 700 "$BACKUPS" "$CONFIG" "$DEST" "$BASE/system"
 
 BACKUP=$(mktemp -d "$BACKUPS/$(date +%Y%m%d-%H%M%S)-XXXXXX")
@@ -157,7 +166,7 @@ RequiresMountsFor=$REC
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/python3 $DEST/server.py --config $CONFIG/mini-nvr.json
+ExecStart=$backend_python $DEST/server.py --config $CONFIG/mini-nvr.json
 Restart=on-failure
 RestartSec=3
 User=root
