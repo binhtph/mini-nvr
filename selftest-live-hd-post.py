@@ -280,7 +280,9 @@ pathDefaults:
 paths:
   test_pattern:
 """)
+        # Keep files under /video owned by the invoking user so the fixture can clean up.
         container = run('docker', 'run', '--detach', '--rm',
+                        '--user', f'{os.getuid()}:{os.getgid()}',
                         '-p', '127.0.0.1::9997', '-p', '127.0.0.1::8554', '-p', '127.0.0.1::8888',
                         '-v', f'{config}:/mediamtx.yml:ro', '-v', f'{root / "video"}:/video',
                         'bluenviron/mediamtx:1.21.4')
