@@ -1,5 +1,17 @@
 # Kiểm thử Mini NVR
 
+## URI chuyển hướng Google Drive · v2.9.10.2
+
+Baseline `64fa0cd` (v2.9.10.1). Kiểm tra trên WSL2 Linux AMD64 với Chromium và dữ liệu tổng hợp.
+
+| Hạng mục | Kết quả |
+| --- | --- |
+| Đích mới trên LAN | **PASS** · Tên ngắn và IP LAN có hướng dẫn trong UI. URI IP bị chặn khi lưu, JSON có nhiều URI không rõ lựa chọn yêu cầu chọn tay. JSON có một URI hợp lệ tự điền. |
+| HTTPS trực tiếp và loopback | **PASS** · Điền đúng URI với hostname, cổng tùy chỉnh, tiền tố reverse proxy, localhost và IPv6 loopback. Khi trang đang dùng HTTP, JSON có một URI đăng ký trùng hostname được ưu tiên. Cấp quyền giả lập mở được từ đúng origin. Bắt đầu từ origin khác hiển thị đúng địa chỉ cần mở, không tạo phiên OAuth. |
+| HA Ingress | **PASS** · Fixture Chromium gợi ý relay HTTPS dưới `/local/`, từ chối URI trỏ thẳng vào Ingress, giữ hành vi callback cùng origin và cookie. |
+| Dữ liệu và giao diện | **PASS** · Đích đã lưu giữ URI, nhập JSON giữ secret ngoài Web Storage, VI/EN và regressions quản lý đích. `selftest-ui-archives.py`, `selftest-archive-destinations.py`, `selftest-config-transfer.py`, checksum UI và kiểm tra cú pháp. |
+| Phạm vi chưa kiểm tại lab cục bộ | **NOT RUN** · OAuth consent trên tài khoản Google thật và HA1 production. Kết quả Supervisor và build phát hành ghi riêng theo workflow của tag. |
+
 ## Live HD qua POST · v2.9.10.1 · 07/12/2026
 
 Baseline `8a48ca5`. Lab WSL2 Linux AMD64 chạy Docker Engine và **MediaMTX 1.21.4 AMD64**. Mini NVR dùng UI và backend thật qua proxy HTTP loopback. RTSP H.264 do FFmpeg phát, tín hiệu bật/tắt sự kiện tổng hợp đi qua Event Engine với POST 15 giây. Chạy `python3 selftest-live-hd-post.py` trong môi trường có Docker, FFmpeg và Playwright Chromium.

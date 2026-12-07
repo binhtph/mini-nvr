@@ -116,8 +116,8 @@ with sync_playwright() as playwright:
         page=browser.new_page(viewport={'width':width,'height':844})
         errors=[]
         page.on('pageerror',lambda error:errors.append(str(error)))
-        page.route('http://nvr.test/**',mock)
-        page.goto('http://nvr.test/')
+        page.route('http://localhost:8088/**',mock)
+        page.goto('http://localhost:8088/')
         expect(page.locator('#adminSession')).to_have_attribute('data-active','1')
         assert page.locator('[data-heading-icon]').count()==38
         assert page.evaluate("""Array.from(document.querySelectorAll('h2,h3,h4,summary'))
@@ -341,10 +341,11 @@ with sync_playwright() as playwright:
         expect(form.locator('input[name=folderId]')).to_have_value('fixture_folder')
         assert not writes,writes
 
-        client['redirect_uris']=['https://nvr-fixture.example.invalid/nvr/archive/oauth',
-                                 'https://other-fixture.example.invalid/ingress/example/nvr/archive/oauth']
+        client['redirect_uris']=['https://nvr-fixture.example.com/nvr/archive/oauth',
+                                 'https://other-fixture.example.com/ingress/example/nvr/archive/oauth']
         upload(json.dumps({'web':client}).encode())
-        expect(form.locator('input[name=redirectUri]')).to_have_value('')
+        expect(form.locator('input[name=redirectUri]')).to_have_value('http://localhost:8088/nvr/archive/oauth')
+        form.locator('input[name=redirectUri]').fill('')
         form.get_by_role('button',name='Lưu cấu hình').click()
         expect(editor.get_by_text('Nhập hoặc chọn URI chuyển hướng trước khi lưu.',exact=True)).to_be_visible()
         assert not writes,writes
@@ -402,7 +403,10 @@ with sync_playwright() as playwright:
         ('http://localhost:32770/','http://localhost:32770/nvr/archive/oauth'),
         ('http://[::1]:8088/','http://[::1]:8088/nvr/archive/oauth'),
         ('http://nvr.example.com/',''),
+        ('http://nvr-lan:8088/',''),
+        ('http://192.0.2.10:8088/',''),
         ('https://192.0.2.10/',''),
+        ('https://192.0.2.10/api/hassio_ingress/fixture-session/',''),
         ('https://ha.example.com/api/hassio_ingress/fixture-session/',
          'https://ha.example.com/local/mini-nvr-drive-oauth.html'),
     ):
@@ -424,6 +428,10 @@ with sync_playwright() as playwright:
         editor.locator('.archive-destination > summary').filter(has_text='Drive fixture').click()
         editor.get_by_text('Cấu hình OAuth',exact=True).click()
         expect(editor.locator('input[name=redirectUri]')).to_have_value('http://localhost:8088/nvr/archive/oauth')
+        if '/api/hassio_ingress/' not in url:
+            editor.locator('.archive-drive-connect').click()
+            expect(editor.get_by_text('Mở lại Mini NVR tại địa chỉ sau để kết nối Google Drive. http://localhost:8088/',exact=True)).to_be_visible()
+            assert 'archive-oauth' not in loads and len(page.context.pages)==1
         if '/api/hassio_ingress/' in url:
             download=editor.get_by_role('link',name='Tải tệp callback Drive')
             expect(download).to_have_attribute('href',urlsplit(url).path+'nvr/archive/drive-oauth-file')
@@ -454,10 +462,41 @@ with sync_playwright() as playwright:
             editor.get_by_role('button',name='Lưu cấu hình').click()
             expect(editor.get_by_role('status').filter(has_text=warning)).to_have_count(2)
             assert 'archive-save' not in loads
-            client['redirect_uris'].append(expected)
-            import_client()
-            expect(callback).to_have_value(expected)
-            expect(editor.locator('.archive-oauth-result')).to_contain_text('Đã đọc cấu hình OAuth')
+            if expected:
+                client['redirect_uris'].append(expected)
+                import_client()
+                expect(callback).to_have_value(expected)
+                expect(editor.locator('.archive-oauth-result')).to_contain_text('Đã đọc cấu hình OAuth')
+        elif not expected:
+            file=editor.get_by_label('Nhập cấu hình OAuth từ JSON')
+            client={'client_id':'test-web.apps.googleusercontent.com','client_secret':'synthetic-secret'}
+            registered='https://nvr.example.com:9443/gateway/nvr/nvr/archive/oauth'
+            another='https://another.example.com/nvr/archive/oauth'
+
+            def import_direct(uris):
+                client['redirect_uris']=uris
+                file.set_input_files({'name':'oauth-fake.json','mimeType':'application/json',
+                                      'buffer':json.dumps({'web':client}).encode()})
+
+            expect(editor.get_by_text('Google không chấp nhận callback từ địa chỉ LAN',exact=False)).to_be_visible()
+            editor.locator('select[name=kind]').select_option('nas')
+            editor.locator('select[name=kind]').select_option('drive')
+            expect(callback).to_have_value('')
+            callback.fill('https://192.0.2.10/nvr/archive/oauth')
+            editor.get_by_label('Tên đích').fill('Fixture')
+            editor.get_by_role('button',name='Lưu cấu hình').click()
+            expect(editor.get_by_text('URI chuyển hướng cần dùng tên miền HTTPS',exact=False)).to_be_visible()
+            assert 'archive-save' not in loads
+            callback.fill('')
+            import_direct([registered,another])
+            if urlsplit(url).hostname=='nvr.example.com':
+                expect(callback).to_have_value(registered)
+            else:
+                expect(callback).to_have_value('')
+                editor.get_by_label('Chọn URI đã đăng ký').select_option(registered)
+                expect(callback).to_have_value(registered)
+            import_direct(['https://192.0.2.10/nvr/archive/oauth',another])
+            expect(callback).to_have_value(another)
         elif url.startswith('https://nvr.example.com:'):
             file=editor.get_by_label('Nhập cấu hình OAuth từ JSON')
             other='https://other.example.com/nvr/archive/oauth'

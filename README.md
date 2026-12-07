@@ -1,4 +1,4 @@
-# Mini NVR v2.9.10.1
+# Mini NVR v2.9.10.2
 
 Sao lưu video ra nhiều đích NAS, SMB 3, S3-compatible và Google Drive. Phát lại bản sao từ xa ngay trong Mini NVR. Đích bắt buộc giữ clip cục bộ đến khi các bản sao cần thiết đã được xác minh.
 
