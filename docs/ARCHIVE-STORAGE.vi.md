@@ -40,12 +40,25 @@ Một OAuth client kiểu Web có thể chứa nhiều URI. Thay các hostname m
 |---|---|
 | Standalone qua HTTPS | `https://nvr-standalone.example.net/nvr/archive/oauth` |
 | Docker qua HTTPS | `https://nvr-docker.example.net/nvr/archive/oauth` |
+| Home Assistant App qua Ingress | `https://ha.example.net:8123/local/mini-nvr-drive-oauth.html` |
 | Home Assistant App qua reverse proxy HTTPS | `https://nvr-ha.example.net/nvr/archive/oauth` |
 | Lab chạy trên chính máy có trình duyệt | `http://localhost:32770/nvr/archive/oauth` |
 
 Google so khớp scheme, hostname, cổng, đường dẫn, chữ hoa/thường và dấu gạch chéo cuối URI. Dùng HTTPS với hostname hợp lệ. Loopback như `localhost` có ngoại lệ cho HTTP. Khi thêm đích mới, Mini NVR gợi ý callback từ hostname HTTPS hoặc localhost đang mở, gồm cổng và prefix nếu có. Đối chiếu gợi ý với **Authorized redirect URIs** trong Google Cloud. [Quy tắc redirect URI](https://support.google.com/cloud/answer/15549257)
 
-Với HA Ingress theo phiên, dùng HTTPS reverse proxy có xác thực đến listener trực tiếp của Mini NVR App. Mở đúng hostname đó, đăng nhập Mini NVR Admin rồi bắt đầu cấp quyền ở cùng địa chỉ để callback mang đúng cookie của phiên. Có thể tiếp tục dùng Ingress để phát video. Mỗi máy cấp quyền riêng bằng trình duyệt, kể cả khi dùng chung client và tài khoản Drive. [Google OAuth cho ứng dụng web](https://developers.google.com/identity/protocols/oauth2/web-server)
+#### Kết nối Google Drive từ HA Ingress
+
+Home Assistant đặt cookie Ingress là `SameSite=Strict`. Khi Google chuyển hướng thẳng vào `/api/hassio_ingress/…/nvr/archive/oauth`, trình duyệt không gửi cookie đó và Supervisor trả **401 Unauthorized**. Trang callback trong `/local/` nhận mã từ Google rồi gửi mã bằng một yêu cầu cùng nguồn về đúng phiên Mini NVR. [Cookie Ingress](https://github.com/home-assistant/frontend/blob/dev/src/data/hassio/ingress.ts)
+
+1. Chép [mini-nvr-drive-oauth.html](../deploy/haos/mini-nvr-drive-oauth.html) vào thư mục `www` bên trong thư mục cấu hình Home Assistant. Nếu vừa tạo thư mục `www`, khởi động lại Home Assistant Core để bật `/local/`. Chỉ đặt tệp HTML tĩnh ở đây. Giữ JSON OAuth và mật khẩu ngoài `www`. [Tệp tĩnh của Home Assistant](https://www.home-assistant.io/integrations/http/#hosting-files)
+2. Thêm địa chỉ HTTPS chính xác của trang vào **Authorized redirect URIs** trên OAuth Web client. Giữ cổng nếu có. Ví dụ `https://ha.example.net:8123/local/mini-nvr-drive-oauth.html`. Trong đích Drive đã lưu, thay **URI chuyển hướng OAuth** bằng địa chỉ này và lưu.
+3. Mở **Mini NVR** từ thanh bên Home Assistant tại cùng địa chỉ HTTPS. Đăng nhập Mini NVR Admin, giữ tab Home Assistant mở và bấm **Kết nối Google Drive**. Khi cửa sổ cấp quyền hiện **Drive connected**, quay lại Mini NVR và bấm **Làm mới danh sách đích**. Cổng web trực tiếp của Mini NVR có thể để tắt.
+
+#### Kết nối qua cổng web trực tiếp
+
+1. Trong phần **Configuration** của Mini NVR App, bật `direct_web: true`, đặt `viewer_password`, bật cổng host cho `8088/tcp` trong **Network**, rồi lưu và khởi động lại App. [Mini NVR App](HOME-ASSISTANT.md)
+2. Trỏ reverse proxy HTTPS có xác thực đến cổng trực tiếp đó. Giữ cổng backend trong LAN/VPN và giữ xác thực Viewer. Ví dụ, nếu mở Mini NVR tại `https://nvr-ha.example.net/`, thêm `https://nvr-ha.example.net/nvr/archive/oauth` vào **Authorized redirect URIs** của cùng OAuth client. Dùng URI này cho đích Drive đã lưu. Có thể nhập trực tiếp hoặc tải lại JSON sau khi cập nhật URI trong Google Cloud. [Google OAuth cho ứng dụng web](https://developers.google.com/identity/protocols/oauth2/web-server)
+3. Mở Mini NVR qua đúng địa chỉ HTTPS đã đăng ký, đăng nhập Viewer và Mini NVR Admin rồi bấm **Kết nối Google Drive** để bắt đầu lần cấp quyền mới. Khi đã kết nối, có thể quay lại Ingress để dùng Mini NVR. Mỗi máy cấp quyền riêng, kể cả khi dùng chung client và tài khoản Drive.
 
 #### Vận hành lâu dài với External
 

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Mini NVR · Google Drive</title>
+<h1>Mini NVR · Google Drive</h1>
+<p id="mini-nvr-drive-relay" role="status">Completing authorization…</p>
+<script>
+'use strict';
+async function completeAuthorization() {
+    const message = document.getElementById('mini-nvr-drive-relay');
+    const params = new URLSearchParams(location.search);
+    history.replaceState(null, '', location.pathname);
+    try {
+        const state = params.get('state') || '';
+        const code = params.get('code') || '';
+        if (!/^[A-Za-z0-9_-]{43}$/.test(state)) throw new Error();
+        const key = 'mini-nvr-drive:' + state;
+        const callback = sessionStorage.getItem(key) || '';
+        sessionStorage.removeItem(key);
+        if (params.has('error') || !code || code.length > 4096 ||
+            !/^\/api\/hassio_ingress\/[A-Za-z0-9_-]+\/nvr\/archive\/oauth$/.test(callback)) throw new Error();
+        const response = await fetch(callback, {
+            method: 'POST',
+            credentials: 'same-origin',
+            redirect: 'error',
+            headers: {'Content-Type': 'application/json', 'X-NVR-Action': '1'},
+            body: JSON.stringify({state, code}),
+        });
+        if (!response.ok || (await response.json()).ok !== true) throw new Error();
+        message.textContent = 'Drive connected. Return to Mini NVR and refresh archive settings.';
+    } catch {
+        message.textContent = 'Drive connection failed. Return to Mini NVR and reconnect from the same Home Assistant address.';
+    }
+}
+completeAuthorization();
+</script>
+</html>

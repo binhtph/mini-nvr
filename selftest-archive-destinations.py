@@ -55,7 +55,8 @@ def test_oauth(root):
     nvr=SimpleNamespace(state=root,cams=['cam01'],lock=threading.RLock())
     ops=Advanced(nvr,None,atomic_json)
     original={'kind':'drive','label':'Test Drive','clientId':'fixture.apps.googleusercontent.com',
-              'clientSecret':'client-fixture','redirectUri':'https://nvr.example.invalid/nvr/archive/oauth'}
+              'clientSecret':'client-fixture','redirectUri':'https://nvr.example.invalid/gateway/nvr/archive/oauth'}
+    ingress='https://ha.example.invalid/api/hassio_ingress/fixture/nvr/archive/oauth'
 
     class FakeFlow:
         code_verifier='fixture-verifier'
@@ -101,6 +102,12 @@ def test_oauth(root):
          patch('nvr_features.archive_drive.oauth_flow',return_value=FakeFlow()), \
          patch('nvr_features.archive_drive.Drive.account',return_value={'user':{'permissionId':'lab','emailAddress':'fixture@example.invalid'}}), \
          patch('nvr_features.archive_drive.Drive.request',autospec=True,side_effect=drive_request):
+        try:
+            ops.archive.save_target('',dict(original,redirectUri=ingress))
+        except ValueError as error:
+            assert 'Home Assistant Drive callback page' in str(error)
+        else:
+            raise AssertionError('Saved an HA Ingress callback')
         name=ops.archive.save_target('',original)['id']
         try:
             authorize(lambda session:False)
@@ -128,8 +135,21 @@ def test_oauth(root):
         assert 'client-fixture' not in ops.path.read_text()
         assert not target['backup_enabled']
         ops.archive.change_state(name,'archive-resume')
+        # A callback saved by v2.9.9 remains editable and retains its verified copies.
+        cfg=ops.config()
+        cfg['archives'][name]['redirectUri']=ingress
+        ops.save(ops.path,cfg)
+        try:
+            authorize()
+        except ValueError as error:
+            assert 'Home Assistant Drive callback page' in str(error)
+        else:
+            raise AssertionError('Started OAuth against a saved HA Ingress callback')
+        assert not ops.archive.flows
+        ops.archive.save_target(name,dict(original,clientSecret='',redirectUri=ingress))
         ops.archive.save_target(name,dict(original,clientSecret='',folderId=''))
         target=ops.config()['archives'][name]
+        assert target['redirectUri']==original['redirectUri']
         assert target['backup_enabled']
         assert storage_identity(target)==identity and target['folderId']=='folder123'
         assert ops.archive.secrets()[target['credentialRef']]['refreshToken']=='refresh-fixture'
@@ -138,6 +158,41 @@ def test_oauth(root):
         assert 'refreshToken' not in ops.archive.secrets()[target['credentialRef']]
         authorize()
         assert storage_identity(ops.config()['archives'][name])==identity
+        relay_uri='https://ha.example.invalid/local/mini-nvr-drive-oauth.html'
+        ops.archive.save_target(name,dict(original,clientSecret='',redirectUri=relay_uri))
+        grant=ops.archive.oauth_start(name,'active-session')
+        state=parse_qs(urlsplit(grant['authorizationUrl']).query)['state'][0]
+        nvr.advanced=ops
+        nvr.admin_session=lambda session:session in ('active-session','another-admin')
+        with Server(('127.0.0.1',0),Handler) as httpd:
+            httpd.nvr=nvr
+            worker=threading.Thread(target=httpd.serve_forever,daemon=True)
+            worker.start()
+            try:
+                def finish(session,origin='https://ha.example.invalid',browser=grant['_oauthCookie']):
+                    conn=HTTPConnection('127.0.0.1',httpd.server_port,timeout=3)
+                    try:
+                        conn.request('POST','/nvr/archive/oauth',json.dumps({'state':state,'code':'once'}),{
+                            'Host':'ha.example.invalid','Origin':origin,'Content-Type':'application/json',
+                            'X-NVR-Action':'1','Cookie':f'nvr_admin={session}; nvr_archive_oauth={browser}',
+                        })
+                        response=conn.getresponse()
+                        response.read()
+                        return response.status
+                    finally:
+                        conn.close()
+
+                assert finish('active-session',origin='https://other.example.invalid')==403
+                assert finish('logged-out')==403
+                assert finish('another-admin')==400
+                assert finish('active-session',browser='different-browser')==400
+                assert finish('active-session')==200
+                assert finish('active-session')==400
+            finally:
+                httpd.shutdown()
+                worker.join()
+        assert storage_identity(ops.config()['archives'][name])==identity
+        ops.archive.save_target(name,dict(original,clientSecret=''))
         folders.clear()
         try:
             authorize()

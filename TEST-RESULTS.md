@@ -107,6 +107,25 @@ Lab cục bộ dùng Mini NVR `2.9.8` từ ứng viên PR #28 và image ID `sha2
 - **PASS · Google Drive thật, Docker AMD64/WSL2.** Adapter ứng viên dùng phiên OAuth lab đã có và thư mục thử riêng. Hai clip tổng hợp vào `cam01/` và `cam01hd/`, 31.359 byte mỗi clip. SHA-256 đọc lại khớp `8998d5f604e2c5cece5c53d3c457afe36eb1f09e078d1db5ce63a0d812827c04`. Range 128 byte khớp clip local. Khởi tạo lại backend và thử lại giữ nguyên ID, mỗi thư mục còn đúng một clip thử.
 - Mốc nâng cấp và rollback là `v2.9.8`. CI chạy FRESH trên máy sạch và kiểm tra hủy, quota thiếu dung lượng, quota không hợp lệ và từ chối thay thế runtime đang hoạt động. Docker Compose và Supervisor dùng manifest baseline đã pin theo digest.
 
+## Kiểm thử bản vá v2.9.10
+
+### Hậu kiểm v2.9.9 · Callback Google Drive trên HAOS
+
+Thay đổi cục bộ trên baseline `db5d7c2`. Các bài fixture kiểm tra bản vá. Kết quả HAOS do chủ dự án xác nhận trên bản đã cài.
+
+- **PASS · WSL2 AMD64, Python** — `python3 selftest-archive-destinations.py` xác nhận callback qua `/local/` giữ định danh đích và thư mục hiện có. API từ chối Origin khác, phiên Admin hết hiệu lực, Admin khác phiên khởi tạo, cookie trình duyệt sai và dùng lại mã. Luồng OAuth trực tiếp vẫn qua regression với Drive giả lập.
+- **PASS · WSL2 AMD64, Chromium** — `python selftest-ui-archives.py` mô phỏng Ingress trong iframe với cookie `SameSite=Strict`. Trang `/local/` thực hiện callback cùng nguồn có cookie Ingress, xóa query khỏi thanh địa chỉ và chỉ gửi mã một lần. Nhập JSON bỏ URI Ingress cũ và gợi ý callback mới.
+- **FAIL · HAOS thật, HA Ingress** — Google chuyển hướng về callback qua Ingress và Supervisor trả `401 Unauthorized`.
+- **PASS · HAOS thật, Nginx Proxy Manager** — ngày 07/12/2026, chủ dự án xác nhận callback HTTPS cố định qua proxy tới cổng web trực tiếp `8088` trả `Drive connected`. Biên bản đã ẩn hostname và tham số OAuth. Kiến trúc VM chưa được xác nhận trong lần kiểm tra này.
+- **NOT RUN · HAOS thật với bản vá Ingress** — cài ứng viên trên lab, đặt HTML trong `www`, đăng ký URL HTTPS `/local/mini-nvr-drive-oauth.html` và xác nhận cấp quyền Google thật khi mở Mini NVR từ sidebar.
+- **NOT RUN · HAOS thật sau khi kết nối** — sao lưu clip mới, đối chiếu SHA-256 và phát lại từ Drive.
+
+### Bản vá cục bộ · Sao lưu cấu hình chuyển host và hộp thoại Admin
+
+- **PASS · WSL2 AMD64, hai runtime cô lập** — `python3 selftest-config-transfer.py` kiểm tra xuất/nhập AES-GCM với đích NAS/S3/SMB/Drive, token Drive, MQTT Discovery, MQTT Event Provider, thông báo, retention và ảnh sự kiện. Fixture xác minh giữ mật khẩu Admin của host đích, đọc gói v1, từ chối sai mật khẩu, giữ nhóm tích hợp sẵn có và yêu cầu Storage Guard đã chuẩn bị cho đích bắt buộc. MediaMTX và nhà cung cấp từ xa được giả lập.
+- **PASS · WSL2 AMD64, Mosquitto loopback** — `python selftest-discovery.py` chạy MQTT thường và TLS, xác minh công bố Discovery và dọn retained topic. **PASS · Chromium** — `python selftest-ui-archives.py` xác minh hiện/ẩn mật khẩu bằng chuột và bàn phím, hủy không gửi mật khẩu và Enter đăng nhập.
+- **NOT RUN · Chuyển sang HAOS hoặc host production** — chưa nhập thử gói mới với broker, NAS, S3, SMB hay tài khoản Drive thật trên host đích.
+
 ## Nghiệm thu v2.9.8
 
 Baseline phát hành `v2.9.7`. Regression của mã vá trên `e2a97c3` đạt 8/8 job. Dò ONVIF đã qua lab Linux với giới hạn systemd và camera tổng hợp. Bài cài Paho trên Ubuntu 24.04 AMD64 dùng APT thật đạt các nhánh xác nhận, hủy, có sẵn thư viện và lỗi APT. [CI mã vá](https://github.com/binhtph/mini-nvr/actions/runs/47503862246) · [ONVIF](https://github.com/binhtph/mini-nvr/pull/25) · [FRESH](https://github.com/binhtph/mini-nvr/pull/26)

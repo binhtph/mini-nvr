@@ -138,6 +138,21 @@ class Discovery:
             return {k: cfg.get(k) for k in ('enabled', 'host', 'port', 'username', 'id')} | {
                 'tls': cfg.get('tls', True), 'passwordSet': bool(cfg.get('password')), 'status': status}
 
+    @staticmethod
+    def broker_settings(host, port, tls, username, password):
+        if type(tls) is not bool:
+            raise ValueError('Invalid MQTT TLS setting')
+        if not isinstance(host, str) or not re.fullmatch(r'[A-Za-z0-9.:-]{1,253}', host):
+            raise ValueError('Invalid broker host')
+        if type(port) is not int or not 1 <= port <= 65535:
+            raise ValueError('Invalid broker port')
+        if (not isinstance(username, str) or len(username) > 256 or
+                not isinstance(password, str) or len(password) > 2048):
+            raise ValueError('Invalid MQTT credentials')
+        if password in ('••••', '********'):
+            raise ValueError('Enter a new password')
+        return dict(host=host, port=port, tls=tls, username=username, password=password)
+
     def configure(self, data):
         with self.lock:
             cfg = self.config()
@@ -147,26 +162,17 @@ class Discovery:
                 host = data.get('host', cfg.get('host', ''))
                 saved_tls = cfg.get('tls', True)
                 tls = data.get('tls', saved_tls)
-                if type(tls) is not bool:
-                    raise ValueError('Invalid MQTT TLS setting')
                 port = data.get('port', cfg.get('port', 8883 if tls else 1883))
-                if not isinstance(host, str) or not re.fullmatch(r'[A-Za-z0-9.:-]{1,253}', host):
-                    raise ValueError('Invalid broker host')
-                if type(port) is not int or not 1 <= port <= 65535:
-                    raise ValueError('Invalid broker port')
                 if self.ledger.exists() and (host, port, tls) != (cfg.get('host'), cfg.get('port'), saved_tls):
                     raise ValueError('Disable discovery and wait for retained cleanup before changing broker or TLS')
                 password = data.get('password', '')
                 clear = data.get('clearPassword', False)
                 if not isinstance(password, str) or type(clear) is not bool or (clear and password):
                     raise ValueError('Invalid password action')
-                if password in ('••••', '********'):
-                    raise ValueError('Enter a new password')
                 username = data.get('username', cfg.get('username', ''))
-                if not isinstance(username, str) or len(username) > 256 or len(password) > 2048:
-                    raise ValueError('Invalid MQTT credentials')
-                cfg.update(enabled=True, host=host, port=port, tls=tls, username=username,
-                           password='' if clear else password or cfg.get('password', ''))
+                cfg.update(self.broker_settings(host, port, tls, username,
+                                                '' if clear else password or cfg.get('password', '')))
+                cfg['enabled'] = True
                 cfg.setdefault('id', uuid.uuid4().hex)
             elif data.get('enabled') is False:
                 return

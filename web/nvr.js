@@ -330,7 +330,6 @@ Sửa camera|Edit camera
 Kênh|Channel
 RTSP SD mới|New SD RTSP URL
 RTSP HD mới|New HD RTSP URL
-Xuất camera, RTSP credentials, ISAPI sources + credentials, recording mode, tỷ lệ hiển thị và quota bằng AES-256-GCM. Nguồn ISAPI import vào host mới được tắt cho đến khi bật lại. Không chứa lịch sử event, video, mật khẩu Web UI, admin hash hay thông số mount/storage vật lý. Giữ mật khẩu backup riêng biệt. Import ưu tiên host trống; trên host đã có camera chỉ merge các ID có cùng nguồn, không hạ quota hiện hành.|Export cameras, RTSP and ISAPI credentials, recording modes, display ratios and quotas using AES-256-GCM. Imported ISAPI sources start disabled on a new host. The export excludes event history, video, web passwords, Admin hashes and storage mounts. Keep the password separately. Imports on an existing host merge matching sources without lowering quotas.
 Mật khẩu mã hóa backup|Backup encryption password
 Chọn file backup|Select backup file
 Import có thể bật ghi SD/HD theo cấu hình được lưu và quota có thể dọn video. Kiểm tra băng thông và dung lượng trước khi xác nhận.|Import can enable saved SD/HD recording modes and quotas can remove video. Check bandwidth and capacity before confirming.
@@ -516,10 +515,16 @@ Copy URL mẫu {0}|Copy sample {0} URL
 Đang kiểm tra {0} (tối đa 25s)...|Checking {0} (up to 25s)…
 Không có track audio|No audio track
 Mật khẩu backup tối thiểu 12 ký tự.|Backup password must be at least 12 characters.
+Hiện mật khẩu|Show password
+Ẩn mật khẩu|Hide password
+Gói mã hóa lưu camera, nguồn sự kiện, MQTT Discovery, đích sao lưu video, thông báo, retention và ảnh sự kiện. Khi chuyển máy, kiểm tra lại đường dẫn, broker và đích sao lưu trước khi bật tác vụ. Hãy sao lưu video riêng và dùng mật khẩu Admin, Viewer của host đích.|The encrypted backup saves cameras, event sources, MQTT Discovery, video backup destinations, notifications, retention and event snapshot settings. When moving hosts, verify paths, the broker and backup destinations before enabling jobs. Back up video separately and use the Admin and Viewer passwords of the target host.
 Backup đã được mã hóa. Lưu file và mật khẩu ở hai nơi an toàn.|Backup encrypted. Keep the file and password in separate secure locations.
 Chọn backup hợp lệ (<500 KB) và mật khẩu.|Select a valid backup (<500 KB) and enter the password.
 RESTORE cấu hình? Có thể bật ghi HD, thay đổi mode và quota. Chỉ merge ID cùng nguồn; dùng registry trống cho host mới.|Restore configuration? This may enable HD recording and change modes or quotas. Only IDs with matching sources merge. Use an empty registry for a new host.
-Đã import {0} nguồn ISAPI (disabled), {1} nguồn bỏ qua vì host đã có cấu hình{2}|Imported {0} disabled ISAPI sources. Skipped {1} sources because the host already has settings{2}
+Đã khôi phục {0} camera, {1} nguồn sự kiện (tạm tắt), {2} đích sao lưu, {3} đích thông báo và {4} quy tắc retention.|Restored {0} cameras, {1} event sources (disabled), {2} backup destinations, {3} notification targets and {4} retention rules.
+Bỏ qua {0} mục tích hợp đã có cấu hình trên host đích.|Skipped {0} integration items already configured on the target host.
+MQTT Discovery đã khôi phục ở trạng thái tắt.|MQTT Discovery restored in the disabled state.
+Cấu hình ảnh sự kiện đã khôi phục.|Event snapshot settings restored.
 Mật khẩu mới tối thiểu 10 ký tự và phải trùng.|New passwords must match and contain at least 10 characters.
 Đã đổi mật khẩu quản trị. Các phiên Admin cũ đã bị khóa.|Admin password changed. Previous sessions have been locked.
 Chưa phản hồi|No response
@@ -652,6 +657,8 @@ Delete mode|Cách xóa
 All cameras|Tất cả camera
 Archive source unavailable|Không đọc được nguồn sao lưu
 Operation unavailable. Check destination, mount and private settings.|Không thực hiện được. Kiểm tra đích, điểm gắn và cấu hình riêng.
+Use the Home Assistant Drive callback page under /local/ or connect from the direct Mini NVR address.|Dùng trang callback Drive trong /local/ của Home Assistant hoặc kết nối từ địa chỉ Mini NVR trực tiếp.
+Install mini-nvr-drive-oauth.html in Home Assistant config/www and register its HTTPS URL in Google Cloud.|Chép mini-nvr-drive-oauth.html vào config/www của Home Assistant và đăng ký URL HTTPS của tệp trong Google Cloud.
 Confirm removal from backup history|Xác nhận xóa tác vụ khỏi lịch sử sao lưu
 LAN interface|Giao diện LAN
 ONVIF devices|Thiết bị ONVIF
@@ -987,6 +994,11 @@ function percent(n,d){return d?Math.max(0,Math.min(100,n/d*100)):0;}
 function notice(s,bad=false){$('notice').hidden=!s;$('notice').textContent=s;$('notice').className=bad?'bad':'';}
 async function api(path,body,signal){const options={cache:'no-store',signal};if(body!==undefined){options.method='POST';options.headers={'Content-Type':'application/json','X-NVR-Action':'1'};options.body=JSON.stringify(body);}const r=await fetch('/nvr/'+path,options);let j;try{j=await r.json();}catch{throw Error('HTTP '+r.status);}if(!r.ok){if(r.status===403&&body?.adminPassword===true)adminIndicator(false);const error=new Error(j.error||'HTTP '+r.status);error.status=r.status;throw error;}return j;}
 let adminPending=null;
+function showAdminPassword(visible){
+ $('adminInput').type=visible?'text':'password';
+ $('adminReveal').textContent=visible?'Ẩn mật khẩu':'Hiện mật khẩu';
+}
+$('adminReveal').onclick=()=>showAdminPassword($('adminInput').type==='password');
 function adminIndicator(active){
  const wasActive=$('adminSession').dataset.active==='1';
  if(active&&!wasActive&&$('mqttPanel').open)queueMicrotask(()=>mqttDiscovery(undefined,true));
@@ -999,7 +1011,17 @@ function adminIndicator(active){
  if(wasActive!==active&&state.tab==='configuration'&&$('configGroup').value==='storage')prepareArchiveSettings();
 }
 async function sessionStatus(){try{const r=await api('auth/status',{});adminIndicator(r.active);return r.active;}catch(e){adminIndicator(false);notice(e.message,true);return false;}}
-function askAdmin(){return new Promise(resolve=>{const dialog=$('adminDialog'),input=$('adminInput');input.value='';dialog.returnValue='cancel';dialog.addEventListener('close',()=>{const value=dialog.returnValue==='ok'?input.value:null;input.value='';resolve(value);},{once:true});dialog.showModal();input.focus();});}
+function askAdmin(){
+ return new Promise(resolve=>{
+  const dialog=$('adminDialog'),input=$('adminInput');
+  input.value='';showAdminPassword(false);dialog.returnValue='cancel';
+  dialog.addEventListener('close',()=>{
+   const value=dialog.returnValue==='ok'?input.value:null;
+   input.value='';showAdminPassword(false);resolve(value);
+  },{once:true});
+  dialog.showModal();input.focus();
+ });
+}
 $('adminCancel').onclick=()=>$('adminDialog').close('cancel');
 // Existing call sites use a truthy marker only. Password goes to auth/login once; cookie is HttpOnly.
 function adminPassword(){if(adminPending)return adminPending;adminPending=(async()=>{if(await sessionStatus())return true;const value=await askAdmin();if(!value)return null;try{await api('auth/login',{adminPassword:value});if(!await sessionStatus())throw Error('Không lưu được phiên Admin (cookie bị chặn).');return true;}catch(e){notice(e.message,true);return null;}})().finally(()=>{adminPending=null;});return adminPending;}
@@ -1760,17 +1782,25 @@ function googleRedirect(value){
   const uri=new URL(value);
   const local=uri.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(uri.hostname);
   return (uri.protocol==='https:'||local)&&!uri.username&&!uri.password&&!uri.search&&!uri.hash&&
-   uri.pathname.endsWith('/nvr/archive/oauth');
+   (/\/nvr\/archive\/oauth$/.test(uri.pathname)||uri.protocol==='https:'&&uri.pathname===driveHaCallback);
  }catch{return false;}
 }
+const driveIngressError='Use the Home Assistant Drive callback page under /local/ or connect from the direct Mini NVR address.';
+const driveHaCallback='/local/mini-nvr-drive-oauth.html';
+const driveRelayHelp='Install mini-nvr-drive-oauth.html in Home Assistant config/www and register its HTTPS URL in Google Cloud.';
+function driveIngressUrl(value){
+ // Match paths even when the Ingress proxy prefixes quoted API URLs in this bundle.
+ try{return /\/api\/hassio_ingress\//.test(decodeURIComponent(new URL(value).pathname));}catch{return false;}
+}
 function suggestedDriveRedirect(){
+ if(driveIngressUrl(document.baseURI))return location.protocol==='https:'?location.origin+driveHaCallback:'';
  const uri=new URL('nvr/archive/oauth',document.baseURI);
  const host=uri.hostname;
  const local=['localhost','127.0.0.1','[::1]'].includes(host);
  const hostname=host.includes('.')&&!/^[\d.]+$/.test(host)&&
   !/\.(?:localhost|local|lan|internal|test|invalid|home\.arpa)\.?$/i.test(host);
- // Ingress URLs contain session-specific paths. Start OAuth from a stable endpoint instead.
- return (local||hostname)&&!uri.pathname.includes('/api/hassio_ingress/')&&googleRedirect(uri.href)?uri.href:'';
+ // HA Ingress requires its own browser session on each callback.
+ return (local||hostname)&&!driveIngressUrl(uri.href)&&googleRedirect(uri.href)?uri.href:'';
 }
 function addGoogleClientImport(parent,{clientId,clientSecret,redirectUri},suggested){
  const label=archiveText('label','Nhập cấu hình OAuth từ JSON');
@@ -1805,11 +1835,13 @@ function addGoogleClientImport(parent,{clientId,clientSecret,redirectUri},sugges
    result.textContent='Chọn file JSON của OAuth client kiểu Web application có client ID và secret.';
    return;
   }
-  const redirects=Array.isArray(client.redirect_uris)?[...new Set(client.redirect_uris.filter(googleRedirect))]:[];
+  const registered=Array.isArray(client.redirect_uris)?client.redirect_uris.filter(googleRedirect):[];
+  const hasIngress=registered.some(driveIngressUrl);
+  const redirects=[...new Set(registered.filter(uri=>!driveIngressUrl(uri)))];
   const chosen=[redirectUri.value,suggested].find(uri=>redirects.includes(uri))||
    suggested||(redirects.length===1?redirects[0]:'');
   clientId.value=client.client_id.trim();clientSecret.value=client.client_secret;
-  if(redirects.length)redirectUri.value=chosen;
+  if(redirects.length||hasIngress)redirectUri.value=chosen;
   const missing=redirects.length>0&&chosen&&!redirects.includes(chosen);
   candidates.replaceChildren();
   candidates.closest('label').hidden=redirects.length<2&&!missing;
@@ -1817,7 +1849,8 @@ function addGoogleClientImport(parent,{clientId,clientSecret,redirectUri},sugges
    addOptions(candidates,[['','—'],...redirects.map(uri=>[uri,uri])]);
    candidates.value=missing?'':chosen;
   }
-  result.textContent=missing?'URI của trang này chưa có trong danh sách JSON. Kiểm tra URI đã đăng ký trong Google Cloud.':
+  result.textContent=hasIngress&&!redirects.length?driveIngressError:
+   missing?'URI của trang này chưa có trong danh sách JSON. Kiểm tra URI đã đăng ký trong Google Cloud.':
    !redirects.length&&!redirectUri.value?'Đã đọc ID và secret. Nhập URI chuyển hướng đã đăng ký với Google.':
    redirectUri.value?loaded:'Chọn callback sẽ dùng cho Mini NVR.';
   clientId.dispatchEvent(new Event('input',{bubbles:true}));
@@ -2005,7 +2038,8 @@ function renderArchiveEditor(target){
    const suggested=suggestedDriveRedirect();
    if(!target){
     providerFields.redirectUri.value=suggested;
-    fields.append(archiveText('p',suggested?'Mini NVR đã gợi ý callback theo địa chỉ Web UI. Đăng ký đúng URI này trong Google Cloud trước khi kết nối.':
+    fields.append(archiveText('p',driveIngressUrl(document.baseURI)?driveRelayHelp:
+     suggested?'Mini NVR đã gợi ý callback theo địa chỉ Web UI. Đăng ký đúng URI này trong Google Cloud trước khi kết nối.':
      'Nhập callback HTTPS ổn định đã đăng ký với Google Cloud hoặc chọn URI từ file JSON.'));
    }
    addGoogleClientImport(provider,providerFields,suggested);
@@ -2049,16 +2083,21 @@ function renderArchiveEditor(target){
   };
  }
  editFields();
- const save=archiveText('button','Lưu cấu hình');save.type='submit';form.append(save);
+ const save=archiveText('button','Lưu cấu hình');save.type='submit';
  form.onsubmit=async e=>{
   e.preventDefault();
   if(form.querySelector('input[type=file][data-reading]'))return;
   const data={kind:target?.kind||kind.value};
   const redirect=form.elements.namedItem('redirectUri');
-  if(redirect&&!redirect.value.trim()){
-   const details=redirect.closest('details.archive-options');if(details)details.open=true;
-   redirect.focus();archiveResult.textContent='Nhập hoặc chọn URI chuyển hướng trước khi lưu.';
-   return;
+  if(redirect){
+   const uri=redirect.value.trim();
+   const error=!uri?'Nhập hoặc chọn URI chuyển hướng trước khi lưu.':
+    uri!==target?.redirectUri&&driveIngressUrl(uri)?driveIngressError:'';
+   if(error){
+    const details=redirect.closest('details.archive-options');if(details)details.open=true;
+    redirect.focus();archiveResult.textContent=error;
+    return;
+   }
   }
   save.disabled=true;archiveFormHost.inert=true;
   try{
@@ -2070,7 +2109,9 @@ function renderArchiveEditor(target){
    const response=await archiveRequest('archive-save',{name:target?.id||'',config:data});await loadArchives(response.id);
   }catch(e){archiveResult.textContent=e.message;}finally{save.disabled=false;archiveFormHost.inert=false;}
  };
- if(!target)return;
+ if(!target){form.append(save);return;}
+ form.id='archiveDestinationForm';
+ save.setAttribute('form',form.id);
  if(target.accountName||target.folderName){
   const account=document.createElement('p');account.className='archive-drive-account';
   account.append(archiveText('span',[target.accountName,target.folderName].filter(Boolean).join(' · ')));
@@ -2099,15 +2140,31 @@ function renderArchiveEditor(target){
  actions.append(button('Kiểm tra kết nối',()=>action('archive-check')));
  if(target.kind==='drive'){
   const connect=button('Kết nối Google Drive',async()=>{
+   const ingress=driveIngressUrl(document.baseURI);
+   const relay=location.protocol==='https:'&&target.redirectUri===location.origin+driveHaCallback;
+   if((ingress?!relay:target.redirectUri.endsWith(driveHaCallback))||driveIngressUrl(target.redirectUri)){
+    archiveResult.textContent=driveIngressError;
+    return;
+   }
    const popup=window.open('about:blank','_blank');
    if(!popup){archiveResult.textContent='Cho phép mở cửa sổ bật lên rồi bấm Kết nối Google Drive lại.';return;}
    popup.opener=null;
    archiveResult.textContent='';archiveFormHost.inert=true;
    try{
+    if(relay){
+     const page=await fetch(driveHaCallback,{cache:'no-store',redirect:'error'}).catch(()=>null);
+     if(!page?.ok||!(await page.text()).includes('id="mini-nvr-drive-relay"'))throw Error(driveRelayHelp);
+    }
     const result=await archiveRequest('archive-oauth',{name:target.id});
     const url=new URL(result.authorizationUrl,location.origin);
     if(url.origin!=='https://accounts.google.com'||url.pathname!=='/o/oauth2/v2/auth'||url.username||url.password)
      throw Error('Không nhận được địa chỉ cấp quyền hợp lệ của Google.');
+    if(relay){
+     const state=url.searchParams.get('state');
+     if(url.searchParams.get('redirect_uri')!==target.redirectUri||!/^[A-Za-z0-9_-]{43}$/.test(state||''))
+      throw Error('Không nhận được địa chỉ cấp quyền hợp lệ của Google.');
+     popup.sessionStorage.setItem('mini-nvr-drive:'+state,new URL('nvr/archive/oauth',document.baseURI).pathname);
+    }
     popup.location.replace(url.href);
    }catch(e){popup.close();archiveResult.textContent=e.message;}finally{archiveFormHost.inert=false;}
   });
@@ -2158,6 +2215,7 @@ function renderArchiveEditor(target){
   }catch(e){archiveResult.textContent=e.message;}finally{archiveFormHost.inert=false;}
  }
  scope.append(button('Sao lưu bản ghi hiện có',()=>scopedAction('archive-backfill-preview')),dangerButton('Xem trước xóa bản sao',()=>scopedAction('archive-delete-preview')));
+ archiveFormHost.append(save);
 }
 
 function archiveURL(row,source=archiveSource.value,download=false){
@@ -2247,7 +2305,32 @@ async function copyTemplate(quality){const channel=$('newChannel').value.trim()|
 $('copySD').onclick=()=>copyTemplate('sd');$('copyHD').onclick=()=>copyTemplate('hd');
 async function testSaved(c,quality){const password=await adminPassword();if(!password)return;notice('Đang kiểm tra '+c.name+' '+quality.toUpperCase()+' (tối đa 25s)...');try{const r=await api('cameras/test',{camera:c.name,quality,adminPassword:password});const v=r.video;notice(`${c.name} ${quality.toUpperCase()}: ${v.codec_name} · ${v.width} × ${v.height} · FPS ${v.r_frame_rate} · SAR ${v.sample_aspect_ratio||'N/A'} · DAR ${v.display_aspect_ratio||'N/A'} · Audio ${r.audio?.length?r.audio.map(a=>a.codec_name+' '+(a.sample_rate||'?')+' Hz').join(', '):'Không có track audio'}`);}catch(e){notice(e.message,true);}}
 $('exportConfig').onclick=async()=>{const pass=$('backupPassword').value;if(pass.length<12){notice('Mật khẩu backup tối thiểu 12 ký tự.',true);return;}const admin=await adminPassword();if(!admin)return;try{const r=await api('config/export',{backupPassword:pass,adminPassword:admin});const url=URL.createObjectURL(new Blob([JSON.stringify(r,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='mini-nvr-'+new Date().toISOString().slice(0,10)+'.nvrbackup';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);$('backupPassword').value='';notice('Backup đã được mã hóa. Lưu file và mật khẩu ở hai nơi an toàn.');}catch(e){notice(e.message,true);}};
-$('importConfig').onclick=async()=>{const file=$('importFile').files[0],pass=$('backupPassword').value;if(!file||file.size>500000||pass.length<12){notice('Chọn backup hợp lệ (<500 KB) và mật khẩu.',true);return;}if(!uiConfirm('RESTORE cấu hình? Có thể bật ghi HD, thay đổi mode và quota. Chỉ merge ID cùng nguồn; dùng registry trống cho host mới.'))return;const admin=await adminPassword();if(!admin)return;try{const backup=JSON.parse(await file.text());const r=await api('config/import',{backup,backupPassword:pass,confirm:'RESTORE',adminPassword:admin});$('backupPassword').value='';$('importFile').value='';quotaInitialized=false;modeInitialized=false;$('quotaRows').replaceChildren();$('modeRows').replaceChildren();notice('Đã import '+r.count+' camera · '+(r.eventSourcesRestored||0)+' nguồn ISAPI (disabled), '+(r.eventSourcesSkipped||0)+' nguồn bỏ qua vì host đã có cấu hình'+(r.pending?' · Chờ đồng bộ.':'.'));await refreshStatus();}catch(e){notice(e.message,true);}};
+$('importConfig').onclick=async()=>{
+ const file=$('importFile').files[0],pass=$('backupPassword').value;
+ if(!file||file.size>500000||pass.length<12){notice('Chọn backup hợp lệ (<500 KB) và mật khẩu.',true);return;}
+ if(!uiConfirm('RESTORE cấu hình? Có thể bật ghi HD, thay đổi mode và quota. Chỉ merge ID cùng nguồn; dùng registry trống cho host mới.'))return;
+ const admin=await adminPassword();if(!admin)return;
+ try{
+  const backup=JSON.parse(await file.text());
+  const r=await api('config/import',{backup,backupPassword:pass,confirm:'RESTORE',adminPassword:admin});
+  $('backupPassword').value='';$('importFile').value='';
+  quotaInitialized=false;modeInitialized=false;$('quotaRows').replaceChildren();$('modeRows').replaceChildren();
+  if(r.archiveDestinationsRestored)clearArchiveDrafts();
+  if(r.mqttDiscoveryRestored)clearMqttForm();
+  const skipped=(r.eventSourcesSkipped||0)+(r.archiveDestinationsSkipped||0)+(r.notificationsSkipped||0)+
+   (r.retentionSkipped||0)+Number(Boolean(r.mqttDiscoverySkipped))+Number(Boolean(r.eventGallerySkipped));
+  const messages=[
+   "Đã khôi phục "+r.count+" camera, "+(r.eventSourcesRestored||0)+" nguồn sự kiện (tạm tắt), "+
+    (r.archiveDestinationsRestored||0)+" đích sao lưu, "+(r.notificationsRestored||0)+" đích thông báo và "+(r.retentionRestored||0)+" quy tắc retention.",
+   r.mqttDiscoveryRestored?'MQTT Discovery đã khôi phục ở trạng thái tắt.':'',
+   r.eventGalleryRestored?'Cấu hình ảnh sự kiện đã khôi phục.':'',
+   skipped?"Bỏ qua "+skipped+" mục tích hợp đã có cấu hình trên host đích.":"",
+   r.pending?'Chờ đồng bộ.':''
+  ];
+  notice(messages.filter(Boolean).map(uiTranslate).join(' '));
+  await refreshStatus();
+ }catch(e){notice(e.message,true);}
+};
 $('changeAdmin').onclick=async()=>{const p=$('newAdminPassword').value;if(p.length<10||p!==$('confirmAdminPassword').value){notice('Mật khẩu mới tối thiểu 10 ký tự và phải trùng.',true);return;}const old=await adminPassword();if(!old)return;try{await api('config/password',{newPassword:p,confirm:'CHANGE',adminPassword:old});await sessionStatus();notice('Đã đổi mật khẩu quản trị. Các phiên Admin cũ đã bị khóa.');}catch(e){notice(e.message,true);}finally{$('newAdminPassword').value='';$('confirmAdminPassword').value='';}};
 
 

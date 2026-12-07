@@ -10,7 +10,7 @@ import re
 import secrets
 import threading
 import time
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 from uuid import uuid4
 
 from .archive import destination
@@ -28,6 +28,12 @@ CONFIG_FIELDS = {
 }
 COMMON = {'kind','label','backup_enabled','required','cameras','types','days','quotaBytes','autoCleanup','deleteMode','priority','rateKiBs'}
 MAX_QUEUE = 50000
+DRIVE_HA_CALLBACK = '/local/mini-nvr-drive-oauth.html'
+DRIVE_INGRESS_ERROR = 'Use the Home Assistant Drive callback page under /local/ or connect from the direct Mini NVR address.'
+
+
+def drive_ingress_redirect(uri):
+    return '/api/hassio_ingress/' in unquote(urlsplit(uri).path)
 
 
 def provider_kinds():
@@ -102,9 +108,11 @@ def validate_target(data, cameras):
 
         redirect=urlsplit(target['redirectUri'])
         local=redirect.scheme=='http' and redirect.hostname in ('localhost','127.0.0.1','::1')
+        callback=redirect.path.endswith('/nvr/archive/oauth') or (
+            redirect.scheme=='https' and redirect.path==DRIVE_HA_CALLBACK)
         if ((redirect.scheme!='https' and not local) or not redirect.hostname or redirect.username or
                 redirect.password or redirect.query or redirect.fragment or '..' in redirect.path.split('/') or
-                not redirect.path.endswith('/nvr/archive/oauth') or not target['clientId']):
+                not callback or not target['clientId']):
             raise ValueError('Enter the registered Drive OAuth client and callback URI')
         if target['folderId'] and not IDENTIFIER.fullmatch(target['folderId']):
             raise ValueError('Invalid Drive folder ID')
@@ -210,6 +218,9 @@ class ArchiveManager:
             cfg=self.ops.config()
             targets=cfg.setdefault('archives',{})
             old=targets.get(name)
+            if revised['kind']=='drive' and revised['redirectUri']!=(old or {}).get('redirectUri'):
+                if drive_ingress_redirect(revised['redirectUri']):
+                    raise ValueError(DRIVE_INGRESS_ERROR)
             if old is None and len(targets)>=16:
                 raise ValueError('Too many archive destinations')
             if old is not None and not old.get('managed'):
@@ -273,6 +284,8 @@ class ArchiveManager:
             cfg=self.ops.config()['archives'][name]
             if cfg['kind']!='drive' or not session:
                 raise ValueError('Drive authorization requires an Admin session')
+            if drive_ingress_redirect(cfg['redirectUri']):
+                raise ValueError(DRIVE_INGRESS_ERROR)
             secret=self.secrets()[cfg['credentialRef']]['clientSecret']
             flow=oauth_flow(dict(cfg,clientSecret=secret))
             state=secrets.token_urlsafe(32)
@@ -285,13 +298,21 @@ class ArchiveManager:
             self.flows[state]=(now+600,hashlib.sha256(browser.encode()).digest(),session,name,cfg,flow.code_verifier)
             return {'authorizationUrl':url,'_oauthCookie':browser,'_oauthSecure':cfg['redirectUri'].startswith('https:')}
 
-    def oauth_finish(self,state,code,browser,active_session):
+    def oauth_finish(self,state,code,browser,active_session,*,relay_session=None):
         from .archive_drive import Drive, oauth_flow
 
+        if not isinstance(state,str) or not isinstance(code,str) or not code or len(code)>4096 or not browser:
+            raise ValueError('Drive authorization session expired')
         with self.lock:
-            data=self.flows.pop(state,None)
-        if (not data or not code or len(code)>4096 or not browser or data[0]<time.monotonic() or
-                not secrets.compare_digest(data[1],hashlib.sha256(browser.encode()).digest()) or not active_session(data[2])):
+            data=self.flows.get(state)
+            if (not data or data[0]<time.monotonic() or
+                    not secrets.compare_digest(data[1],hashlib.sha256(browser.encode()).digest())):
+                raise ValueError('Drive authorization session expired')
+            relay=urlsplit(data[4]['redirectUri']).path==DRIVE_HA_CALLBACK
+            if (relay and relay_session!=data[2]) or (not relay and relay_session is not None):
+                raise ValueError('Drive authorization session expired')
+            del self.flows[state]
+        if not active_session(data[2]):
             raise ValueError('Drive authorization session expired')
         _,_,_,name,original,verifier=data
         with self.hold(name):
