@@ -199,6 +199,12 @@ if __name__ == "__main__":
     verify(runtime, initial)
     if mode == "candidate":
         assert paho_available(), "Fresh installer did not make Paho available to the system Python"
+        archive_python = runtime / "archive-python/bin/python3"
+        subprocess.run([archive_python, "-c",
+                        "import boto3, botocore, smbclient; from google_auth_oauthlib.flow import Flow; "
+                        "assert boto3.__version__ == botocore.__version__ == '1.39.0'"], check=True)
+        exec_start = subprocess.check_output(["systemctl", "show", "mini-nvr.service", "-p", "ExecStart"], text=True)
+        assert str(archive_python) in exec_start, "Backend does not use the archive environment"
         unrelated = runtime.with_name("other-runtime")
         refused = subprocess.run(["bash", candidate / "fresh-install.sh", "--project-dir", unrelated],
                                  input="FRESH\n", text=True, capture_output=True, timeout=30)

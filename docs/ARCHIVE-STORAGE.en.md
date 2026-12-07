@@ -83,7 +83,15 @@ To reauthorize, open the saved destination and use the same Google account. Mini
 | The browser reaches Mini NVR but connection fails | Restart authorization from the registered callback hostname in the same browser with an active Mini NVR Admin session. |
 | The destination shows **Needs authorization** | Use **Connect Google Drive** to grant access again with the associated account. Check for Testing mode if the issue repeats after seven days. |
 
-Container images include provider dependencies. Standalone needs `python3-google-auth-oauthlib` for Drive, boto3/botocore `1.39.0` or newer for S3 conditional deletion, and `smbprotocol==1.17.0` plus `pyspnego==0.12.0` for direct SMB. Install them for the backend Python. With dependencies in a dedicated root-managed directory, set `PYTHONPATH` in a `mini-nvr.service` systemd drop-in. Apply the dependency change during your approved maintenance window. The destination editor lists providers whose dependencies are available.
+Docker Compose and Home Assistant App images include the provider libraries. Standalone FRESH on Debian/Ubuntu installs Drive support through APT and sets up a dedicated Python environment in the runtime for S3 and SMB. The host needs access to APT repositories and PyPI.
+
+On an existing Standalone host, run this from a checkout containing this change during a maintenance window. Substitute the current runtime path. The installer takes a snapshot and restarts the backend and web UI.
+
+```bash
+sudo env NVR_INSTALL_ARCHIVE_DEPS=1 bash ./install.sh --project-dir /path/to/mini-nvr
+```
+
+Then open **Add backup destination** and check for Google Drive, S3-compatible and SMB 3. MediaMTX and the recording volume keep their current configuration. Provision these libraries again on a different host through FRESH or the option above.
 
 ### Capacity, playback, and deletion
 
