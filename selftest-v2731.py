@@ -18,7 +18,10 @@ for fresh in (True,False):
             if '/delete/' in endpoint: configs.pop(p,None);return {}
             raise AssertionError(endpoint)
         server.mtx=mock;server.disk=lambda p:dict(free=30*server.GIB,used=2*server.GIB,total=32*server.GIB)
+        (d/'state').mkdir()
+        (d/'state'/'settings.json').write_text('{"modes": {}}')
         n=server.NVR(cfg); n.guard=lambda:None;n.storage_ok=lambda:True
+        assert n.settings['keepHDConnected']=={}
         if fresh:
             for i in range(2):n.add_camera(dict(label='Test',channel=str(i),sd=f'rtsp://localhost/{i}02',hd=f'rtsp://localhost/{i}01',mode='SD',confirm='ADD'))
         else:
@@ -37,19 +40,27 @@ for fresh in (True,False):
         def mode(value):n.mode(dict(camera=c,mode=value,acceptHD=True,confirm='APPLY'))
         g=sw.generation
         for value,expected_idle,expected_active in [('EVENT_SD',(False,False),(True,False)),('EVENT_HD',(False,False),(False,True)),('SD_EVENT_HD',(True,False),(True,True))]:
+            enabled=value=='SD_EVENT_HD'
+            n.set_keep_hd_connected(dict(camera=c,enabled=enabled,confirm='APPLY'))
             sw.last=0;sw.finish_all();sw.reset();mode(value);apply();state(True,False)
+            assert configs[hd]['sourceOnDemand'] is (not enabled)
             patches.clear();sw.touch(g);sw.signal(c,False,g);apply();state(*expected_idle)
             sw.touch(g);sw.signal(c,True,g);apply();state(*expected_active)
             sw.touch(g);sw.signal(c,False,g);apply();state(*expected_active)
             sw.active[c]['until']=time.monotonic()-1;apply();state(*expected_idle)
             sw.last=0;apply();state(True,False)
             assert all('sourceOnDemand' not in patch for p,patch in patches if p==c),patches
+            if enabled:
+                assert [patch for p,patch in patches if p==hd]==[{'record':True},{'record':False}]
+                assert configs[hd]['sourceOnDemand'] is False
+                assert server.NVR(cfg).settings['keepHDConnected']=={c:True}
             count=len(patches);apply();assert len(patches)==count
             assert configs[other]['record'] and not configs[other]['sourceOnDemand']
             print('PASS', 'dynamic' if fresh else 'legacy',value,'idle/motion/post/fallback/reconcile; SD no reload')
         # Leaving event mode or disabling provider releases detector demand.
-        mode('OFF');assert configs[c]['sourceOnDemand'] and not configs[c]['record']
+        mode('OFF');assert configs[c]['sourceOnDemand'] and not configs[c]['record'] and configs[hd]['sourceOnDemand']
         mode('EVENT_HD');sw.touch(g);sw.signal(c,False,g);apply();state(False,False)
+        assert configs[hd]['sourceOnDemand']
         m.save(dict(id=sw.id,action='disable',confirm='SAVE EVENT'));apply();state(True,False)
         assert not m.software_input_required(c,'EVENT_HD')
         mode('OFF');assert configs[c]['sourceOnDemand']

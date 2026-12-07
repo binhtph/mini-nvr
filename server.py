@@ -1138,12 +1138,15 @@ class NVR:
         self.snapshot=[]; self.scan_at=0; self.probes=collections.OrderedDict(); self.sessions={}; self.plans={}; self.last_quota='Chưa chạy'; self.last_mode=''; self.cpu_prev=None; self.admin_failures=[]; self.admin_sessions={}; self.audio_lock=threading.Lock(); self.audio_relay=None
         self.registry_file=self.state/'cameras.json'; self.registry=json.loads(self.registry_file.read_text()) if self.registry_file.exists() else {}
         self.legacy=[] if cfg.get('fresh') else list(CAMS)
-        self.settings={'totalGiB':self.hard,'cameraGiB':{c:0 for c in self.cams},'modes':{},'defaultAspectRatio':'auto'}
+        self.settings={'totalGiB':self.hard,'cameraGiB':{c:0 for c in self.cams},'modes':{},'defaultAspectRatio':'auto','keepHDConnected':{}}
         if self.settings_file.exists():
             saved=json.loads(self.settings_file.read_text()); self.settings.update(saved)
         self.settings['totalGiB']=min(self.hard,max(0.05,float(self.settings['totalGiB'])))
         self.settings['cameraGiB']={c:min(self.hard,max(0,float(self.settings['cameraGiB'].get(c,0)))) for c in self.cams}
         self.settings['modes']={c:m for c,m in self.settings['modes'].items() if c in self.cams and m in ALL_MODES}
+        saved_hd=self.settings['keepHDConnected']
+        self.settings['keepHDConnected']={c:True for c in self.cams
+            if isinstance(saved_hd,dict) and saved_hd.get(c) is True and self.has_hd(c)}
         for c,e in self.registry.items(): self.settings['modes'].setdefault(c,'OFF' if e.get('archived') else e.get('mode','SD'))
         if not self.registry_file.exists(): atomic_json(self.registry_file,self.registry)
         if not self.settings_file.exists(): atomic_json(self.settings_file,self.settings)
@@ -1173,7 +1176,9 @@ class NVR:
         return value
     def recording_path_config(self,c,p,rec,configured_mode):
         keep_input=p==c and self.events.software_input_required(c,configured_mode)
-        return {'record':rec,'sourceOnDemand':not (rec or keep_input)}
+        keep_hd=(p==c+'hd' and configured_mode=='SD_EVENT_HD'
+                 and self.settings.get('keepHDConnected',{}).get(c) is True)
+        return {'record':rec,'sourceOnDemand':not (rec or keep_input or keep_hd)}
     def reconcile_cameras(self):
         if not self.registry: return
         actual={p['name']:p for p in (mtx('/config/paths/list?itemsPerPage=100').get('items') or [])}
@@ -1185,7 +1190,7 @@ class NVR:
             mode=self.settings['modes'].get(c,entry.get('mode','SD')); pair=MODES[self.events.desired(c,mode)]
             for p,src,rec in ((c,entry['sd'],pair[0]),(c+'hd',entry.get('hd'),pair[1])):
                 if not src: continue
-                # Keep on-demand if filesystem protection has tripped; don't re-enable recording.
+                # Storage protection prevents recording independently of source demand.
                 if rec and (not self.storage_ok() or disk('/')['free']<3*GIB or disk(self.root)['free']<2*GIB): rec=False
                 desired={'source':src,**self.recording_path_config(c,p,rec,mode),'rtspTransport':'tcp','sourceOnDemandStartTimeout':'20s','sourceOnDemandCloseAfter':'10s'}
                 if p not in actual: mtx('/config/paths/add/'+p,desired)
@@ -1339,6 +1344,26 @@ class NVR:
     def sync_result(self):
         try: self.reconcile_cameras(); return {'ok':True,'pending':False}
         except Problem: return {'ok':True,'pending':True}
+    def set_keep_hd_connected(self,data):
+        c=data.get('camera'); enabled=data.get('enabled')
+        if not isinstance(c,str) or type(enabled) is not bool or data.get('confirm')!='APPLY':
+            raise Problem('Invalid HD connection preference.')
+        with self.mode_lock:
+            with self.lock:
+                if not self.has_hd(c) or self.registry.get(c,{}).get('archived'):
+                    raise Problem('Camera chưa có Main-stream.',409)
+                settings={**self.settings,'keepHDConnected':dict(self.settings['keepHDConnected'])}
+                if enabled: settings['keepHDConnected'][c]=True
+                else: settings['keepHDConnected'].pop(c,None)
+                atomic_json(self.settings_file,settings)
+                self.settings=settings
+            if settings['modes'].get(c)=='SD_EVENT_HD':
+                mode=self.events.desired(c,'SD_EVENT_HD')
+                if not self.storage_ok() or disk('/')['free']<3*GIB or disk(self.root)['free']<2*GIB:
+                    mode='OFF'
+                try: self.apply_mode(c,mode,configured_mode='SD_EVENT_HD')
+                except Problem: return {'ok':True,'pending':True}
+            return {'ok':True,'pending':False}
     def edit_camera(self,data):
         if data.get('confirm')!='EDIT': raise Problem('Cần xác nhận EDIT.')
         c=data.get('camera')
@@ -1389,6 +1414,7 @@ class NVR:
                 f.unlink()
             for folder in folders: folder.rmdir()
             settings=json.loads(json.dumps(self.settings)); settings['modes'].pop(c,None); settings['cameraGiB'].pop(c,None)
+            settings['keepHDConnected'].pop(c,None)
             registry=dict(self.registry); registry.pop(c)
             self.persist_registry(registry,settings)
             self.plans.clear(); self.sessions.clear()
@@ -1434,6 +1460,9 @@ class NVR:
         if not isinstance(obj,dict) or obj.get('version') not in (1,2) or not isinstance(obj.get('cameras'),dict) or not isinstance(obj.get('settings'),dict): raise Problem('Nội dung backup không hợp lệ.')
         imported=obj['cameras']; cfg=obj['settings']; clean={}; modes={}; quotas={}
         if not isinstance(cfg.get('modes'),dict) or not isinstance(cfg.get('cameraGiB'),dict): raise Problem('Thiếu recording mode hoặc quota.')
+        keep_hd=cfg.get('keepHDConnected',{})
+        if not isinstance(keep_hd,dict) or any(c not in imported or type(value) is not bool for c,value in keep_hd.items()):
+            raise Problem('Invalid HD connection preference.')
         total=number(cfg.get('totalGiB'),.05,self.hard,'Quota tổng backup (hard cap host mới)')
         default=aspect(cfg.get('defaultAspectRatio','auto'))
         for c,e in imported.items():
@@ -1461,6 +1490,10 @@ class NVR:
             for c,e in clean.items():
                 if c in self.registry:
                     e.update(display_fields(imported[c],self.registry[c]))
+            if 'keepHDConnected' in cfg:
+                for c,e in clean.items():
+                    settings['keepHDConnected'].pop(c,None)
+                    if e['hd'] and keep_hd.get(c) is True: settings['keepHDConnected'][c]=True
             registry={**self.registry,**clean}
             prepared=self.events.prepare_import(obj.get('eventSources',[]),registry)
             files, portable_result = {}, {}
@@ -1667,7 +1700,7 @@ class NVR:
                 last=max((r['mtime'] for r in rr),default=0); archived=bool(self.registry.get(c,{}).get('archived')); rec=(False if archived and api and p not in conf else cf.get('record')) if p in self.paths else False; recent=last>time.time()-180
                 streams.append({'path':p,'online':online if api else None,'record':rec,'onDemand':cf.get('sourceOnDemand'),'tracks':st.get('tracks') or [],'files':len(rr),'bytes':sum(r['allocated'] for r in rr),'last':last or None,'recent':recent,'state':('UNAVAILABLE' if p not in self.paths else 'UNKNOWN' if not api else 'ARCHIVED' if archived and p not in conf else 'ONLINE' if online else 'IDLE' if cf.get('sourceOnDemand') else 'OFFLINE')})
             mode=next((m for m,pair in MODES.items() if tuple(x['record'] for x in streams)==pair and all(x['record'] is not None for x in streams)),None)
-            cameras.append({'name':c,'channel':self.registry.get(c,{}).get('channel',9 if i==7 else i+1),'label':self.registry.get(c,{}).get('label',c.upper()),'dynamic':c in self.registry,'archived':bool(self.registry.get(c,{}).get('archived')),'hasHD':self.has_hd(c),**display_fields(self.registry.get(c,{})),'streams':streams,'mode':mode,'managed':settings['modes'].get(c),'bytes':sum(x['bytes'] for x in streams),'quotaGiB':settings['cameraGiB'].get(c,0)})
+            cameras.append({'name':c,'channel':self.registry.get(c,{}).get('channel',9 if i==7 else i+1),'label':self.registry.get(c,{}).get('label',c.upper()),'dynamic':c in self.registry,'archived':bool(self.registry.get(c,{}).get('archived')),'hasHD':self.has_hd(c),'keepHDConnected':settings['keepHDConnected'].get(c) is True,**display_fields(self.registry.get(c,{})),'streams':streams,'mode':mode,'managed':settings['modes'].get(c),'bytes':sum(x['bytes'] for x in streams),'quotaGiB':settings['cameraGiB'].get(c,0)})
         forecast=self.forecast(rows,conf,cameras,settings,valid) if api and valid else {}
         return {'forecast':forecast,'time':time.time(),'host':socket.gethostname(),'cpu':cpu,'cpuTemperature':cpu_temperature(),'cores':os.cpu_count(),'ram':{'total':mem['MemTotal'],'available':mem['MemAvailable'],'used':mem['MemTotal']-mem['MemAvailable']},'swap':{'total':mem['SwapTotal'],'used':mem['SwapTotal']-mem['SwapFree']},'load':os.getloadavg(),'uptime':float(Path('/proc/uptime').read_text().split()[0]),'rootDisk':disk('/'),'storageDisk':disk(self.root) if valid else None,'storageOK':valid,'storagePath':str(self.root),'hardGiB':self.hard,'settings':settings,'totalBytes':sum(r['allocated'] for r in rows),'fileCount':len(rows),'protectedCount':sum(r['protected'] for r in rows),'api':api,'cameras':cameras,'lastQuota':self.last_quota,'lastMode':self.last_mode,'events':self.events.status(),'archiveStorage':self.advanced.archive.summary}
     def timeline(self,path,start,end,source='auto'):
@@ -2465,7 +2498,7 @@ class Handler(BaseHTTPRequestHandler):
             if p=='/nvr/smart/step': return self.send_data(self.n.smart_step(data))
             if p=='/nvr/playlist': return self.send_data(self.n.playlist(data.get('path'),epoch(data.get('start')),data.get('minutes')))
             if p=='/nvr/delete/preview': return self.send_data(self.n.delete_plan(data))
-            if p in ('/nvr/events/manual','/nvr/events/config','/nvr/events/details','/nvr/delete/commit','/nvr/quotas','/nvr/mode','/nvr/cameras/add','/nvr/cameras/bulk','/nvr/config/display','/nvr/cameras/edit','/nvr/cameras/archive','/nvr/cameras/delete','/nvr/cameras/test','/nvr/config/export','/nvr/config/import','/nvr/config/password'):
+            if p in ('/nvr/events/manual','/nvr/events/config','/nvr/events/details','/nvr/delete/commit','/nvr/quotas','/nvr/mode','/nvr/cameras/add','/nvr/cameras/bulk','/nvr/config/display','/nvr/cameras/edit','/nvr/cameras/keep-hd','/nvr/cameras/archive','/nvr/cameras/delete','/nvr/cameras/test','/nvr/config/export','/nvr/config/import','/nvr/config/password'):
                 if not self.n.admin_session(self.admin_cookie(),True): self.n.check_admin(data)
             if p=='/nvr/delete/commit': return self.send_data(self.n.delete_commit(data))
             if p=='/nvr/quotas': return self.send_data(self.n.quotas(data))
@@ -2479,6 +2512,7 @@ class Handler(BaseHTTPRequestHandler):
             if p=='/nvr/cameras/bulk': return self.send_data(self.n.bulk_camera(data))
             if p=='/nvr/config/display': return self.send_data(self.n.set_display(data))
             if p=='/nvr/cameras/edit': return self.send_data(self.n.edit_camera(data))
+            if p=='/nvr/cameras/keep-hd': return self.send_data(self.n.set_keep_hd_connected(data))
             if p=='/nvr/cameras/archive': return self.send_data(self.n.archive_camera(data))
             if p=='/nvr/cameras/delete': return self.send_data(self.n.delete_camera(data))
             if p=='/nvr/cameras/test': return self.send_data(self.n.test_camera(data))

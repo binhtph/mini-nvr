@@ -326,6 +326,10 @@ Tối đa 32 camera (khuyến nghị HA1 8 camera). Yêu cầu phiên Admin. Ch�
 Nhập tài khoản một lần và chọn các kênh thực tế. Tự tạo SD (/102) và HD (/101) theo từng kênh. Mặc định OFF để kiểm tra kết nối trước khi ghi. Chưa hỗ trợ tự dò kênh.|Enter credentials once and choose channels. SD (/102) and HD (/101) URLs are generated per channel. Recording defaults to OFF so you can verify connectivity first. Select channels manually.
 Kênh (1–64, cách nhau bằng dấu phẩy)|Channels (1–64, comma-separated)
 Sửa camera|Edit camera
+Giữ kết nối luồng HD|Keep HD stream connected
+Chỉ áp dụng cho SD + Event HD. Luồng HD vẫn kết nối với camera hoặc DVR khi không có người xem, nên dùng thêm băng thông.|Applies only to SD + Event HD. The HD stream stays connected to the camera or DVR when nobody is watching, increasing bandwidth use.
+Đã lưu tùy chọn kết nối HD.|HD connection preference saved.
+Invalid HD connection preference.|Tùy chọn kết nối HD không hợp lệ.
 Để trống URL nếu không muốn đổi. Không hiển thị mật khẩu RTSP cũ. Thay nguồn RTSP có thể làm gián đoạn ghi hình của camera này; video cũ vẫn mang cùng ID.|Leave the URLs blank to keep them. Saved passwords are hidden. Changing RTSP sources may interrupt recording. Existing clips retain the same camera ID.
 Kênh|Channel
 RTSP SD mới|New SD RTSP URL
@@ -417,7 +421,7 @@ Không có camera phù hợp bộ lọc. Chọn All và áp dụng lại.|No cam
 Chưa có camera. Mở Configuration để thêm camera.|No cameras configured. Open Configuration to add one.
 Xem một camera|View one camera
 Đang mở trình xem…|Opening viewer…
-HD theo trang; camera không có HD dùng SD. Main-stream tự ngắt nếu không còn client và không ghi HD.|HD is enabled for this page. Cameras without HD use SD. The main stream disconnects when no client is watching and HD is not recording.
+Camera thiếu HD sẽ dùng SD. Khi không có người xem và không ghi HD, luồng HD sẽ ngắt trừ khi bật Giữ kết nối luồng HD cho SD + Event HD.|Cameras without HD use SD. The HD stream disconnects when nobody is watching and HD is idle, unless Keep HD stream connected is enabled for SD + Event HD.
 SD không tạo thêm luồng từ DVR nếu SD đang được ghi.|Live view reuses the SD stream while SD is recording.
 AAC gốc · Nếu chưa có tiếng, nhấn biểu tượng loa trên player.|Original AAC · Use the speaker control to enable sound.
 AAC relay · Bấm biểu tượng loa trên video để nghe. Chỉ chuyển mã audio; hình và bản ghi gốc không đổi.|AAC relay · Use the speaker control to enable sound. Only audio is transcoded.
@@ -1545,7 +1549,7 @@ if(!state.live)return stopLive();const grid=$('liveGrid');grid.replaceChildren()
 const protocol=$('liveProtocol').value;
 const liveOptions=protocol==='hls'?null:api('live-options').catch(()=>({}));
 for(const c of cams){const quality=state.quality==='hd'&&cameraInfo(c)?.hasHD?'hd':'sd';const tile=document.createElement('div');tile.className='tile';const h=document.createElement('div');h.className='tilehead';const label=document.createElement('span');label.className='tile-camera-label';label.append(cameraDot(cameraInfo(c),quality),document.createTextNode(`${cameraLabel(c)} · ${quality.toUpperCase()}`));const playerLabel=document.createElement('span');playerLabel.className='hls-state';playerLabel.dataset.player='loading';playerLabel.textContent='HLS đang tải';label.append(playerLabel);const full=button('⛶',()=>{state.cam=c;state.layout=1;renderLive();});full.setAttribute('aria-label','Xem một camera');const flags=document.createElement('span');flags.className='tile-status';flags.dataset.camera=c;flags.dataset.quality=quality;const actions=document.createElement('span');actions.className='stream-actions';actions.append(reconnectButton(c+(quality==='hd'?'hd':''),true),cameraLogButton(c+(quality==='hd'?'hd':''),true));h.append(label,flags,actions,full);renderTileStatus(flags);const iframe=document.createElement('iframe');iframe.title=c+' live';iframe.dataset.camera=c;iframe.dataset.quality=quality;const loading=document.createElement('span');loading.className='ui-viewer-loading';loading.textContent='Đang mở trình xem…';tile.append(loading);iframe.addEventListener('load',()=>{loading.remove();applyLiveAspect(iframe,effectiveAspect(c,iframe.dataset.quality));markLivePlayer(iframe,playerLabel);});const path=c+(quality==='hd'?'hd':'');
-if(protocol==='hls')iframe.src='/live/'+path+'/?autoplay=true&muted=true';iframe.allow='autoplay; fullscreen';iframe.allowFullscreen=true;tile.append(h,iframe);grid.append(tile);if(protocol!=='hls')startRtc(iframe,path,cameraInfo(c)?.streams[quality==='hd'?1:0],protocol,playerLabel,loading,liveOptions);}$('liveHint').textContent=state.quality==='hd'?'HD theo trang; camera không có HD dùng SD. Main-stream tự ngắt nếu không còn client và không ghi HD.':'SD không tạo thêm luồng từ DVR nếu SD đang được ghi.';}
+if(protocol==='hls')iframe.src='/live/'+path+'/?autoplay=true&muted=true';iframe.allow='autoplay; fullscreen';iframe.allowFullscreen=true;tile.append(h,iframe);grid.append(tile);if(protocol!=='hls')startRtc(iframe,path,cameraInfo(c)?.streams[quality==='hd'?1:0],protocol,playerLabel,loading,liveOptions);}$('liveHint').textContent=state.quality==='hd'?'Camera thiếu HD sẽ dùng SD. Khi không có người xem và không ghi HD, luồng HD sẽ ngắt trừ khi bật Giữ kết nối luồng HD cho SD + Event HD.':'SD không tạo thêm luồng từ DVR nếu SD đang được ghi.';}
 for(const b of document.querySelectorAll('button[data-layout]'))b.onclick=()=>{state.layout=Number(b.dataset.layout);state.live=true;renderLive();};
 $('liveSD').onclick=()=>{state.quality='sd';state.live=true;renderLive();};$('liveHD').onclick=()=>{state.quality='hd';state.live=true;renderLive();};$('stopLive').onclick=stopLive;
 async function openLiveAudio(frame,generation,previousSound){
@@ -2297,7 +2301,31 @@ $('stopPlayback').onclick=stopPlayback;$('player').addEventListener('error',()=>
 window.addEventListener('pagehide',()=>{if(audioRelay){const r=audioRelay;clearInterval(r.timer);audioRelay=null;fetch('/nvr/audio/stop',{method:'POST',headers:{'Content-Type':'application/json','X-NVR-Action':'1'},body:JSON.stringify({token:r.token}),keepalive:true}).catch(()=>{});}audioGeneration++;audioBusy=false;clearRtc();$('liveGrid').replaceChildren();stopPlayback();});window.addEventListener('pageshow',e=>{if(e.persisted&&state.tab==='live')renderLive();});
 
 let uiConfigSignature=null;
-function renderConfig(s){const sig=JSON.stringify(s.cameras.map(c=>[c.name,c.label,c.channel,c.hasHD,c.archived,c.dynamic,effectiveAspect(c.name,'sd'),effectiveAspect(c.name,'hd')]));if(sig===uiConfigSignature)return;uiConfigSignature=sig;$('configRows').replaceChildren();for(const c of s.cameras){const tr=document.createElement('tr');cell(tr,c.name);cell(tr,c.label+' / '+c.channel);cell(tr,c.hasHD?'SD + HD':'SD');cell(tr,aspectLabel(effectiveAspect(c.name,'sd'))+' / '+(c.hasHD?aspectLabel(effectiveAspect(c.name,'hd')):'—'));cell(tr,pill(c.archived?'ARCHIVED':c.dynamic?'MANAGED':'YAML',c.archived?'warn':'ok'));const d=document.createElement('div');d.className='controls';if(c.dynamic){if(!c.archived){d.append(button('Edit',()=>openEdit(c)),button('Test SD',()=>testSaved(c,'sd'),'test-sd:'+c.name));if(c.hasHD)d.append(button('Test HD',()=>testSaved(c,'hd'),'test-hd:'+c.name));d.append(button('Archive',()=>archive(c,'ARCHIVE'),'archive:'+c.name),dangerButton('Delete…',()=>{notice('Archive camera trước, sau đó chọn Delete Camera để xóa vĩnh viễn.');}));}else {d.append(button('Restore',()=>archive(c,'RESTORE'),'restore:'+c.name));d.append(dangerButton('Delete Camera',()=>deleteCamera(c),'delete:'+c.name));}}else d.textContent='Legacy — migrate trước';cell(tr,d);$('configRows').append(tr);}}
+function keepHdControl(camera){
+ const label=document.createElement('label');
+ const input=document.createElement('input');
+ input.type='checkbox';
+ input.setAttribute('role','switch');
+ input.setAttribute('aria-describedby','keepHdNote');
+ input.checked=camera.keepHDConnected===true;
+ let saved=input.checked;
+ label.append(input,document.createTextNode('Giữ kết nối luồng HD'));
+ input.onchange=async()=>{
+  const enabled=input.checked;
+  input.disabled=true;
+  try {
+   const password=await adminPassword();
+   if(!password)return;
+   const result=await api('cameras/keep-hd',{camera:camera.name,enabled,confirm:'APPLY',adminPassword:password});
+   saved=enabled;
+   notice(result.pending?'Đã lưu; chờ MediaMTX đồng bộ.':'Đã lưu tùy chọn kết nối HD.');
+   await refreshStatus();
+  } catch(error){notice(error.message,true);}
+  finally {input.checked=saved;input.disabled=false;}
+ };
+ return label;
+}
+function renderConfig(s){const sig=JSON.stringify(s.cameras.map(c=>[c.name,c.label,c.channel,c.hasHD,c.archived,c.dynamic,c.keepHDConnected,effectiveAspect(c.name,'sd'),effectiveAspect(c.name,'hd')]));if(sig===uiConfigSignature)return;uiConfigSignature=sig;$('configRows').replaceChildren();for(const c of s.cameras){const tr=document.createElement('tr');cell(tr,c.name);cell(tr,c.label+' / '+c.channel);cell(tr,c.hasHD?'SD + HD':'SD');cell(tr,aspectLabel(effectiveAspect(c.name,'sd'))+' / '+(c.hasHD?aspectLabel(effectiveAspect(c.name,'hd')):'—'));cell(tr,pill(c.archived?'ARCHIVED':c.dynamic?'MANAGED':'YAML',c.archived?'warn':'ok'));const d=document.createElement('div');d.className='controls';if(c.dynamic){if(!c.archived){d.append(button('Edit',()=>openEdit(c)),button('Test SD',()=>testSaved(c,'sd'),'test-sd:'+c.name));if(c.hasHD)d.append(button('Test HD',()=>testSaved(c,'hd'),'test-hd:'+c.name));d.append(button('Archive',()=>archive(c,'ARCHIVE'),'archive:'+c.name),dangerButton('Delete…',()=>{notice('Archive camera trước, sau đó chọn Delete Camera để xóa vĩnh viễn.');}));}else {d.append(button('Restore',()=>archive(c,'RESTORE'),'restore:'+c.name));d.append(dangerButton('Delete Camera',()=>deleteCamera(c),'delete:'+c.name));}}else d.textContent='Legacy — migrate trước';if(c.hasHD&&!c.archived)d.append(keepHdControl(c));cell(tr,d);$('configRows').append(tr);}}
 let editCameraId=null;
 function openEdit(c){editCameraId=c.name;$('editId').textContent=c.name;$('editLabel').value=c.label;$('editChannel').value=c.channel;$('editSD').value='';$('editHD').value='';$('editAspectSD').value=c.aspectRatioSD||'inherit';$('editAspectHD').value=c.aspectRatioHD||'inherit';$('editPanel').hidden=false;$('editPanel').scrollIntoView({block:'nearest'});}
 function closeEdit(){editCameraId=null;$('editSD').value='';$('editHD').value='';$('editPanel').hidden=true;}

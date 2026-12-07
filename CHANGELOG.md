@@ -5,6 +5,7 @@ Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiể
 ## v2.9.10.1
 
 - FRESH Standalone tự cài thư viện Google Drive, S3-compatible và SMB 3 sau khi xác nhận và kiểm tra kho ghi. Host Standalone đã cài có tùy chọn bổ sung thư viện. / Standalone FRESH installs archive provider dependencies. Existing installations can opt in.
+- Thêm **Giữ kết nối luồng HD** theo camera ở chế độ **SD + Event HD**. Mặc định tắt. Khi bật, Live HD giữ nguồn sau POST, ghi HD vẫn dừng và REC SD tiếp tục. / Optional per-camera HD connection keeps Live HD running after POST while HD recording stops and continuous SD recording continues.
 
 ## v2.9.10
 
