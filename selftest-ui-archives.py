@@ -3,7 +3,8 @@
 import json
 import os
 from pathlib import Path
-from urllib.parse import urlsplit
+import re
+from urllib.parse import urlencode, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -40,17 +41,26 @@ hidden_jobs=set()
 
 def mock(route):
     path=urlsplit(route.request.url).path
-    pages=('/','/gateway/nvr/','/api/hassio_ingress/fixture-session/')
+    ingress='/api/hassio_ingress/fixture-session'
+    prefixed=path.startswith(ingress+'/')
+    if prefixed:
+        path=path[len(ingress):]
+    pages=('/','/gateway/nvr/')
     if path in (*pages,'/nvr.js','/nvr.css'):
         name='web/'+('index.html' if path in pages else path[1:])
         mime='text/html' if path in pages else {'/nvr.js':'text/javascript','/nvr.css':'text/css'}[path]
-        route.fulfill(body=Path(name).read_bytes(),content_type=mime+'; charset=utf-8')
+        body=Path(name).read_bytes()
+        if prefixed and path!='/nvr.css':
+            # The App's Nginx prefixes quoted asset and API URLs before serving Ingress.
+            body=re.sub(rb'''"/nvr|'/nvr/|'/api/''',
+                        lambda match:match[0][:1]+ingress.encode()+match[0][1:],body)
+        route.fulfill(body=body,content_type=mime+'; charset=utf-8')
     elif path=='/nvr/status':
         route.fulfill(json={**namespace['fixture'],'archiveStorage':destinations})
     elif path=='/nvr/advanced' and route.request.post_data_json.get('action')=='archive-settings':
         route.fulfill(json={'providers':['nas','s3','smb','drive'],'destinations':settings})
     elif path=='/nvr/advanced' and route.request.post_data_json.get('action')=='archive-save':
-        route.fulfill(json={'id':ids[1]})
+        route.fulfill(json={'id':route.request.post_data_json['name'] or ids[1]})
     elif path=='/nvr/advanced' and route.request.post_data_json.get('action')=='archive-oauth':
         assert route.request.post_data_json['name']==ids[1]
         route.fulfill(json={'authorizationUrl':google_authorization})
@@ -196,6 +206,21 @@ with sync_playwright() as playwright:
         expect(editor.get_by_role('button',name='Ngắt sử dụng',exact=True)).to_be_visible()
         expect(page.locator('[data-dest-editor]:visible')).to_have_count(0)
 
+        for index in (0, 2, 3):
+            if index:
+                rows.locator(':scope > summary').filter(has_text=names[index]).press('Enter')
+            editor.get_by_text('Bản ghi và bản sao hiện có',exact=True).click()
+            backfill=editor.get_by_role('button',name='Sao lưu bản ghi hiện có',exact=True)
+            save=editor.get_by_role('button',name='Lưu cấu hình',exact=True)
+            assert save.bounding_box()['y']>backfill.bounding_box()['y']
+            with page.expect_request(lambda req: req.url.endswith('/nvr/advanced') and
+                                     req.post_data_json.get('action')=='archive-save') as saved:
+                save.press('Enter')
+            data=saved.value.post_data_json
+            assert data['name']==ids[index] and data['config']['kind']==kinds[index]
+            expect(backfill).to_be_hidden()
+            expect(editor.locator('input[name=label]')).to_have_value(names[index])
+
         rows.locator(':scope > summary').filter(has_text='Drive fixture').press('Enter')
         account=editor.locator('.archive-drive-account')
         expect(account).to_contain_text('fixture@example.invalid · Mini NVR - Drive fixture')
@@ -230,9 +255,15 @@ with sync_playwright() as playwright:
         expect(editor.locator('input[name=clientSecret]')).to_have_attribute('type','password')
         expect(editor.locator('input[name=clientSecret]')).to_have_value('')
         expect(editor.locator('.archive-destination[open]')).to_have_count(1)
+        editor.get_by_text('Bản ghi và bản sao hiện có',exact=True).click()
+        save=editor.get_by_role('button',name='Lưu cấu hình',exact=True)
+        assert save.evaluate("""button => button.form.matches('.archive-form') &&
+            button === button.parentElement.lastElementChild""")
+        backfill=editor.get_by_role('button',name='Sao lưu bản ghi hiện có',exact=True)
+        assert save.bounding_box()['y']>backfill.bounding_box()['y']
         with page.expect_request(lambda req: req.url.endswith('/nvr/advanced') and
                                  req.post_data_json.get('action')=='archive-save') as request:
-            editor.locator('.archive-form').get_by_role('button',name='Lưu cấu hình').click()
+            save.press('Enter')
         data=request.value.post_data_json
         assert data['name']==ids[1] and data['config']['clientSecret']==''
         assert data['config']['types']==['sd'] and 'backup_enabled' not in data['config']
@@ -266,6 +297,7 @@ with sync_playwright() as playwright:
         rows.locator(':scope > summary').filter(has_text='Old NAS').click()
         old=editor.locator('[data-dest-editor=nas]')
         expect(old.locator('[data-field=mount]')).to_have_value('/mnt/old-fixture')
+        assert old.locator('[data-save]').bounding_box()['y']>old.locator('[data-remove]').bounding_box()['y']
         old.locator('[data-field=mount]').fill('/mnt/changed')
         page.once('dialog',lambda dialog:dialog.accept())
         with page.expect_request(lambda req: req.url.endswith('/nvr/advanced') and
@@ -371,10 +403,13 @@ with sync_playwright() as playwright:
         ('http://[::1]:8088/','http://[::1]:8088/nvr/archive/oauth'),
         ('http://nvr.example.com/',''),
         ('https://192.0.2.10/',''),
-        ('https://ha.example.com/api/hassio_ingress/fixture-session/',''),
+        ('https://ha.example.com/api/hassio_ingress/fixture-session/',
+         'https://ha.example.com/local/mini-nvr-drive-oauth.html'),
     ):
         page=browser.new_page(viewport={'width':1280,'height':844})
         loads=[]
+        errors=[]
+        page.on('pageerror',lambda error:errors.append(str(error)))
         page.on('request',lambda req: loads.append(req.post_data_json.get('action'))
                 if req.url.endswith('/nvr/advanced') and req.method=='POST' else None)
         page.route('**/*',mock)
@@ -383,17 +418,47 @@ with sync_playwright() as playwright:
         page.locator('[data-tab=configuration]').click()
         page.locator('[data-config=storage]').click()
         editor=page.locator('#archiveDestinations')
-        expect(editor.locator('.archive-destination')).to_have_count(6)
+        expect(editor.locator('.archive-destination'),f'{url}: {loads}, {errors}').to_have_count(6)
         expect(editor.locator('.archive-destination[open]')).to_have_count(0)
         assert loads.count('archive-settings')==1
         editor.locator('.archive-destination > summary').filter(has_text='Drive fixture').click()
         editor.get_by_text('Cấu hình OAuth',exact=True).click()
         expect(editor.locator('input[name=redirectUri]')).to_have_value('http://localhost:8088/nvr/archive/oauth')
+        if '/api/hassio_ingress/' in url:
+            download=editor.get_by_role('link',name='Tải tệp callback Drive')
+            expect(download).to_have_attribute('href',urlsplit(url).path+'nvr/archive/drive-oauth-file')
+            warning='trang callback Drive trong /local/'
+            editor.locator('.archive-drive-connect').click()
+            expect(editor.get_by_role('status').filter(has_text=warning)).to_be_visible()
+            assert 'archive-oauth' not in loads and len(page.context.pages)==1
         editor.locator('.archive-destination > summary').filter(has_text='Thêm đích sao lưu').click()
         editor.locator('select[name=kind]').select_option('drive')
         callback=editor.locator('input[name=redirectUri]')
         expect(callback).to_have_value(expected)
-        if url.startswith('https://nvr.example.com:'):
+        if '/api/hassio_ingress/' in url:
+            ingress=url+'nvr/archive/oauth'
+            client={'client_id':'test-web.apps.googleusercontent.com','client_secret':'synthetic-secret',
+                    'redirect_uris':[ingress]}
+            file=editor.get_by_label('Nhập cấu hình OAuth từ JSON')
+
+            def import_client():
+                file.set_input_files({'name':'oauth-fake.json','mimeType':'application/json',
+                                      'buffer':json.dumps({'web':client}).encode()})
+
+            import_client()
+            expect(editor.locator('.archive-oauth-result')).to_contain_text(warning)
+            expect(callback).to_have_value(expected)
+            expect(editor.locator('input[name=clientId]')).to_have_value(client['client_id'])
+            callback.fill(ingress)
+            editor.get_by_label('Tên đích').fill('HA fixture')
+            editor.get_by_role('button',name='Lưu cấu hình').click()
+            expect(editor.get_by_role('status').filter(has_text=warning)).to_have_count(2)
+            assert 'archive-save' not in loads
+            client['redirect_uris'].append(expected)
+            import_client()
+            expect(callback).to_have_value(expected)
+            expect(editor.locator('.archive-oauth-result')).to_contain_text('Đã đọc cấu hình OAuth')
+        elif url.startswith('https://nvr.example.com:'):
             file=editor.get_by_label('Nhập cấu hình OAuth từ JSON')
             other='https://other.example.com/nvr/archive/oauth'
             client={'client_id':'test-web.apps.googleusercontent.com','client_secret':'synthetic-secret',
@@ -421,6 +486,15 @@ with sync_playwright() as playwright:
             if req.url.endswith('/nvr/advanced') and req.method=='POST' else None)
     page.route('**/*',mock)
     page.route('**/nvr/auth/status',lambda route:route.fulfill(json={'active':active}))
+    attempts=[]
+
+    def login(route):
+        global active
+        attempts.append(route.request.post_data_json['adminPassword'])
+        active=True
+        route.fulfill(json={'ok':True})
+
+    page.route('**/nvr/auth/login',login)
     page.goto('https://nvr.example.com/')
     page.locator('[data-tab=configuration]').click()
     page.locator('[data-config=storage]').click()
@@ -428,11 +502,29 @@ with sync_playwright() as playwright:
     expect(editor.get_by_text('Đăng nhập Admin để cấu hình đích sao lưu.',exact=True)).to_be_visible()
     expect(editor.get_by_role('button',name='Làm mới danh sách đích')).to_be_hidden()
     assert 'archive-settings' not in loads
-    active=True
-    page.evaluate('window.sessionStatus()')
+    page.locator('#adminSession').click()
+    dialog=page.locator('#adminDialog')
+    field=dialog.locator('#adminInput')
+    expect(field).to_have_attribute('type','password')
+    field.fill('fixture-admin-password')
+    dialog.get_by_role('button',name='Hiện mật khẩu').press('Space')
+    expect(field).to_have_attribute('type','text')
+    expect(field).to_have_value('fixture-admin-password')
+    dialog.get_by_role('button',name='Ẩn mật khẩu').click()
+    expect(field).to_have_attribute('type','password')
+    field.press('Escape')
+    expect(field).to_have_value('')
+    assert not attempts
+    page.locator('#adminSession').click()
+    expect(field).to_have_attribute('type','password')
+    field.fill('fixture-admin-password')
+    field.press('Enter')
+    expect(dialog).to_be_hidden()
+    expect(field).to_have_value('')
     expect(editor.locator('.archive-destination')).to_have_count(6)
     expect(editor.get_by_role('button',name='Làm mới danh sách đích')).to_be_visible()
     assert loads.count('archive-settings')==1
+    assert attempts==['fixture-admin-password']
     page.close()
 
     configured=destinations[:]
@@ -451,5 +543,56 @@ with sync_playwright() as playwright:
     namespace['fixture']['storageOK']=True
     page.close()
     destinations.extend(configured)
+
+    origin='https://ha.example.com:8123'
+    prefix='/api/hassio_ingress/fixture-session'
+    relay=origin+'/local/mini-nvr-drive-oauth.html'
+    pending='A'*43
+    authorization=google_authorization.split('?')[0]+'?'+urlencode({'state':pending,'redirect_uri':relay})
+    code='lab-code'
+    submitted=[]
+    cookie='ingress_session=ha-fixture; Path=/api/hassio_ingress/; Secure; SameSite=Strict'
+    settings[1]['redirectUri']=relay
+    context=browser.new_context(viewport={'width':1440,'height':844})
+
+    def mock_relay(route):
+        path=urlsplit(route.request.url).path
+        if route.request.url==origin+'/panel-fixture':
+            route.fulfill(body=f'<iframe src="{prefix}/" style="width:100%;height:800px"></iframe>',
+                          headers={'Content-Type':'text/html','Set-Cookie':cookie})
+        elif route.request.url==authorization:
+            callback=relay+'?'+urlencode({'state':pending,'code':code})
+            route.fulfill(status=302,headers={'Location':callback})
+        elif path=='/local/mini-nvr-drive-oauth.html':
+            route.fulfill(body=Path('deploy/haos/mini-nvr-drive-oauth.html').read_bytes(),
+                          content_type='text/html; charset=utf-8')
+        elif path==prefix+'/nvr/advanced' and route.request.post_data_json['action']=='archive-oauth':
+            route.fulfill(json={'authorizationUrl':authorization},headers={
+                'Set-Cookie':f'nvr_archive_oauth=browser-fixture; Path={prefix}/nvr/; Secure; HttpOnly; SameSite=Lax'})
+        elif path==prefix+'/nvr/archive/oauth':
+            headers=route.request.all_headers()
+            assert route.request.method=='POST' and headers['origin']==origin and headers['x-nvr-action']=='1'
+            assert 'ingress_session=ha-fixture' in headers['cookie'] and 'nvr_archive_oauth=browser-fixture' in headers['cookie']
+            submitted.append(route.request.post_data_json)
+            route.fulfill(json={'ok':True})
+        else:
+            mock(route)
+
+    context.route('**/*',mock_relay)
+    page=context.new_page()
+    page.goto(origin+'/panel-fixture')
+    frame=page.frame_locator('iframe')
+    frame.locator('[data-tab=configuration]').click()
+    frame.locator('[data-config=storage]').click()
+    frame.locator('.archive-destination > summary').filter(has_text='Drive fixture').click()
+    with page.expect_popup() as popup_info:
+        frame.locator('.archive-drive-connect').click()
+    popup=popup_info.value
+    expect(popup.get_by_role('status')).to_contain_text('Drive connected')
+    assert popup.url==relay and submitted==[{'state':pending,'code':code}]
+    popup.reload()
+    expect(popup.get_by_role('status')).to_contain_text('Drive connection failed')
+    assert len(submitted)==1
+    context.close()
     browser.close()
-print('PASS storage overview, automatic destination loading, OAuth JSON and callback, one-click Drive consent and VI/EN (mock API)')
+print('PASS archive UI, OAuth JSON, direct consent, HA same-origin callback and VI/EN (mock API)')

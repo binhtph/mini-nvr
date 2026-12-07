@@ -8,6 +8,8 @@ from urllib.parse import urlsplit, parse_qs, urlencode, quote
 from urllib.request import Request, urlopen
 
 from nvr_features.archive_catalog import recording_key
+from nvr_features.archive_manager import DRIVE_INGRESS_ERROR
+from nvr_features.config_transfer import export_settings, prepare_settings
 from nvr_features.local_archive import native_deletion_disabled, recording_age, removal_policy
 
 GIB=1024**3; MIB=1024**2
@@ -1412,8 +1414,11 @@ class NVR:
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
         if self.legacy: raise Problem('Chỉ export registry động; camera YAML cũ cần migrate trước.',409)
         salt=secrets.token_bytes(16); nonce=secrets.token_bytes(12)
-        with self.mode_lock, self.lock:
-            raw=json.dumps({'version':1,'cameras':self.registry,'settings':self.settings,'eventSources':self.events.export()},ensure_ascii=False).encode()
+        with self.mode_lock, self.advanced.archive.lock, self.discovery.lock, self.lock:
+            raw=json.dumps({'version':2,'cameras':self.registry,'settings':self.settings,
+                            'eventSources':self.events.export(),'portableSettings':export_settings(self)},
+                           ensure_ascii=False).encode()
+        if len(raw)+44>350000: raise Problem('Cấu hình vượt giới hạn dung lượng gói backup.')
         encrypted=AESGCM(self.backup_key(data.get('backupPassword'),salt)).encrypt(nonce,raw,b'MiniNVR-config-v1')
         return {'format':'mini-nvr-encrypted-v1','data':base64.b64encode(salt+nonce+encrypted).decode()}
     def import_config(self,data):
@@ -1426,7 +1431,7 @@ class NVR:
             if not 44<=len(blob)<=350000: raise ValueError()
             obj=json.loads(AESGCM(self.backup_key(password,blob[:16])).decrypt(blob[16:28],blob[28:],b'MiniNVR-config-v1'))
         except Exception: raise Problem('Không giải mã được backup; sai mật khẩu hoặc file bị thay đổi.')
-        if not isinstance(obj,dict) or obj.get('version')!=1 or not isinstance(obj.get('cameras'),dict) or not isinstance(obj.get('settings'),dict): raise Problem('Nội dung backup không hợp lệ.')
+        if not isinstance(obj,dict) or obj.get('version') not in (1,2) or not isinstance(obj.get('cameras'),dict) or not isinstance(obj.get('settings'),dict): raise Problem('Nội dung backup không hợp lệ.')
         imported=obj['cameras']; cfg=obj['settings']; clean={}; modes={}; quotas={}
         if not isinstance(cfg.get('modes'),dict) or not isinstance(cfg.get('cameraGiB'),dict): raise Problem('Thiếu recording mode hoặc quota.')
         total=number(cfg.get('totalGiB'),.05,self.hard,'Quota tổng backup (hard cap host mới)')
@@ -1440,7 +1445,7 @@ class NVR:
             if mode not in ALL_MODES or (mode in HD_MODES and not hd) or (archived and mode!='OFF'): raise Problem('Mode backup không hợp lệ.')
             clean[c]={'label':label,'channel':channel,'sd':sd,'hd':hd,'archived':archived,'mode':mode,**display_fields(e)}; modes[c]=mode
             quotas[c]=number(cfg['cameraGiB'].get(c,0),0,total,c)
-        with self.mode_lock, self.lock:
+        with self.mode_lock, self.advanced.archive.lock, self.discovery.lock, self.lock:
             if len(set(self.registry)|set(clean))>32: raise Problem('Tối đa 32 camera (kể cả archived).')
             actual={p['name'] for p in mtx('/config/paths/list?itemsPerPage=100').get('items',[])}
             for c,e in clean.items():
@@ -1456,10 +1461,27 @@ class NVR:
             for c,e in clean.items():
                 if c in self.registry:
                     e.update(display_fields(imported[c],self.registry[c]))
-            prepared=self.events.prepare_import(obj.get('eventSources',[]),{**self.registry,**clean})
-            self.persist_registry({**self.registry,**clean},settings)
-            event_result=self.events.restore(prepared)
-        with self.mode_lock: return {**self.sync_result(),'count':len(clean),**event_result}
+            registry={**self.registry,**clean}
+            prepared=self.events.prepare_import(obj.get('eventSources',[]),registry)
+            files, portable_result = {}, {}
+            if obj['version']==2:
+                try:
+                    files, portable_result=prepare_settings(self,obj.get('portableSettings'),registry)
+                except (KeyError,TypeError,ValueError) as error:
+                    raise Problem('Cấu hình tích hợp trong backup không hợp lệ.') from error
+            restored_archives=files.get(self.advanced.path,{}).get('archives',{}) if portable_result.get('archiveDestinationsRestored') else {}
+            required=any(target.get('required') for target in restored_archives.values())
+            with self.cleanup_lock() if required else contextlib.nullcontext():
+                if required:
+                    try:
+                        self.require_native_deletion_disabled()
+                    except ValueError as error:
+                        raise Problem('Chuẩn bị retention MediaMTX trên host đích trước khi restore đích sao lưu bắt buộc.',409) from error
+                self.persist_registry(registry,settings)
+                event_result=self.events.restore(prepared)
+                for path, value in files.items():
+                    atomic_json(path,value)
+        with self.mode_lock: return {**self.sync_result(),'count':len(clean),**event_result,**portable_result}
     def change_password(self,data):
         new=data.get('newPassword'); path=self.cfg.get('_configFile')
         if data.get('confirm')!='CHANGE' or not isinstance(new,str) or not 10<=len(new)<=256 or not path: raise Problem('Mật khẩu mới 10–256 ký tự; cần xác nhận CHANGE.')
@@ -2277,6 +2299,9 @@ class Handler(BaseHTTPRequestHandler):
     def archive_cookie(self,value='',secure=True):
         age='600' if value else '0'
         return ('Set-Cookie',f'nvr_archive_oauth={value}; Path=/nvr/; HttpOnly; SameSite=Lax; Max-Age={age}'+('; Secure' if secure else ''))
+    def finish_drive_oauth(self,state,code,relay_session=None):
+        browser=SimpleCookie(self.headers.get('Cookie',''))['nvr_archive_oauth'].value
+        self.n.advanced.archive.oauth_finish(state,code,browser,self.n.admin_session,relay_session=relay_session)
     def cookie_header(self,token,clear=False):
         secure='; Secure' if self.headers.get('X-Forwarded-Proto')=='https' else ''
         return ('Set-Cookie',f'nvr_admin={token}; Path=/nvr/; HttpOnly; SameSite=Strict'+secure+('; Max-Age=0' if clear else ''))
@@ -2323,13 +2348,16 @@ class Handler(BaseHTTPRequestHandler):
             if p=='/nvr/calendar': return self.send_data(self.n.recording_calendar(val('path'),val('month'),val('source','auto')))
             if p=='/nvr/timeline': return self.send_data(self.n.timeline(val('path'),epoch(val('start')),epoch(val('end')),val('source','auto')))
             if p=='/nvr/archive/storage': return self.send_data({'destinations':self.n.advanced.archive.summary})
+            if p=='/nvr/archive/drive-oauth-file' and RUNTIME=='homeassistant':
+                relay=Path(__file__).with_name('mini-nvr-drive-oauth.html')
+                return self.send_data(relay.read_bytes(),'application/octet-stream',headers=(
+                    ('Content-Disposition','attachment; filename="mini-nvr-drive-oauth.html"'),))
             m=re.fullmatch(r'/nvr/archive/file/([0-9a-f]{32})',p)
             if m: return self.serve_archive(m[1],val('source','auto'),val('download')=='1')
             if p=='/nvr/archive/oauth' and self.command=='GET':
                 headers=(('Referrer-Policy','no-referrer'),self.archive_cookie())
                 try:
-                    browser=SimpleCookie(self.headers.get('Cookie',''))['nvr_archive_oauth'].value
-                    self.n.advanced.archive.oauth_finish(val('state'),val('code'),browser,self.n.admin_session)
+                    self.finish_drive_oauth(val('state'),val('code'))
                 except Exception:
                     return self.send_data(b'Drive connection failed. Return to Mini NVR and reconnect.','text/plain; charset=utf-8',400,headers)
                 return self.send_data(b'Drive connected. Return to Mini NVR and refresh archive settings.','text/plain; charset=utf-8',headers=headers)
@@ -2358,6 +2386,15 @@ class Handler(BaseHTTPRequestHandler):
                 except (ValueError,AssertionError,TypeError):raise Problem('Invalid webhook body')
                 return self.send_data(self.n.events.webhook(match[1],token,data))
             data=self.request_body()
+            if p=='/nvr/archive/oauth':
+                session=self.admin_cookie()
+                if not self.headers.get('Origin') or not self.n.admin_session(session):
+                    raise Problem('Admin session required',403)
+                try:
+                    self.finish_drive_oauth(data.get('state'),data.get('code'),session)
+                except Exception:
+                    raise Problem('Drive connection failed. Return to Mini NVR and reconnect.')
+                return self.send_data({'ok':True},headers=(self.archive_cookie(),))
             if p=='/nvr/advanced':
                 if not self.n.admin_session(self.admin_cookie(),True):
                     raise Problem('Admin session required',403)
@@ -2368,6 +2405,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_data(result,headers=headers)
                 except (ValueError,OSError,KeyError) as error:
                     public_errors={
+                        DRIVE_INGRESS_ERROR,
                         'Prepare Standalone retention before enabling required backups',
                         'Standalone MediaMTX config changed; verify native deletion before enabling required backup',
                         'Required backup needs MediaMTX native deletion disabled on every path',

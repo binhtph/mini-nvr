@@ -22,6 +22,7 @@ HEALTHCHECK --interval=30s --timeout=4s CMD curl -fsS http://127.0.0.1:8091/nvr/
 ENTRYPOINT ["/usr/bin/tini","-g","--","python3","/opt/mini-nvr/bootstrap.py"]
 FROM common AS homeassistant
 ENV MINI_NVR_RUNTIME=homeassistant
+COPY deploy/haos/mini-nvr-drive-oauth.html /opt/mini-nvr/mini-nvr-drive-oauth.html
 ARG VERSION
 LABEL io.hass.type="addon" io.hass.name="Mini NVR" io.hass.version=$VERSION org.opencontainers.image.version=$VERSION org.opencontainers.image.source="https://github.com/binhtph/mini-nvr"
 FROM common AS docker

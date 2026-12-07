@@ -40,12 +40,25 @@ One Web OAuth client can hold several redirect URIs. Replace the sample hostname
 |---|---|
 | Standalone through HTTPS | `https://nvr-standalone.example.net/nvr/archive/oauth` |
 | Docker through HTTPS | `https://nvr-docker.example.net/nvr/archive/oauth` |
+| Home Assistant App through Ingress | `https://ha.example.net:8123/local/mini-nvr-drive-oauth.html` |
 | Home Assistant App through an HTTPS reverse proxy | `https://nvr-ha.example.net/nvr/archive/oauth` |
 | Lab on the same machine as the browser | `http://localhost:32770/nvr/archive/oauth` |
 
 Google matches the scheme, hostname, port, path, case, and trailing slash. Use HTTPS with a valid hostname. Loopback addresses such as `localhost` have an HTTP exception. For new destinations, Mini NVR suggests a callback from the current HTTPS hostname or localhost address, including the port and path prefix. Compare the suggestion with **Authorized redirect URIs** in Google Cloud. [Redirect URI rules](https://support.google.com/cloud/answer/15549257)
 
-For session-specific HA Ingress URLs, use an authenticated HTTPS reverse proxy to the Mini NVR App's direct listener. Open that hostname, sign in as Mini NVR Admin, and start authorization from the same address so the browser sends the session cookie to the callback. Continue to use Ingress for playback if desired. Authorize each Mini NVR instance separately when sharing a client and Drive account. [Google web-server OAuth](https://developers.google.com/identity/protocols/oauth2/web-server)
+#### Connect Google Drive from HA Ingress
+
+The Home Assistant Ingress cookie uses `SameSite=Strict`. When Google redirects directly to `/api/hassio_ingress/…/nvr/archive/oauth`, the browser omits the cookie and Supervisor returns **401 Unauthorized**. The callback page under `/local/` receives the code from Google and submits it to the active Mini NVR session as a same-origin request. [Ingress cookie](https://github.com/home-assistant/frontend/blob/dev/src/data/hassio/ingress.ts)
+
+1. In the Google Drive settings in Mini NVR opened through Ingress, select **Download Drive callback file**. Copy the downloaded `mini-nvr-drive-oauth.html` into `www` inside the Home Assistant configuration directory and keep its filename. If you just created `www`, restart Home Assistant Core to enable `/local/`. Keep your OAuth JSON and passwords outside `www`. [HTML source](../deploy/haos/mini-nvr-drive-oauth.html) · [Home Assistant static files](https://www.home-assistant.io/integrations/http/#hosting-files)
+2. Add the page's exact HTTPS address to **Authorized redirect URIs** on the Web OAuth client. Include the port if applicable. For example, use `https://ha.example.net:8123/local/mini-nvr-drive-oauth.html`. Set this value as the **OAuth redirect URI** on the saved Drive destination and save it.
+3. Open **Mini NVR** from the Home Assistant sidebar at the same HTTPS address. Sign in as Mini NVR Admin, keep the Home Assistant tab open, and select **Connect Google Drive**. When the authorization window shows **Drive connected**, return to Mini NVR and select **Refresh destinations**. You can leave the Mini NVR direct web port disabled.
+
+#### Connect through the direct web listener
+
+1. In the Mini NVR App **Configuration** tab, set `direct_web: true`, set `viewer_password`, enable a host port for `8088/tcp` under **Network**, then save and restart the App. [Mini NVR App](HOME-ASSISTANT.md)
+2. Point an authenticated HTTPS reverse proxy at that direct port. Keep the backend port on your LAN or VPN and retain Viewer authentication. For example, if you open Mini NVR at `https://nvr-ha.example.net/`, add `https://nvr-ha.example.net/nvr/archive/oauth` to **Authorized redirect URIs** on the same OAuth client. Set that URI on the saved Drive destination. Enter it manually or download a fresh JSON after updating the URI in Google Cloud. [Google web-server OAuth](https://developers.google.com/identity/protocols/oauth2/web-server)
+3. Open Mini NVR at the registered HTTPS address, sign in as Viewer and Mini NVR Admin, and select **Connect Google Drive** to start a new authorization. After connecting, you can return to Ingress. Authorize each Mini NVR instance separately when sharing a client and Drive account.
 
 #### Use an External client for ongoing backups
 

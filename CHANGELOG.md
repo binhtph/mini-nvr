@@ -2,6 +2,14 @@
 
 Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiểm thử và phạm vi nghiệm thu được ghi riêng theo môi trường. [TEST-RESULTS.md](TEST-RESULTS.md)
 
+## v2.9.10
+
+- Sửa Google Drive qua HA Ingress bằng callback HTTPS cùng nguồn tại /local/. Mục Google Drive có link tải tệp callback và hướng dẫn cài. Giữ luồng cấp quyền trên listener trực tiếp. / HA Ingress OAuth includes a callback file download and setup instructions.
+- Web UI đồng nhất trên Standalone, Docker Compose và Home Assistant App. Nút Lưu cấu hình nằm cuối từng đích sao lưu. Hộp thoại Admin có nút hiện/ẩn mật khẩu. / Consistent backup destination forms and an Admin password visibility toggle.
+- Gói cấu hình mã hóa phục hồi camera, MQTT, đích sao lưu và các tích hợp trên host mới. Mật khẩu Admin và Viewer theo host đích. Bản ghi sao lưu riêng. / Portable encrypted settings and integration credentials across platforms.
+
+[Hướng dẫn cập nhật và chuyển máy](docs/USER-GUIDE.vi.md) · [English](docs/USER-GUIDE.en.md)
+
 ## v2.9.9
 
 - Sao lưu nhiều đích NAS, SMB 3, S3-compatible và Google Drive, có xác minh SHA-256. Chọn nguồn và phát bản sao từ xa bằng MP4 Range. / Multi-destination backup and verified remote playback.

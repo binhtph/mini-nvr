@@ -56,12 +56,18 @@ class Gallery:
             return json.loads(self.config.read_text())
         return {'enabled':False,'days':7,'mib':64}
 
-    def configure(self,data):
+    @staticmethod
+    def validated_settings(data):
+        if not isinstance(data,dict):
+            raise ValueError('Invalid snapshot settings')
         days, mib = data.get('days'),data.get('mib')
         if (type(data.get('enabled')) is not bool or type(days) is not int or not 1<=days<=30
                 or type(mib) is not int or not 1<=mib<=512):
             raise ValueError('Invalid snapshot quota or retention')
-        cfg = {k:data[k] for k in ('enabled','days','mib')}
+        return {k:data[k] for k in ('enabled','days','mib')}
+
+    def configure(self,data):
+        cfg = self.validated_settings(data)
         with self.nvr.lock:
             self.save(self.config,cfg)
         return cfg
