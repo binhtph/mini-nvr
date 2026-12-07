@@ -229,7 +229,14 @@ def check_playback(root, container, hls, origin):
         hd_end = hd_rows[-1]['start'] + app.probe(hd_rows[-1])[0]
         assert session_start - 1 <= hd_start < post_start
         assert hd_end >= post_start + 14
-        assert sd_rows[0]['start'] <= hd_start and sd_rows[-1]['start'] >= hd_end
+        assert sd_rows[0]['start'] <= hd_start
+
+        def sd_past_post():
+            segments = [r for r in app.scan(True) if r['path'] == 'cam01']
+            return segments if segments[-1]['start'] >= hd_end else None
+
+        # SD and HD can start their segments on different keyframes. Wait for the next SD boundary.
+        sd_rows = wait_for(sd_past_post, 10)
         assert max(b['start'] - a['start'] for a, b in zip(sd_rows, sd_rows[1:])) < 4
         # The normal UI protects the newest segment for up to two minutes.
         wait_for(lambda: all(r['playable'] for r in app.scan(True) if r['path'] == 'cam01hd'), 125)
