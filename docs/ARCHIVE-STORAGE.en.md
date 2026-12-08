@@ -76,7 +76,7 @@ On Standalone or Docker with SSH access, forward the port from **the computer ru
 2. Name the destination. Leave **Drive folder ID** blank for Mini NVR to create a folder. To use an existing folder, the OAuth client needs `drive.file` access to it. Select **Save settings**.
 3. Open the saved destination and select **Connect Google Drive** to open Google's consent page in a new tab. Allow pop-ups if your browser blocks it. Select the intended Drive account and review the permissions before consenting. Return to Mini NVR. The button shows ✓ **Online** when the connection check succeeds, or × with the error or disconnected status. Select **Refresh destinations** to see the account and folder. Once connected, select **Back up new recordings** so the button shows **Enabled**. Wait for a new clip to finish and check **Job history** for a **Done** job and its SHA-256.
 
-Mini NVR creates each stream folder with its first upload. For example, SD goes into `cam01/` while HD and EVENT HD for that camera go into `cam01hd/`. Existing clips remain in the destination root and are still available through Drive playback.
+Mini NVR stores new Google Drive clips under `camNN/YYYY/MM/DD/<local-filename>` using the clip's recording start time and configured timezone (for example `cam01/2026/12/01/2026-12-01_12-00-00.mp4`). New uploads keep the local basename and extension while still relying on Drive file IDs, `appProperties`, SHA-256, and the SQLite catalog for deduplication, retries, and SD/HD/EVENT HD stream separation. Existing clips and folders stay in place and remain playable.
 
 To reauthorize, open the saved destination and use the same Google account. Mini NVR keeps the linked **Drive folder ID**, including when you leave that field blank while saving changes. If the linked folder is missing or inaccessible, the connection reports an error. Add a destination for a different account or a separate video archive. Drive folders with the same name have distinct IDs.
 
@@ -97,7 +97,9 @@ sudo bash ./install.sh --project-dir /path/to/mini-nvr
 
 Then open **Add backup destination** and check for Google Drive, S3-compatible and SMB 3. MediaMTX and the recording volume keep their current configuration. Provision these libraries again on a different host through FRESH or the option above.
 
-New Drive clips go into folders by camera stream and recording month, such as cam01hd/2026-11/. Existing clips stay in place. The task history shows filenames, progress and the verified SHA-256. Use **Auto-refresh history** for live updates. **Clear completed history** hides completed, cancelled and expired entries while keeping active and failed jobs available.
+New Google Drive clips go into `camNN/YYYY/MM/DD/<local-filename>` using the recording timestamp and configured timezone. Existing clips stay in place. **Job history** shows filenames, progress, verified SHA-256, and pagination when needed. **Auto-refresh history** polls gently with single-flight coalescing and exponential backoff on errors while keeping the last loaded table visible on HTTP 504 or backend errors. **Clear completed history** hides completed, cancelled, and expired rows and reports the hidden count. If any queued rows show **Destination no longer configured**, use **Clean orphaned jobs** (preview → confirm) to cancel only queued jobs whose destination no longer exists, then hide them with **Clear completed history**.
+
+When **Automatic archive cleanup** is enabled for Google Drive, after verifying clip deletion Mini NVR safely prunes empty Mini NVR-owned folders leaf-to-parent (`DD → MM → YYYY → camNN`) using the configured delete mode (Trash or permanent). It never deletes recursively, never removes the configured root folder, unowned folders, non-empty folders, or folders with active uploads, and skips/records status on permission, timeout, or incomplete listing errors. NAS and S3 cleanup behavior is unchanged.
 
 ### Capacity, playback, and deletion
 

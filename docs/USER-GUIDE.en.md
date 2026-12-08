@@ -125,10 +125,18 @@ When moving hosts, prepare the target recording volume, quota and NAS mounts. Fo
 - **Docker.** Run `docker compose -p mini-nvr -f deploy/docker/compose.yaml down` with the same project and environment as at install. The configuration volume and video bind mount remain. The `-v` option deletes the configuration volume, so use it only if the data owner intends to delete it.
 - **Home Assistant App.** Back up the App and video before selecting **Uninstall**. Removing an App can remove its private `/data` directory. Manage the separate `/media/mini-nvr` recording directory under Home Assistant Media.
 
+## Automatic update notification
+
+Mini NVR performs a single cached background check against stable releases on `binhtph/mini-nvr` (ignoring drafts and prereleases) and displays a compact banner in the Web UI when a newer stable version is available, with a button to open the official GitHub Release. It never auto-installs or restarts:
+- **Standalone:** upgrade manually with `upgrade-version.sh` or the release ZIP during a maintenance window.
+- **Docker Compose:** update the image tag and recreate the container.
+- **Home Assistant App:** reports an App Store update only once the `binhtph/ha-addons` catalog is updated to that version; otherwise it states that the release is on GitHub and the catalog is pending.
+
 ## Troubleshooting
 
 | Symptom | What to check |
 | --- | --- |
+| Task history 504, SQLite busy, or orphaned queued jobs | Let **Auto-refresh history** back off cleanly instead of clicking repeatedly (the last loaded table stays visible on errors). If queued jobs show **Destination no longer configured**, use **Clean orphaned jobs** (preview → confirm) to cancel them, then use **Clear completed history**. |
 | RTSP Offline | Check the SD/HD channel paths, that RTSP is enabled on the camera, reserved characters in credentials are encoded, and the NVR can reach the camera hostname and port through the firewall. Compare SD and HD. Distinguish OnDemand idle from Offline and an HLS error while RTSP remains online. |
 | Recording disk full, read-only or missing | Check **Storage**, Quick Diagnostics and free space on root and recording storage. Verify the mount and bind path before resuming recording. Storage Guard blocks recording and cleanup if the mount is wrong. Keep video out of `/data` and avoid reducing quotas while preserving clips. |
 | iPhone loads the UI but cannot play | Try Safari with SD H.264, AAC audio if supported, and HTTPS/Ingress on the same origin as the UI. For recordings, try HLS VOD, then MP4 Range or Download MP4 + AAC. Audio remux does not change the video codec. Older HEVC clips might need an HEVC-capable player. |

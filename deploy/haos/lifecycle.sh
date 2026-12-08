@@ -18,8 +18,8 @@ cleanup() {
 }
 trap cleanup EXIT
 candidate=${NVR_HA_VERSION:?}
-baseline=2.9.10.2
-baseline_digest=sha256:0595cf090181f6e19a2f612ce33be08be24623aec6b1e9a9062cb957fdbdc715
+baseline=2.9.11
+baseline_digest=sha256:08b6788fea43e67f98f6bbd4e9d3ea49905433fc2ae51b1dac270f68de067b24
 image=ghcr.io/binhtph/mini-nvr-ha
 source_ssh=25221
 target_ssh=25222
@@ -165,7 +165,7 @@ restore() {
   fi
 }
 
-curl -fsSL "https://raw.githubusercontent.com/binhtph/ha-addons/23f4756d8c758ebc917e2e265ea7ee1d248fcc81/mini-nvr/config.yaml" > catalog.yaml
+curl -fsSL "https://raw.githubusercontent.com/binhtph/ha-addons/9c3b4b863a7a6781267a29b6abac66aa26796d25/mini-nvr/config.yaml" > catalog.yaml
 ip tuntap add dev "$ice_tap" mode tap
 ice_tap_added=true
 ip addr add "$ice_host/24" dev "$ice_tap"
