@@ -49,6 +49,7 @@ def git_run(repo: Path, *args: str, check: bool = True, input_text=None):
 
 def setup_mock_bin(mock_bin: Path):
     mock_bin.mkdir(exist_ok=True)
+    os.chmod(mock_bin, 0o755)
     (mock_bin / "systemctl").write_text(
         "#!/usr/bin/env bash\n"
         "state=${MOCK_SERVICE_STATE:-active}\n"
@@ -125,7 +126,12 @@ def commit_release(work: Path, src_dir: Path, version: str):
         "-c", "user.email=test@example.invalid",
         "commit", "-m", f"Release {version}",
     )
-    git_run(work, "tag", "-a", f"v{version}", "-m", f"v{version}")
+    git_run(
+        work,
+        "-c", "user.name=mini-nvr-test",
+        "-c", "user.email=test@example.invalid",
+        "tag", "-a", f"v{version}", "-m", f"v{version}",
+    )
 
 
 def run_upgrade(repo: Path, mock_bin: Path, args: list[str], input_text: str = "", check: bool = True, extra_env=None):
