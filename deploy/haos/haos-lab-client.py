@@ -59,7 +59,23 @@ def check_version():
     password = (work / "admin").read_text().strip()
     assert api("/nvr/auth/login", {"adminPassword": password})["ok"]
     assert api("/nvr/auth/status", {})["active"]
-    print(f"PASS actual Supervisor Ingress, Admin and storage: {version}", flush=True)
+    status = api("/nvr/status")
+    assert status["update"]["current"] == version and status["update"]["platform"] == "homeassistant"
+    saved = api("/nvr/advanced", {
+        "action": "archive-save",
+        "name": "",
+        "config": {"kind": "nas", "label": "Ingress Lab", "mount": "/media/missing-lab-nas", "source": "lab.example.invalid:/archive", "backup_enabled": False},
+    })
+    dest_id = saved["id"]
+    assert api("/nvr/advanced", {"action": "archive-check", "name": dest_id})["queued"]
+    for _ in range(4):
+        hist = api("/nvr/advanced", {"action": "history", "kind": "archive", "limit": 50, "offset": 0})
+        assert hist["total"] >= 1
+    assert api("/nvr/advanced", {"action": "archive-remove", "name": dest_id, "confirm": "archive-remove"})["ok"]
+    assert api("/nvr/advanced", {"action": "archive-orphan-preview", "kind": "archive"})["total"] == 0
+    cleared = api("/nvr/advanced", {"action": "clear-archive-history", "kind": "archive", "confirm": "CLEAR"})
+    assert cleared["hidden"] >= 1
+    print(f"PASS actual Supervisor Ingress, Admin, history, destination removal and storage: {version}", flush=True)
 
 
 try:

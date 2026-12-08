@@ -1,6 +1,7 @@
 """Destination management, cached capacity, catalog and scoped archive operations."""
 
 import contextlib
+import datetime as dt
 import hashlib
 from importlib.util import find_spec
 import json
@@ -127,6 +128,7 @@ class ArchiveManager:
         self.dest_locks={}
         self.dest_readers={}
         self.plans={}
+        self.orphan_plans={}
         self.flows={}
         self.summary=[]
         self.read_slots=threading.BoundedSemaphore(3)
@@ -174,6 +176,57 @@ class ArchiveManager:
             db.execute('INSERT OR IGNORE INTO observed VALUES(?,?,?)',(key,file_id,time.time()))
             return db.execute('SELECT value FROM observed WHERE name=?',(key,)).fetchone()[0]
 
+    def reserve_drive_folder(self,namespace,parts,allocate):
+        if len(parts)==1:
+            legacy_key=f'archive-drive-stream/{namespace}/{parts[0]}'
+            with self.ops.db() as db:
+                stored=db.execute('SELECT value FROM observed WHERE name=?',(legacy_key,)).fetchone()
+            if stored is not None:
+                return stored[0]
+        key=f'archive-drive-folder/{namespace}/'+'/'.join(parts)
+        return self.reserve_drive_id(key,allocate)
+
+    def rotate_drive_folder(self,namespace,parts,old_id,allocate):
+        new_id=allocate()
+        key=f'archive-drive-folder/{namespace}/'+'/'.join(parts)
+        with self.ops.db() as db:
+            db.execute('DELETE FROM observed WHERE name=?',(key,))
+            if len(parts)==1:
+                db.execute('DELETE FROM observed WHERE name=?',(f'archive-drive-stream/{namespace}/{parts[0]}',))
+            db.execute('INSERT OR REPLACE INTO observed VALUES(?,?,?)',(key,new_id,time.time()))
+        return new_id
+
+    def release_drive_folder(self,namespace,folder_id):
+        with self.ops.db() as db:
+            db.execute('DELETE FROM observed WHERE (name LIKE ? OR name LIKE ?) AND value=?',
+                       (f'archive-drive-folder/{namespace}/%',f'archive-drive-stream/{namespace}/%',folder_id))
+
+    def record_drive_prune(self,name,identity,status):
+        with self.ops.db() as db:
+            db.execute('INSERT OR REPLACE INTO observed VALUES(?,?,?)',
+                       (f'archive-drive-prune/{name}/{identity}',json.dumps(status),time.time()))
+
+    def _drive_recording_date(self,payload):
+        tz=getattr(self.ops.nvr,'tz',None) or dt.datetime.now().astimezone().tzinfo
+        start=payload.get('start')
+        if type(start) in (int,float) and math.isfinite(start) and start>0:
+            d=dt.datetime.fromtimestamp(start,tz)
+            return (f'{d.year:04d}',f'{d.month:02d}',f'{d.day:02d}')
+        filename=payload.get('file','')
+        if isinstance(filename,str):
+            m=re.match(r'^(\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}-\d{1,6})(?:_(Z|[+-]\d{2}:?\d{2}))?(?:\.|$)',filename)
+            if m and m[2]:
+                off='+0000' if m[2]=='Z' else m[2].replace(':','')
+                try:
+                    d=dt.datetime.strptime(m[1]+'_'+off,'%Y-%m-%d_%H-%M-%S-%f_%z').astimezone(tz)
+                    return (f'{d.year:04d}',f'{d.month:02d}',f'{d.day:02d}')
+                except ValueError:
+                    pass
+            m=re.match(r'^([0-9]{4})-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])(?:[_T.-]|$)',filename)
+            if m:
+                return (m[1],m[2],m[3])
+        return None
+
     def backend(self,name,target,job=None):
         cfg=dict(target)
         if target.get('managed'):
@@ -189,6 +242,13 @@ class ArchiveManager:
                         self.ops.save(self.secret_file,store)
 
             cfg['_rotate_token']=rotate
+            ns=cfg.get('_namespace','')
+            if ns:
+                cfg['_drive_folder_id']=lambda parts,allocate:self.reserve_drive_folder(ns,parts,allocate)
+                cfg['_drive_rotate_folder']=lambda parts,old_id,allocate:self.rotate_drive_folder(ns,parts,old_id,allocate)
+                cfg['_drive_release_folder']=lambda folder_id:self.release_drive_folder(ns,folder_id)
+                identity=storage_identity(target)
+                cfg['_drive_record_prune']=lambda status:self.record_drive_prune(name,identity,status)
             if job is not None and job['kind']=='archive':
                 key='archive-drive-id/'+str(job['id'])
                 cfg['_drive_id']=lambda allocate:self.reserve_drive_id(key,allocate)
@@ -197,10 +257,16 @@ class ArchiveManager:
                 if not CAMERA_PATH.fullmatch(path):
                     raise ValueError('Invalid Drive recording path')
                 cfg['_drive_stream']=path
+                cfg['_drive_camera']=path.removesuffix('hd')
+                cfg['_drive_type']=payload.get('type') or ('hd' if path.endswith('hd') else 'sd')
+                filename=payload.get('file','')
+                if filename:
+                    cfg['_drive_filename']=filename
+                date_parts=self._drive_recording_date(payload)
+                if date_parts:
+                    cfg['_drive_date']=date_parts
                 folder_key=f'archive-drive-stream/{cfg["_namespace"]}/{path}'
                 cfg['_drive_stream_id']=lambda allocate:self.reserve_drive_id(folder_key,allocate)
-                # Filenames encode the recording start month in the recorder's timezone.
-                filename=payload.get('file','')
                 if re.match(r'^[0-9]{4}-(?:0[1-9]|1[0-2])-',filename):
                     cfg['_drive_month']=filename[:7]
                 cfg['_drive_month_id']=lambda month,allocate:self.reserve_drive_id(folder_key+'/'+month,allocate)
@@ -370,13 +436,15 @@ class ArchiveManager:
                 if target.get('required'):
                     raise ValueError('Cannot remove a required backup destination')
                 del cfg['archives'][name]
+                self.ops.save(self.ops.path,cfg)
                 with self.ops.db() as db:
-                    db.execute("UPDATE jobs SET state='cancelled',error='DestinationRemoved' WHERE kind LIKE 'archive%' AND dest=? AND state IN ('queued','failed','paused')",(name,))
+                    db.execute("UPDATE jobs SET state='cancelled',error='DestinationRemoved' WHERE kind IN ('archive','archive-check','archive-delete') AND dest=? AND state IN ('queued','failed','paused')",(name,))
             elif op=='archive-disconnect':
                 target['disconnected']=True
+                self.ops.save(self.ops.path,cfg)
             else:
                 target['backup_enabled']=op=='archive-resume'
-            self.ops.save(self.ops.path,cfg)
+                self.ops.save(self.ops.path,cfg)
             if op in ('archive-remove','archive-disconnect'):
                 store=self.secrets()
                 ref=target.get('credentialRef')
@@ -531,7 +599,10 @@ class ArchiveManager:
         rows=db.execute("SELECT * FROM archive_copies WHERE dest=? AND identity=? AND availability='available' AND protected=0 ORDER BY start LIMIT 100",(name,identity)).fetchall()
         for row in rows:
             if matches(target,row['path'],row['type']) and (days and row['start']<now-days*86400 or quota and used>quota):
-                self.ops.enqueue(db,'archive-delete',name,target,{'id':row['recording'],'identity':identity,'mode':mode},row['recording']+'/'+mode)
+                payload={'id':row['recording'],'identity':identity,'mode':mode}
+                if target['kind']=='drive':
+                    payload['pruneEmptyFolders']=True
+                self.ops.enqueue(db,'archive-delete',name,target,payload,row['recording']+'/'+mode)
                 used-=row['size']
 
     def action(self,data,session):
@@ -549,6 +620,10 @@ class ArchiveManager:
             if not name or data.get('confirm')!=op:
                 raise ValueError('Confirm destination action')
             return self.change_state(name,op)
+        if op=='archive-orphan-preview':
+            return self.orphan_preview(session)
+        if op=='archive-orphan-cancel':
+            return self.orphan_cancel(data,session)
         cfg=self.ops.config()
         target=cfg.get('archives',{}).get(name)
         if not target or target.get('disconnected'):
@@ -623,3 +698,46 @@ class ArchiveManager:
                 for row,kind in rows:
                     self.ops.enqueue_archive(db,name,target,row,kind)
         return {'count':len(rows),'bytes':sum(row['size'] for row,_ in rows)}
+
+    def orphan_preview(self,session):
+        cfg=self.ops.config()
+        configured=set(cfg.get('archives',{}))
+        if not self.ops.db_path.exists():
+            return {'token':'','total':0,'destinations':[]}
+        with self.ops.db() as db:
+            rows=db.execute(
+                "SELECT dest,COUNT(*) FROM jobs WHERE state='queued' AND kind IN ('archive','archive-check','archive-delete') GROUP BY dest"
+            ).fetchall()
+        missing=[{'dest':row[0],'count':row[1]} for row in sorted(rows,key=lambda item:item[0]) if row[0] not in configured and row[1]>0]
+        total=sum(item['count'] for item in missing)
+        token=''
+        if total:
+            token=secrets.token_urlsafe(24)
+            with self.lock:
+                now=time.monotonic()
+                self.orphan_plans={key:value for key,value in self.orphan_plans.items() if value[0]>now}
+                while len(self.orphan_plans)>=20:
+                    del self.orphan_plans[next(iter(self.orphan_plans))]
+                self.orphan_plans[token]=(now+120,session,tuple(item['dest'] for item in missing))
+        return {'token':token,'total':total,'destinations':missing}
+
+    def orphan_cancel(self,data,session):
+        if data.get('confirm')!='CANCEL ORPHANS':
+            raise ValueError('Confirm orphan cleanup')
+        token=data.get('token')
+        with self.lock:
+            plan=self.orphan_plans.pop(token,None) if isinstance(token,str) else None
+            if not plan or plan[0]<time.monotonic() or plan[1]!=session:
+                raise ValueError('Preview has expired or destination changed')
+            configured=set(self.ops.config().get('archives',{}))
+            eligible=[dest for dest in plan[2] if dest not in configured]
+            if not eligible or not self.ops.db_path.exists():
+                return {'cancelled':0,'destinations':[]}
+            with self.ops.db() as db:
+                cur=db.execute(
+                    f"UPDATE jobs SET state='cancelled',error='DestinationRemoved' "
+                    f"WHERE state='queued' AND kind IN ('archive','archive-check','archive-delete') "
+                    f"AND dest IN ({','.join('?' for _ in eligible)})",
+                    eligible,
+                )
+                return {'cancelled':cur.rowcount,'destinations':eligible}

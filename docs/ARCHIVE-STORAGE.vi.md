@@ -76,7 +76,7 @@ Trên Standalone hoặc Docker có quyền SSH, có thể chuyển tiếp cổng
 2. Đặt tên đích. Để trống **ID thư mục Drive** để Mini NVR tạo thư mục mới. Nếu dùng thư mục có sẵn, OAuth client cần quyền `drive.file` với thư mục đó. Bấm **Lưu cấu hình**.
 3. Mở đích vừa lưu và bấm **Kết nối Google Drive** để mở thẳng trang cấp quyền trong tab mới. Cho phép cửa sổ bật lên nếu trình duyệt chặn. Chọn đúng tài khoản Drive và kiểm tra quyền trước khi đồng ý. Trở về Mini NVR. Nút hiện ✓ **Đã kết nối** khi kiểm tra đạt, hoặc × kèm trạng thái lỗi hay mất kết nối. Bấm **Làm mới danh sách đích** để xem tài khoản và thư mục. Khi đã kết nối, bấm **Sao lưu video mới** để nút hiện **Đã bật**. Chờ một clip mới hoàn tất và kiểm tra **Lịch sử tác vụ** có mục **Hoàn tất** cùng SHA-256.
 
-Mini NVR tạo thư mục con theo luồng khi sao lưu clip đầu tiên của luồng đó. Ví dụ, SD vào `cam01/`, còn HD và EVENT HD của cùng camera vào `cam01hd/`. Những clip đã nằm ở thư mục gốc được giữ tại chỗ và vẫn phát lại từ nguồn Drive.
+Mini NVR tạo cây thư mục `camNN/YYYY/MM/DD/` theo mã camera, thời điểm ghi clip và múi giờ đã cấu hình (ví dụ `cam01/2026/12/01/<tên-file-local>`). Clip mới giữ đúng tên file local, vẫn dùng Drive file ID, `appProperties`, SHA-256 và SQLite catalog để nhận diện, retry và phân biệt SD/HD/EVENT HD khi trùng tên. Những clip và thư mục cũ giữ nguyên vị trí và vẫn phát lại bình thường từ nguồn Drive.
 
 Để cấp quyền lại, mở đúng đích đã lưu và dùng cùng tài khoản Google. Mini NVR giữ thư mục đã gắn theo **ID thư mục Drive**, kể cả khi để trống trường này lúc lưu lại cấu hình. Nếu thư mục đã gắn bị mất hoặc tài khoản không truy cập được, kết nối sẽ báo lỗi. Tạo đích mới khi muốn dùng tài khoản khác hoặc kho video riêng. Hai thư mục trùng tên trên Drive vẫn có ID riêng.
 
@@ -97,7 +97,9 @@ sudo bash ./install.sh --project-dir /path/to/mini-nvr
 
 Sau đó mở **Thêm đích sao lưu** và kiểm tra Google Drive, S3-compatible và SMB 3. MediaMTX và kho video tiếp tục dùng cấu hình cũ. Khi chuyển sang host mới, cài lại thư viện bằng FRESH hoặc tùy chọn trên.
 
-#Các clip Google Drive mới đi vào thư mục theo luồng camera và tháng ghi, như cam01hd/2026-11/. Clip và thư mục cũ giữ nguyên vị trí. Lịch sử hiển thị tên clip, tiến độ và SHA-256 sau xác minh. Bật **Tự làm mới lịch sử** để thấy tiến độ cập nhật liên tục. **Xóa lịch sử đã kết thúc** ẩn các mục hoàn tất, đã hủy và hết hạn. Tác vụ đang chạy và tác vụ lỗi vẫn còn để theo dõi hoặc thử lại.
+Các clip Google Drive mới lưu theo cây `camNN/YYYY/MM/DD/<tên-file-local>` theo thời điểm ghi và múi giờ cấu hình. Clip và thư mục cũ giữ nguyên vị trí. Lịch sử tác vụ hiển thị tên clip, tiến độ, SHA-256 sau xác minh và phân trang khi danh sách dài. Bật **Tự làm mới lịch sử** để cập nhật định kỳ (giãn chu kỳ và backoff khi lỗi, giữ bảng gần nhất nếu gặp HTTP 504 hoặc lỗi backend). **Xóa lịch sử đã kết thúc** ẩn các mục hoàn tất, đã hủy và hết hạn và báo số dòng đã ẩn. Nếu còn tác vụ `Đang chờ` báo **Đích không còn trong cấu hình**, bấm **Dọn tác vụ mất đích** để xem trước ID đích và số dòng rồi xác nhận chuyển sang **Đã hủy**, sau đó ẩn bằng **Xóa lịch sử đã kết thúc**.
+
+Khi **Tự dọn bản sao** bật trên Google Drive, sau khi xác minh clip đã được dọn khỏi thư mục, Mini NVR kiểm tra và dọn các thư mục rỗng do Mini NVR tạo theo thứ tự từ lá lên cha (`DD → MM → YYYY → mã camera`) theo đúng chế độ xóa đã chọn (Trash hoặc xóa vĩnh viễn). Hệ thống không xóa đệ quy, không xóa thư mục gốc đã chọn, thư mục không thuộc Mini NVR, thư mục còn file/thư mục con hoặc đang có upload; nếu gặp lỗi quyền, timeout hoặc danh sách chưa đọc hết sẽ bỏ qua và ghi trạng thái. Cách dọn NAS và S3 giữ nguyên.
 
 ## Dung lượng, phát lại và xóa
 

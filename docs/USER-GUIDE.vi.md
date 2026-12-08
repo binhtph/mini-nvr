@@ -125,10 +125,18 @@ Khi chuyển máy, chuẩn bị ổ ghi, quota và mount NAS trên host đích. 
 - **Docker.** Dùng `docker compose -p mini-nvr -f deploy/docker/compose.yaml down` với đúng project và các biến môi trường như khi cài. Volume cấu hình và bind video vẫn còn. Tùy chọn `-v` xóa volume cấu hình nên chỉ dùng khi chủ dữ liệu chủ động muốn xóa nó.
 - **Home Assistant App.** Sao lưu App và video trước khi chọn **Uninstall**. Gỡ App có thể xóa dữ liệu riêng trong `/data`. Kho `/media/mini-nvr` là dữ liệu Media riêng, hãy kiểm tra và quản lý kho này ở Home Assistant.
 
+## Tự kiểm tra phiên bản mới
+
+Mini NVR thực hiện một kiểm tra nền định kỳ (có cache và backoff) tới các bản phát hành ổn định trên `binhtph/mini-nvr` và hiển thị thông báo gọn trong Web UI khi có bản mới hơn (bỏ qua draft và prerelease), kèm nút mở đúng trang GitHub Release. Hệ thống không tự cài hoặc tự khởi động lại:
+- **Standalone:** nâng cấp thủ công bằng `upgrade-version.sh` hoặc gói ZIP trong cửa sổ bảo trì.
+- **Docker Compose:** cập nhật tag image mới và recreate container.
+- **Home Assistant App:** chỉ báo có thể cập nhật trong App Store khi catalog `binhtph/ha-addons` đã cập nhật phiên bản tương ứng; nếu chưa, thông báo ghi rõ đã có trên GitHub nhưng catalog chưa cập nhật.
+
 ## Xử lý lỗi
 
 | Triệu chứng | Kiểm tra |
 | --- | --- |
+| Lịch sử tác vụ báo 504, khóa SQLite hoặc có job kẹt mất đích | Dùng nút **Lịch sử tác vụ** (không bấm liên tục; **Tự làm mới lịch sử** tự giãn chu kỳ khi lỗi và giữ bảng cuối cùng). Nếu còn mục `Đang chờ` ghi **Đích không còn trong cấu hình**, bấm **Dọn tác vụ mất đích** để xem trước ID đích và số dòng rồi xác nhận hủy, sau đó bấm **Xóa lịch sử đã kết thúc**. |
 | RTSP Offline | Kiểm tra dòng SD/HD đúng kênh, camera có bật RTSP, mật khẩu đã mã hóa ký tự dành riêng, máy NVR truy cập được hostname/cổng và firewall cho phép. So sánh SD với HD. Phân biệt OnDemand idle với Offline và lỗi HLS khi RTSP vẫn online. |
 | Kho đầy, read-only hoặc mất mount | Kiểm tra **Storage**, Quick Diagnostics và dung lượng trống của root/kho. Sửa mount và bind đúng thư mục trước khi tiếp tục ghi. Khi mount sai, Storage Guard chặn ghi và cleanup. Tránh chuyển video vào `/data` hay giảm quota vội khi cần giữ clip. |
 | iPhone mở giao diện nhưng không phát | Thử Safari với SD H.264, audio AAC nếu camera hỗ trợ, và HTTPS/Ingress cùng nguồn với giao diện. Với video đã ghi, thử HLS VOD rồi MP4 Range hoặc tải MP4 + AAC. Remux audio không đổi codec video. Bản ghi HEVC cũ có thể cần thiết bị phát hỗ trợ HEVC. |

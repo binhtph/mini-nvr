@@ -4,8 +4,8 @@ set -euo pipefail
 umask 077
 work=$(mktemp -d)
 project=nvr-migrate-$$
-baseline=ghcr.io/binhtph/mini-nvr@sha256:a49811ec8415b459b783fdb3695e8762a094432e86dd02bfe913130838846fef
-baseline_version=2.9.10.2
+baseline=ghcr.io/binhtph/mini-nvr@sha256:4505de1dae3245abba2c970b139134081711bebdb9ac00fe196d2c82ed2bb874
+baseline_version=2.9.11
 export RECORDINGS_DIR="$work/media" ADMIN_PASSWORD_FILE="$work/admin" VIEWER_PASSWORD_FILE="$work/viewer"
 mkdir "$work/config" "$RECORDINGS_DIR"
 openssl rand -hex 24 > "$work/admin"

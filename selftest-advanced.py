@@ -1,4 +1,5 @@
 """Retention/queue failure paths with synthetic metadata and a real loopback HTTP receiver."""
+from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -11,6 +12,7 @@ from unittest.mock import patch
 from nvr_features.advanced import Advanced, public_config, revised_config
 from nvr_features.archive import NAS
 from nvr_features.retention import plan
+from server import Handler, Server
 
 
 def test_archive_history(root):
@@ -56,13 +58,71 @@ def test_archive_history(root):
     restarted=Advanced(ops.nvr,None)
     assert len(restarted.action({'action':'history','kind':'archive'})['jobs'])==4
     with restarted.db() as db:
+        assert db.execute('PRAGMA journal_mode').fetchone()[0]=='wal'
+        eqp_hist=[r[3] for r in db.execute("EXPLAIN QUERY PLAN SELECT id,kind,dest,payload,state,attempts,created,digest,error FROM jobs WHERE history_hidden=0 AND state!='running' AND kind IN ('archive','archive-check','archive-delete') ORDER BY id DESC LIMIT 50 OFFSET 0")]
+        eqp_clear=[r[3] for r in db.execute("EXPLAIN QUERY PLAN UPDATE jobs SET history_hidden=1 WHERE history_hidden=0 AND kind IN ('archive','archive-check','archive-delete') AND state IN ('done','cancelled','expired')")]
+        assert any('USING INDEX jobs_history_' in step for step in eqp_hist), eqp_hist
+        assert not any('TEMP B-TREE' in step for step in eqp_hist), eqp_hist
+        assert any('USING INDEX jobs_clear_finished' in step for step in eqp_clear), eqp_clear
         original=db.execute("SELECT * FROM jobs WHERE jobkey='original-job'").fetchone()
         assert original['digest']=='fixture-digest' and original['state']=='done' and original['history_hidden']
         assert db.execute('SELECT COUNT(*) FROM jobs').fetchone()[0]==8
 
 
+def test_history_paging_and_errors(root):
+    root.mkdir()
+    nvr=SimpleNamespace(state=root,admin_session=lambda s,req=False:True)
+    ops=Advanced(nvr,None)
+    nvr.advanced=ops
+    nas={'kind':'nas','mount':'/fixture','source':'fixture','enabled':True,'label':'NAS fixture'}
+    ops.path.write_text(json.dumps({'archives':{'nas':nas}}))
+    ops.path.chmod(0o600)
+    with ops.db() as db:
+        for i in range(60):
+            ops.enqueue(db,'archive','nas',nas,{'file':f'clip-{i}.mp4'},f'clip-{i}')
+            db.execute("UPDATE jobs SET state='done' WHERE id=last_insert_rowid()")
+    page1=ops.action({'action':'history','kind':'archive','limit':25,'offset':0})
+    page2=ops.action({'action':'history','kind':'archive','limit':25,'offset':25})
+    assert page1['total']==60 and len(page1['jobs'])==25 and page1['hasMore']
+    assert len(page2['jobs'])==25 and page2['hasMore']
+    assert {j['id'] for j in page1['jobs']}.isdisjoint({j['id'] for j in page2['jobs']})
+    cleared=ops.action({'action':'clear-archive-history','kind':'archive','confirm':'CLEAR'})
+    assert cleared['hidden']==60 and cleared['total']==0
+    again=ops.action({'action':'clear-archive-history','kind':'archive','confirm':'CLEAR'})
+    assert again['hidden']==0
+
+    with Server(('127.0.0.1',0),Handler) as httpd:
+        httpd.nvr=nvr
+        t=threading.Thread(target=httpd.serve_forever,daemon=True)
+        t.start()
+        try:
+            def post(body):
+                c=HTTPConnection('127.0.0.1',httpd.server_port,timeout=3)
+                try:
+                    c.request('POST','/nvr/advanced',json.dumps(body),{
+                        'Host':f'127.0.0.1:{httpd.server_port}','Origin':f'http://127.0.0.1:{httpd.server_port}',
+                        'Content-Type':'application/json','X-NVR-Action':'1'})
+                    r=c.getresponse()
+                    return r.status,json.loads(r.read())
+                finally:
+                    c.close()
+
+            with patch.object(ops,'action',side_effect=sqlite3.OperationalError('database is locked')):
+                code,body=post({'action':'history','kind':'archive'})
+                assert code==503 and 'SQLite lock' in body['error']
+            with patch.object(ops,'action',side_effect=sqlite3.OperationalError('no such table: jobs')):
+                code,body=post({'action':'history','kind':'archive'})
+                assert code==500 and 'query failed' in body['error']
+            with patch.object(ops,'action',side_effect=OSError('Mount unreachable')):
+                code,body=post({'action':'test-archive','name':'nas'})
+                assert code==409 and 'Check destination' in body['error']
+        finally:
+            httpd.shutdown();t.join()
+
+
 def run(root):
     test_archive_history(root/'archive-history')
+    test_history_paging_and_errors(root/'history-paging')
     target={'kind':'webhook','enabled':True,'url':'https://example.invalid/alerts','token':'fixture'}
     old={'notifications':{'ops':target}}
     masked=public_config(old)

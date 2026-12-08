@@ -2,6 +2,13 @@
 
 Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiểm thử và phạm vi nghiệm thu được ghi riêng theo môi trường. [TEST-RESULTS.md](TEST-RESULTS.md)
 
+## v2.9.12
+
+- Tự phát hiện bản phát hành ổn định mới hơn trên `binhtph/mini-nvr` từ một kiểm tra nền có cache và backoff, hiển thị banner VI/EN theo nền tảng (Standalone, Docker, HAOS kèm trạng thái catalog) và nút mở GitHub Release; không tự cài hoặc restart. / Cached background GitHub Release check shows a VI/EN banner with platform-specific upgrade guidance (including HAOS catalog status) without auto-installing or restarting.
+- Google Drive lưu clip mới theo `camNN/YYYY/MM/DD/<tên-file-local>` theo thời điểm ghi và múi giờ cấu hình, giữ tên file gốc và giữ nguyên clip cũ; khi bật tự dọn bản sao, dọn an toàn các thư mục rỗng do Mini NVR tạo từ lá lên cha (`DD → MM → YYYY → camNN`) theo đúng chế độ xóa. / Google Drive stores new clips as `camNN/YYYY/MM/DD/<local-filename>` using the recording timestamp and configured timezone, keeps legacy clips intact, and safely prunes empty Mini NVR folders leaf-to-parent when automatic cleanup is enabled.
+- Lịch sử tác vụ dùng SQLite WAL, chỉ mục phù hợp, giao dịch ngắn ngoài `media_api`, phân trang và tách rõ lỗi khóa DB (503), truy vấn DB (500), lỗi đích (409) và HTTP 504 ở UI; giảm yêu cầu trùng, hỗ trợ backoff và giữ bảng gần nhất khi lỗi. / Task history uses SQLite WAL, targeted indexes, short transactions outside `media_api`, pagination, distinct DB/destination/504 errors, single-flight coalesced polling, and backoff while keeping the last loaded table on error.
+- Ngăn worker đưa job của đích đã gỡ trở lại hàng đợi và bổ sung thao tác Admin **Dọn tác vụ mất đích** (xem trước → xác nhận) để hủy đúng job đang chờ bị mất đích rồi ẩn bằng **Xóa lịch sử đã kết thúc**. / Prevent removed-destination jobs from being re-queued and add Admin **Clean orphaned jobs** (preview → confirm) to cancel stale queued jobs for removed destinations.
+
 ## v2.9.11
 
 - Standalone tự cài gói còn thiếu; giữ môi trường Python của phiên bản cũ cho rollback. Script chọn phiên bản hỗ trợ nâng cấp theo tag và hạ về snapshot tương ứng.

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Mini NVR: loopback-only, no Docker socket, no RTSP credentials exposed."""
-import calendar, base64, argparse, collections, contextlib, datetime as dt, fcntl, hashlib, hmac, json, math, os, re, secrets, shutil, socket, stat, struct, subprocess, threading, time
+import calendar, base64, argparse, collections, contextlib, datetime as dt, fcntl, hashlib, hmac, json, math, os, re, secrets, shutil, socket, sqlite3, stat, struct, subprocess, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from http.cookies import SimpleCookie, CookieError
 from pathlib import Path
@@ -1131,7 +1131,7 @@ class EventManager:
 
 class NVR:
     def __init__(self, cfg):
-        self.cfg=cfg; self.root=Path(cfg['recordings']); self.mount=Path(cfg['mount']); self.hard=float(cfg['hardGiB'])
+        self.cfg=cfg; self.tz=TZ; self.root=Path(cfg['recordings']); self.mount=Path(cfg['mount']); self.hard=float(cfg['hardGiB'])
         self.state=Path(cfg['state']); self.state.mkdir(parents=True,exist_ok=True)
         self.cache=Path(cfg['cache']); self.cache.mkdir(parents=True,exist_ok=True)
         self.settings_file=self.state/'settings.json'; self.lock=threading.RLock(); self.scan_lock=threading.Lock(); self.smart_lock=threading.Lock(); self.remux_lock=threading.Lock(); self.mode_lock=threading.RLock()
@@ -1159,7 +1159,9 @@ class NVR:
         from nvr_features.advanced import Advanced
         self.advanced = Advanced(self,mtx,atomic_json)
         from nvr_features.discovery import Discovery
+        from nvr_features.update_check import UpdateChecker, read_current_version
         self.discovery = Discovery(self, mtx, atomic_json)
+        self.updater = UpdateChecker(read_current_version(Path(__file__).resolve().parent), RUNTIME)
         self.segment_evidence = ({}, 0)
     @property
     def cams(self): return sorted(set(self.legacy)|set(self.registry))
@@ -1702,7 +1704,7 @@ class NVR:
             mode=next((m for m,pair in MODES.items() if tuple(x['record'] for x in streams)==pair and all(x['record'] is not None for x in streams)),None)
             cameras.append({'name':c,'channel':self.registry.get(c,{}).get('channel',9 if i==7 else i+1),'label':self.registry.get(c,{}).get('label',c.upper()),'dynamic':c in self.registry,'archived':bool(self.registry.get(c,{}).get('archived')),'hasHD':self.has_hd(c),'keepHDConnected':settings['keepHDConnected'].get(c) is True,**display_fields(self.registry.get(c,{})),'streams':streams,'mode':mode,'managed':settings['modes'].get(c),'bytes':sum(x['bytes'] for x in streams),'quotaGiB':settings['cameraGiB'].get(c,0)})
         forecast=self.forecast(rows,conf,cameras,settings,valid) if api and valid else {}
-        return {'forecast':forecast,'time':time.time(),'host':socket.gethostname(),'cpu':cpu,'cpuTemperature':cpu_temperature(),'cores':os.cpu_count(),'ram':{'total':mem['MemTotal'],'available':mem['MemAvailable'],'used':mem['MemTotal']-mem['MemAvailable']},'swap':{'total':mem['SwapTotal'],'used':mem['SwapTotal']-mem['SwapFree']},'load':os.getloadavg(),'uptime':float(Path('/proc/uptime').read_text().split()[0]),'rootDisk':disk('/'),'storageDisk':disk(self.root) if valid else None,'storageOK':valid,'storagePath':str(self.root),'hardGiB':self.hard,'settings':settings,'totalBytes':sum(r['allocated'] for r in rows),'fileCount':len(rows),'protectedCount':sum(r['protected'] for r in rows),'api':api,'cameras':cameras,'lastQuota':self.last_quota,'lastMode':self.last_mode,'events':self.events.status(),'archiveStorage':self.advanced.archive.summary}
+        return {'forecast':forecast,'time':time.time(),'host':socket.gethostname(),'cpu':cpu,'cpuTemperature':cpu_temperature(),'cores':os.cpu_count(),'ram':{'total':mem['MemTotal'],'available':mem['MemAvailable'],'used':mem['MemTotal']-mem['MemAvailable']},'swap':{'total':mem['SwapTotal'],'used':mem['SwapTotal']-mem['SwapFree']},'load':os.getloadavg(),'uptime':float(Path('/proc/uptime').read_text().split()[0]),'rootDisk':disk('/'),'storageDisk':disk(self.root) if valid else None,'storageOK':valid,'storagePath':str(self.root),'hardGiB':self.hard,'settings':settings,'totalBytes':sum(r['allocated'] for r in rows),'fileCount':len(rows),'protectedCount':sum(r['protected'] for r in rows),'api':api,'cameras':cameras,'lastQuota':self.last_quota,'lastMode':self.last_mode,'events':self.events.status(),'archiveStorage':self.advanced.archive.summary,'update':self.updater.snapshot()}
     def timeline(self,path,start,end,source='auto'):
         if path not in self.paths or not 0<end-start<=86401: raise Problem('Khoảng thời gian hoặc camera không hợp lệ.')
         if not re.fullmatch(r'[A-Za-z0-9_-]{1,48}',source): raise Problem('Invalid recording source')
@@ -2436,6 +2438,16 @@ class Handler(BaseHTTPRequestHandler):
                     cookie=result.pop('_oauthCookie',None)
                     headers=(self.archive_cookie(cookie,result.pop('_oauthSecure')), ) if cookie else ()
                     return self.send_data(result,headers=headers)
+                except sqlite3.OperationalError as error:
+                    lowered=str(error).lower()
+                    if 'locked' in lowered or 'busy' in lowered:
+                        print('Advanced SQLite busy:',type(error).__name__,flush=True)
+                        raise Problem('Task database is busy (SQLite lock); try again shortly.',503)
+                    print('Advanced SQLite query error:',type(error).__name__,flush=True)
+                    raise Problem('Task database query failed; check system journal.',500)
+                except sqlite3.DatabaseError as error:
+                    print('Advanced SQLite error:',type(error).__name__,flush=True)
+                    raise Problem('Task database query failed; check system journal.',500)
                 except (ValueError,OSError,KeyError) as error:
                     public_errors={
                         DRIVE_INGRESS_ERROR,
@@ -2446,8 +2458,12 @@ class Handler(BaseHTTPRequestHandler):
                         'Connect and enable backup before making the destination required',
                         'Cannot remove or narrow an active required backup policy',
                         'Cannot remove a required backup destination',
+                        'Preview has expired or destination changed',
+                        'Archive destination unavailable',
+                        'Destination busy; try again',
+                        'Archive playback is active; try again',
                     }
-                    message=str(error) if type(error) is ValueError and str(error) in public_errors else 'Operation unavailable. Check destination, mount and private settings.'
+                    message=str(error) if (type(error) is ValueError or isinstance(error,BlockingIOError)) and str(error) in public_errors else 'Operation unavailable. Check destination, mount and private settings.'
                     raise Problem(message,409)
             if p.startswith('/nvr/wizard/') or p=='/nvr/gallery/config':
                 if not self.n.admin_session(self.admin_cookie(), True):
@@ -2556,6 +2572,7 @@ if __name__=='__main__':
             threading.Thread(target=app.advanced.consumer,args=(kind,lane),daemon=True).start()
         threading.Thread(target=app.gallery.serve,daemon=True).start()
         threading.Thread(target=app.discovery.serve,daemon=True).start()
+        threading.Thread(target=app.updater.serve,daemon=True).start()
         threading.Thread(target=app.worker,daemon=True).start()
         threading.Thread(target=app.audio_worker,daemon=True).start()
         threading.Thread(target=app.events.listener,daemon=True).start()

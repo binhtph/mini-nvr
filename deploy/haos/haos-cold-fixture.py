@@ -203,6 +203,7 @@ elif mode in {"restored", "reattached"}:
         playback(rows[0])
 elif mode == "record":
     cookie = login()
+    assert api("/nvr/advanced", {"action": "history", "kind": "archive", "limit": 50, "offset": 0})[0]["limit"] == 50
     record_new()
 elif mode == "dedicated-record":
     assert media == Path("/media/camera/mini-nvr")

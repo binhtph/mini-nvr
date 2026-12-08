@@ -6,7 +6,7 @@ import json
 import re
 import sqlite3
 
-from .archive_catalog import leased, storage_identity
+from .archive_catalog import leased, open_readonly_db, storage_identity
 
 
 AGE_FILE = 'local-recording-age.json'
@@ -94,7 +94,7 @@ def removal_policy(state, required=None):
     available = False
     try:
         if database.is_file():
-            db = sqlite3.connect(database.as_uri() + '?mode=ro', uri=True, timeout=1)
+            db = open_readonly_db(database, timeout=5)
             available = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='archive_copies'").fetchone() is not None
 
         def eligible(recording, path):
