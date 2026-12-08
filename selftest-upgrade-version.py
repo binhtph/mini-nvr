@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Exercise upgrade-version.sh against a temporary Git bare origin and mock runtime."""
+import contextlib
 import hashlib
 import os
 from pathlib import Path
@@ -84,6 +85,19 @@ def setup_mock_bin(mock_bin: Path):
         os.chmod(mock_bin / name, 0o755)
 
 
+@contextlib.contextmanager
+def temp_workspace():
+    tmp = Path(tempfile.mkdtemp(prefix="nvr-upgrade-test-"))
+    os.chmod(tmp, 0o755)
+    try:
+        yield tmp
+    finally:
+        if os.geteuid() != 0:
+            subprocess.run(["sudo", "-n", "rm", "-rf", str(tmp)], check=False)
+        else:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
 def commit_release(work: Path, src_dir: Path, version: str):
     (work / "VERSION").write_text(f"{version}\n", encoding="utf-8", newline="\n")
     (work / "README.md").write_text(f"Mini NVR {version}\n", encoding="utf-8", newline="\n")
@@ -101,6 +115,7 @@ def commit_release(work: Path, src_dir: Path, version: str):
     (work / "install.sh").write_text(
         "#!/usr/bin/env bash\n"
         "set -euo pipefail\n"
+        "umask 022\n"
         "SRC=$(cd -- \"$(dirname -- \"${BASH_SOURCE[0]}\")\" && pwd -P)\n"
         "BASE=''\n"
         "while [[ $# -gt 0 ]]; do\n"
@@ -110,6 +125,7 @@ def commit_release(work: Path, src_dir: Path, version: str):
         "if [[ ${MOCK_SKIP_SNAP:-0} != 1 ]]; then\n"
         "  mkdir -p \"$BASE/backups\"\n"
         "  snap=$(mktemp -d \"$BASE/backups/20261208-160000-XXXXXX\")\n"
+        "  chmod 755 \"$snap\"\n"
         "  printf '%s\\n' \"$prev\" > \"$snap/VERSION\"\n"
         "  ln -sfn \"$snap\" \"$BASE/backups/latest\"\n"
         "fi\n"
@@ -170,9 +186,7 @@ def main():
     src_dir = Path(__file__).resolve().parent
     owner_uid, owner_gid = pick_nonroot_account()
 
-    with tempfile.TemporaryDirectory(prefix="nvr-upgrade-test-") as raw_tmp:
-        tmp = Path(raw_tmp)
-        os.chmod(tmp, 0o755)
+    with temp_workspace() as tmp:
 
         mock_bin = tmp / "mock-bin"
         setup_mock_bin(mock_bin)
@@ -205,6 +219,8 @@ def main():
         (runtime / ".fresh-nvr").write_text("", encoding="utf-8")
         (runtime / "VERSION").write_text("2.9.11\n", encoding="utf-8")
         rollback_log = tmp / "rollback.log"
+        rollback_log.write_text("", encoding="utf-8")
+        os.chmod(rollback_log, 0o644)
         (runtime / "nvr-backup.py").write_text(
             "import argparse\n"
             "from pathlib import Path\n"
