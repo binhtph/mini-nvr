@@ -22,6 +22,11 @@ from .retention import bind_volume, run as retention
 MASK = '••••'
 PRIVATE_FIELDS = {'token','url'} | SECRET_FIELDS
 EVENT_TYPES = {'offline','recovery','event','storage_ok','storage_error','storage_near_full','backup_error'}
+ARCHIVE_KINDS = ('archive','archive-check','archive-delete')
+
+
+class DestinationRemoved(ValueError):
+    pass
 
 
 def public_config(config):
@@ -159,12 +164,15 @@ class Advanced:
                 os.fchmod(fd,0o600)
         finally:
             os.close(fd)
-        conn=sqlite3.connect(self.db_path,timeout=5)
+        conn=sqlite3.connect(self.db_path,timeout=15)
         conn.row_factory=sqlite3.Row
+        conn.execute('PRAGMA busy_timeout=15000')
         try:
             with conn:
                 with self.schema_lock:
                     if not self.schema_ready:
+                        conn.execute('PRAGMA journal_mode=WAL')
+                        conn.execute('PRAGMA synchronous=NORMAL')
                         conn.executescript("""
                     BEGIN IMMEDIATE;
                     CREATE TABLE IF NOT EXISTS jobs (
@@ -246,61 +254,80 @@ class Advanced:
         if kind and (old or kind not in ('recovery','storage_ok')):
             self.event(db,cfg,kind,cam)
 
-    def monitor(self,db,cfg):
+    def monitor(self,cfg):
         safe=self.nvr.storage_ok()
+        notify_observations=[]
         if cfg.get('notifications'):
             kind='storage_error'
             if safe:
                 fs=os.statvfs(self.nvr.root)
                 kind='storage_near_full' if fs.f_bavail<0.05*fs.f_blocks else 'storage_ok'
-            self.observe(db,cfg,'storage',kind,kind)
+            notify_observations.append(('storage',kind,kind,''))
             try:
                 states={r['name']:r for r in self.media_api('/paths/list?itemsPerPage=100')['items']}
                 policy={r['name']:r for r in self.media_api('/config/paths/list?itemsPerPage=100')['items']}
             except Exception:
                 states=policy={}
+            now=time.time()
             for cam in self.nvr.cams:
                 if self.nvr.registry.get(cam,{}).get('archived'):
                     continue
                 watch=[p for p in (cam,cam+'hd') if p in policy and not policy[p].get('sourceOnDemand',True)]
                 if watch:
                     online=all(states.get(p,{}).get('online',states.get(p,{}).get('ready',False)) for p in watch)
-                    self.observe(db,cfg,'live/'+cam,'up' if online else 'down','recovery' if online else 'offline',cam)
-                now=time.time()
+                    notify_observations.append(('live/'+cam,'up' if online else 'down','recovery' if online else 'offline',cam))
                 for e in self.nvr.events.intervals(cam,now-30,now):
                     if e['start']>=now-30:
-                        self.observe(db,cfg,'event/'+cam+'/'+e['provider'],str(e['start']),'event',cam)
-        self.archive.refresh(db,cfg)
-        if not safe:
-            return
+                        notify_observations.append(('event/'+cam+'/'+e['provider'],str(e['start']),'event',cam))
         disabled_paths=set()
         active={name:target for name,target in cfg.get('archives',{}).items() if self.backup_enabled(target)}
-        if active:
+        if safe and active:
             try:
                 disabled_paths={p['name'] for p in self.media_api('/config/paths/list?itemsPerPage=100')['items']
                                 if p.get('record') is False}
             except Exception:
                 pass
-        queued=db.execute("SELECT COUNT(*) FROM jobs WHERE kind='archive' AND state IN ('queued','running','failed')").fetchone()[0] if active else 0
         ready=[]
-        if active and queued<MAX_QUEUE:
-            ready=[(r,self.archive_type(r)) for r in self.nvr.snapshot if r['file'].endswith('.mp4') and r['playable'] and
-                   (not r['protected'] or r['path'] in disabled_paths and time.time()-r['mtime']>=180)]
+        if safe and active:
+            now_scan=time.time()
+            ready=[(r,self.archive_type(r)) for r in list(self.nvr.snapshot) if r['file'].endswith('.mp4') and r['playable'] and
+                   (not r['protected'] or r['path'] in disabled_paths and now_scan-r['mtime']>=180)]
+        with self.db() as db:
+            for key,val,ev_kind,cam in notify_observations:
+                self.observe(db,cfg,key,val,ev_kind,cam)
+            self.archive.refresh(db,cfg)
+            db.execute("DELETE FROM jobs WHERE kind='notify' AND state IN ('done','failed') AND created<?",(time.time()-30*86400,))
+            db.execute("DELETE FROM jobs WHERE kind='archive-check' AND state IN ('done','failed') AND created<?",(time.time()-86400,))
+            db.execute('DELETE FROM archive_leases WHERE expires<=?',(time.time(),))
+            if not safe or not active:
+                return
+            queued=db.execute("SELECT COUNT(*) FROM jobs WHERE kind='archive' AND state IN ('queued','running','failed')").fetchone()[0]
+            if queued>=MAX_QUEUE or not ready:
+                return
+            since_map={}
+            now_mark=time.time()
+            for name,target in active.items():
+                fp=self.job_identity('archive',target)
+                key='archive-start/'+name+'/'+fp
+                db.execute('INSERT OR IGNORE INTO observed VALUES(?,?,?)',(key,'',now_mark))
+                since_map[name]=db.execute('SELECT stamp FROM observed WHERE name=?',(key,)).fetchone()[0]
+        to_enqueue=[]
         for name,target in active.items():
-            fp=self.job_identity('archive',target)
-            key='archive-start/'+name+'/'+fp
-            db.execute('INSERT OR IGNORE INTO observed VALUES(?,?,?)',(key,'',time.time()))
-            since=db.execute('SELECT stamp FROM observed WHERE name=?',(key,)).fetchone()[0]
+            since=since_map[name]
+            req=bool(target.get('required'))
             for r,clip_type in ready:
-                if queued>=MAX_QUEUE:
-                    break
-                if (target.get('required') or r['mtime']>=since) and matches(target,r['path'],clip_type):
+                if (req or r['mtime']>=since) and matches(target,r['path'],clip_type):
+                    to_enqueue.append((name,target,r,clip_type))
+        for start in range(0,len(to_enqueue),200):
+            if queued>=MAX_QUEUE:
+                break
+            with self.db() as db:
+                for name,target,r,clip_type in to_enqueue[start:start+200]:
+                    if queued>=MAX_QUEUE:
+                        break
                     changes=db.total_changes
                     self.enqueue_archive(db,name,target,r,clip_type)
                     queued+=db.total_changes-changes
-        db.execute("DELETE FROM jobs WHERE kind='notify' AND state IN ('done','failed') AND created<?",(time.time()-30*86400,))
-        db.execute("DELETE FROM jobs WHERE kind='archive-check' AND state IN ('done','failed') AND created<?",(time.time()-86400,))
-        db.execute('DELETE FROM archive_leases WHERE expires<=?',(time.time(),))
 
     @contextlib.contextmanager
     def pin(self,row):
@@ -326,8 +353,12 @@ class Advanced:
             return None
         with self.archive.hold(job['dest'],allow_readers=job['kind']!='archive-delete'):
             target=(self.config() if self.path.exists() else cfg).get('archives',{}).get(job['dest'])
-            if not target or target.get('disconnected') or job['endpoint']!=self.job_identity(job['kind'],target):
-                raise ValueError('Destination changed or disabled')
+            if target is None:
+                raise DestinationRemoved('Destination removed')
+            if target.get('disconnected'):
+                raise BlockingIOError('Archive destination disconnected')
+            if job['endpoint']!=self.job_identity(job['kind'],target):
+                raise DestinationRemoved('Destination identity changed')
             return self.deliver_archive(job,target,payload)
 
     def deliver_archive(self,job,target,payload):
@@ -343,7 +374,10 @@ class Advanced:
                 row=db.execute('SELECT * FROM archive_copies WHERE recording=? AND dest=? AND identity=?',
                                (payload['id'],job['dest'],payload['identity'])).fetchone()
             if row and row['availability']=='available' and not row['protected'] and visible_copy(row,{job['dest']:target}):
-                backend.delete(row['recording'],row['digest'],json.loads(row['locator']),payload['mode'])
+                if target['kind']=='drive' and target.get('autoCleanup') and payload.get('pruneEmptyFolders'):
+                    backend.delete(row['recording'],row['digest'],json.loads(row['locator']),payload['mode'],prune_empty=True)
+                else:
+                    backend.delete(row['recording'],row['digest'],json.loads(row['locator']),payload['mode'])
                 with self.db() as db:
                     db.execute("UPDATE archive_copies SET availability=? WHERE dest=? AND identity=? AND recording=?",
                                ('trashed' if payload['mode']=='trash' else 'deleted',job['dest'],row['identity'],row['recording']))
@@ -384,16 +418,24 @@ class Advanced:
                 rows=db.execute("SELECT * FROM jobs WHERE state='queued' AND kind='notify' AND due<=? ORDER BY due,id LIMIT 1",(now,))
             else:
                 targets=cfg.get('archives',{})
+                lanes={'nas':'mounted','smb':'smb','drive':'cloud','s3':'cloud'}
                 names=[name for name,target in targets.items() if not target.get('disconnected') and
-                       (lane is None or lane=={'nas':'mounted','smb':'smb','drive':'cloud','s3':'cloud'}[target['kind']])]
+                       (lane is None or lane==lanes[target['kind']])]
                 if not names:
                     return False
-                enabled=[name for name in names if self.backup_enabled(targets[name])]
+                clauses=[]
+                params=[now]
+                for name in names:
+                    target=targets[name]
+                    if self.backup_enabled(target):
+                        clauses.append("(kind='archive' AND dest=? AND endpoint=?)")
+                        params.extend((name,self.job_identity('archive',target)))
+                    for op_kind in ('archive-check','archive-delete'):
+                        clauses.append('(kind=? AND dest=? AND endpoint=?)')
+                        params.extend((op_kind,name,self.job_identity(op_kind,target)))
                 rows=db.execute(f"""SELECT jobs.* FROM jobs LEFT JOIN observed o ON o.name='archive-turn/'||dest
-                    WHERE state='queued' AND due<=? AND kind IN ('archive','archive-check','archive-delete')
-                    AND dest IN ({','.join('?' for _ in names)})
-                    AND (kind!='archive' OR dest IN ({','.join('?' for _ in enabled)}))
-                    ORDER BY COALESCE(o.stamp,0),due,id LIMIT 1""",(now,*names,*enabled))
+                    WHERE state='queued' AND due<=? AND ({' OR '.join(clauses)})
+                    ORDER BY COALESCE(o.stamp,0),due,id LIMIT 1""",params)
             job=rows.fetchone()
             if job and not db.execute("UPDATE jobs SET state='running' WHERE id=? AND state='queued'",(job['id'],)).rowcount:
                 return False
@@ -404,6 +446,15 @@ class Advanced:
         try:
             result=self.deliver(job,cfg)
         except Exception as error:
+            latest_cfg=(self.config() if self.path.exists() else cfg)
+            latest_target=latest_cfg.get('archives',{}).get(job['dest']) if job['kind']!='notify' else None
+            if job['kind']!='notify' and (latest_target is None or isinstance(error,DestinationRemoved)):
+                removed=latest_target is None
+                new_state='cancelled' if removed else 'paused'
+                err_code='DestinationRemoved' if removed else 'IdentityChanged'
+                with self.db() as db:
+                    db.execute('UPDATE jobs SET state=?,due=0,error=? WHERE id=?',(new_state,err_code,job['id']))
+                return True
             attempts=job['attempts']+int(not isinstance(error,BlockingIOError))
             error_name=type(error).__name__
             state='failed' if attempts>=6 or error_name=='AuthorizationRequired' else 'queued'
@@ -413,7 +464,7 @@ class Advanced:
                 db.execute('INSERT OR REPLACE INTO observed VALUES(?,?,?)',
                            ('delivery/'+kind+'/'+job['dest']+'/error', type(error).__name__, time.time()))
                 if job['kind']=='archive-check' or error_name=='AuthorizationRequired':
-                    target=cfg.get('archives',{}).get(job['dest'])
+                    target=latest_cfg.get('archives',{}).get(job['dest'])
                     if target:
                         db.execute('INSERT OR REPLACE INTO observed VALUES(?,?,?)',
                                    ('archive-capacity/'+job['dest']+'/'+storage_identity(target)+'/error',error_name,time.time()))
@@ -453,8 +504,7 @@ class Advanced:
             try:
                 cfg=self.config()
                 if cfg:
-                    with self.db() as db:
-                        self.monitor(db,cfg)
+                    self.monitor(cfg)
                     if cfg.get('autoRetention') is True and time.monotonic()-self.last_retention>=300:
                         self.last_retention=time.monotonic()
                         retention(self.nvr,cfg.get('retention',[]),apply=True)
@@ -494,8 +544,14 @@ class Advanced:
                     changes['archives'].update(others)
                     if len(changes['archives']) > 16:
                         raise ValueError('Invalid destinations')
+                old_archives=set(cfg.get('archives',{}))
                 cfg.update(changes)
                 self.save(self.path, cfg)
+                removed=old_archives-set(cfg.get('archives',{}))
+                if removed:
+                    with self.db() as db:
+                        db.execute(f"UPDATE jobs SET state='cancelled',error='DestinationRemoved' WHERE kind IN ('archive','archive-check','archive-delete') AND dest IN ({','.join('?' for _ in removed)}) AND state IN ('queued','failed','paused')",
+                                   tuple(removed))
                 section = self.section(cfg, scope)
             return {'config': public_config(section), 'revision': revision(section)}
 
@@ -522,10 +578,16 @@ class Advanced:
                         archives=proposed.get('archives',{})
                         if not isinstance(archives,dict): raise ValueError('Invalid archive settings')
                         proposed=dict(proposed,archives={n:t for n,t in archives.items() if n not in managed})
+                    old_archives=set(cfg.get('archives',{}))
                     cfg=revised_config(proposed,cfg,self.nvr.cams)
                     if managed:
                         cfg.setdefault('archives',{}).update(managed)
                     self.save(self.path,cfg)
+                    removed=old_archives-set(cfg.get('archives',{}))
+                    if removed:
+                        with self.db() as db:
+                            db.execute(f"UPDATE jobs SET state='cancelled',error='DestinationRemoved' WHERE kind IN ('archive','archive-check','archive-delete') AND dest IN ({','.join('?' for _ in removed)}) AND state IN ('queued','failed','paused')",
+                                       tuple(removed))
                 return {'config':public_config(cfg),'revision':revision(cfg)}
         if op=='dry-run':
             return retention(self.nvr,cfg.get('retention',[]))
@@ -539,38 +601,88 @@ class Advanced:
         kind = data.get('kind')
         if kind not in (None, 'archive', 'notify'):
             raise ValueError('Invalid job kind')
+        limit = data.get('limit', 50)
+        offset = data.get('offset', 0)
+        if type(limit) is not int or not 1 <= limit <= 200 or type(offset) is not int or not 0 <= offset <= 1000000:
+            raise ValueError('Invalid history page')
+        hidden_count = None
         with self.db() as db:
             if op=='test' and data.get('name') in targets:
                 name=data['name']
                 self.enqueue(db,'notify',name,targets[name],{'type':'test','camera':'','time':int(time.time())},str(time.time_ns()))
             elif op=='retry':
-                db.execute("UPDATE jobs SET state='queued',attempts=0,due=0 WHERE id=? AND state='failed'",(int(data['id']),))
+                job_id=int(data['id'])
+                row=db.execute("SELECT id,kind,dest,endpoint FROM jobs WHERE id=? AND state='failed'",(job_id,)).fetchone()
+                if row:
+                    if row['kind']=='notify':
+                        t=cfg.get('notifications',{}).get(row['dest'])
+                        if not t or not t.get('enabled') or row['endpoint']!=fingerprint(t):
+                            raise ValueError('Destination changed or disabled')
+                    else:
+                        t=cfg.get('archives',{}).get(row['dest'])
+                        if not t or row['endpoint']!=self.job_identity(row['kind'],t):
+                            raise ValueError('Archive destination unavailable')
+                    db.execute("UPDATE jobs SET state='queued',attempts=0,due=0 WHERE id=? AND state='failed'",(job_id,))
             elif op=='clear-archive-history':
                 if kind!='archive' or data.get('confirm')!='CLEAR':
                     raise ValueError('Confirm removal from backup history')
                 # Retain active work, failed jobs for retry and deduplication records.
-                db.execute("""UPDATE jobs SET history_hidden=1
-                              WHERE (kind='archive' OR kind LIKE 'archive-%')
-                              AND state IN ('done','cancelled','expired')""")
+                cur=db.execute("""UPDATE jobs SET history_hidden=1
+                                  WHERE history_hidden=0
+                                  AND kind IN ('archive','archive-check','archive-delete')
+                                  AND state IN ('done','cancelled','expired')""")
+                hidden_count=cur.rowcount
             elif op=='hide-history':
                 job_id=data.get('id')
                 if kind!='archive' or data.get('confirm')!='HIDE' or type(job_id) is not int or not 0<job_id<2**63:
                     raise ValueError('Confirm removal from backup history')
                 # Retain the job and its deduplication key when removing it from the UI.
-                db.execute("""UPDATE jobs SET history_hidden=1
-                              WHERE id=? AND (kind='archive' OR kind LIKE 'archive-%')
-                              AND state IN ('done','cancelled')""",(job_id,))
+                cur=db.execute("""UPDATE jobs SET history_hidden=1
+                                  WHERE id=? AND history_hidden=0
+                                  AND kind IN ('archive','archive-check','archive-delete')
+                                  AND state IN ('done','cancelled')""",(job_id,))
+                hidden_count=cur.rowcount
             elif op!='history':
                 raise ValueError('Unknown operation or destination')
-            rows=db.execute('SELECT id,kind,dest,payload,state,attempts,created,digest,error FROM jobs '
-                            "WHERE history_hidden=0 AND (? IS NULL OR kind=? OR (?='archive' AND kind LIKE 'archive-%')) "
-                            "ORDER BY CASE WHEN state='running' THEN 0 ELSE 1 END,id DESC LIMIT 100", (kind,kind,kind))
+            if kind=='archive':
+                kind_clause="AND kind IN ('archive','archive-check','archive-delete')"
+                kind_params=()
+            elif kind=='notify':
+                kind_clause="AND kind='notify'"
+                kind_params=()
+            else:
+                kind_clause=''
+                kind_params=()
+            total=db.execute(f'SELECT COUNT(*) FROM jobs WHERE history_hidden=0 {kind_clause}',kind_params).fetchone()[0]
+            running_rows=db.execute(
+                f"SELECT id,kind,dest,payload,state,attempts,created,digest,error FROM jobs WHERE history_hidden=0 AND state='running' {kind_clause} ORDER BY id DESC LIMIT ?",
+                (*kind_params,offset+limit)).fetchall()
+            selected=list(running_rows[offset:offset+limit])
+            if len(selected)<limit:
+                non_running_offset=max(0,offset-len(running_rows))
+                remaining=limit-len(selected)
+                selected.extend(db.execute(
+                    f"SELECT id,kind,dest,payload,state,attempts,created,digest,error FROM jobs WHERE history_hidden=0 AND state!='running' {kind_clause} ORDER BY id DESC LIMIT ? OFFSET ?",
+                    (*kind_params,remaining,non_running_offset)).fetchall())
+            orphaned_queued=0
+            if kind in (None,'archive'):
+                configured=set(cfg.get('archives',{}))
+                orphaned_queued=sum(
+                    row[1] for row in db.execute(
+                        "SELECT dest,COUNT(*) FROM jobs WHERE state='queued' AND kind IN ('archive','archive-check','archive-delete') GROUP BY dest"
+                    ) if row[0] not in configured
+                )
             delivery = {row['name']: {'time':row['stamp'], 'error':row['value']} for row in
                         db.execute("SELECT * FROM observed WHERE name LIKE 'delivery/%'")}
             metadata=[{'id':name,'label':target.get('label') or name,'kind':target['kind']}
                       for name,target in cfg.get('archives',{}).items()]
-            return {'jobs':[{**dict(row),'payload':json.loads(row['payload']),
+            result={'jobs':[{**dict(row),'payload':json.loads(row['payload']),
                              'progress':self.upload_progress.get(row['id']) if row['state']=='running' else None}
-                            for row in rows],
+                            for row in selected],
+                    'total':total,'limit':limit,'offset':offset,'hasMore':offset+len(selected)<total,
+                    'orphanedQueued':orphaned_queued,
                     'notifications':list(targets),'archives':list(archives),'archiveDestinations':metadata,
                     'monitorError':self.last_error,'delivery':delivery}
+            if hidden_count is not None:
+                result['hidden']=hidden_count
+            return result

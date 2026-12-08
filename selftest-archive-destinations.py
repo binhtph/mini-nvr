@@ -1,6 +1,7 @@
 """Isolated regression for fan-out, durable jobs, catalog playback and scoped deletion."""
 
 import contextlib
+import datetime as dt
 import hashlib
 from http.client import HTTPConnection
 from io import BytesIO
@@ -17,7 +18,7 @@ from unittest.mock import patch
 
 from nvr_features.advanced import Advanced
 from nvr_features.archive_catalog import leased, storage_identity
-from nvr_features.archive_drive import API, FOLDER, UPLOAD
+from nvr_features.archive_drive import API, FOLDER, UPLOAD, hold_folders
 from server import Handler, Server, atomic_json
 
 
@@ -208,17 +209,23 @@ def test_oauth(root):
 
 
 def test_drive_stream_folders(root):
-    nvr=SimpleNamespace(state=root,cams=['cam01','cam02'],lock=threading.RLock())
+    tz=dt.timezone(dt.timedelta(hours=7))
+    nvr=SimpleNamespace(state=root,cams=['cam01','cam02'],lock=threading.RLock(),tz=tz)
     ops=Advanced(nvr,None,atomic_json)
     name='1'*32
-    target={'kind':'drive','managed':True,'folderId':'root-fixture','accountId':'account-fixture'}
+    target={'kind':'drive','managed':True,'folderId':'root-fixture','accountId':'account-fixture','autoCleanup':True,'deleteMode':'permanent'}
     namespace=name+'-'+storage_identity(target)
     data=b'isolated Drive upload fixture'
     digest=hashlib.sha256(data).hexdigest()
     files={}
     uploads={}
     created_folders=[]
+    deleted_ids=[]
+    trashed_ids=[]
     allocated=0
+    fail_delete_for=set()
+    fail_list_for=set()
+    incomplete_list_for=set()
 
     @contextlib.contextmanager
     def request(drive,method,url,**options):
@@ -231,18 +238,32 @@ def test_drive_stream_folders(root):
             folder=options['json']
             assert folder['mimeType']==FOLDER
             metadata=folder['appProperties']
-            if 'nvr_month' in metadata:
-                parent=files[folder['parents'][0]]
+            parent_id=folder['parents'][0]
+            if 'nvr_day' in metadata:
+                parent=files[parent_id]
+                assert metadata=={**parent['appProperties'],'nvr_day':folder['name']}
+            elif 'nvr_month' in metadata and 'nvr_year' in metadata:
+                parent=files[parent_id]
+                assert metadata=={**parent['appProperties'],'nvr_month':folder['name']}
+            elif 'nvr_year' in metadata:
+                parent=files[parent_id]
+                assert parent['parents']==[target['folderId']]
+                assert metadata=={'nvr_namespace':namespace,'nvr_camera':parent['name'],'nvr_year':folder['name']}
+            elif 'nvr_camera' in metadata:
+                assert parent_id==target['folderId']
+                assert metadata=={'nvr_namespace':namespace,'nvr_camera':folder['name']}
+            elif 'nvr_month' in metadata:
+                parent=files[parent_id]
                 assert parent['parents']==[target['folderId']]
                 assert metadata=={**parent['appProperties'],'nvr_month':folder['name']}
             else:
-                assert folder['parents']==[target['folderId']]
+                assert parent_id==target['folderId']
                 assert metadata=={'nvr_namespace':namespace,'nvr_stream':folder['name']}
             assert folder['id'] not in files
             created_folders.append(folder['name'])
             files[folder['id']]={**folder,'capabilities':{'canAddChildren':True}}
             if len(created_folders)==1:
-                raise ConnectionError('Simulated response loss after stream folder creation')
+                raise ConnectionError('Simulated response loss after folder creation')
             yield SimpleNamespace(status_code=200,json=lambda:folder)
         elif method=='POST' and url==UPLOAD:
             item=options['json']
@@ -254,6 +275,17 @@ def test_drive_stream_folders(root):
             item=uploads.pop(key)
             files[key]={**item,'size':str(len(data)),'sha256Checksum':digest}
             yield SimpleNamespace(status_code=200,headers={})
+        elif method=='GET' and url==API+'/files':
+            q=options['params']['q']
+            parent_id=q.split("'")[1]
+            if parent_id in fail_list_for:
+                raise OSError('Drive HTTP 403')
+            children=[{'id':fid} for fid,f in files.items()
+                      if (f.get('parents') or [])==[parent_id] and not f.get('trashed')]
+            resp={'files':children[:1]}
+            if parent_id in incomplete_list_for:
+                resp['nextPageToken']='more-token'
+            yield SimpleNamespace(json=lambda:resp)
         elif method=='GET' and url.startswith(API+'/files/'):
             if key not in files:
                 raise FileNotFoundError('Fixture does not exist')
@@ -265,68 +297,230 @@ def test_drive_stream_folders(root):
                     yield SimpleNamespace(raw=BytesIO(data))
             else:
                 yield SimpleNamespace(json=lambda:files[key])
+        elif method=='PATCH' and url.startswith(API+'/files/'):
+            if key in fail_delete_for:
+                raise OSError('Drive HTTP 403')
+            if options['json'].get('trashed'):
+                files[key]['trashed']=True
+                trashed_ids.append(key)
+            yield SimpleNamespace(json=lambda:files[key])
         elif method=='DELETE' and url.startswith(API+'/files/'):
-            assert files[key].get('mimeType')!=FOLDER
+            if key in fail_delete_for:
+                raise OSError('Drive HTTP 403')
             del files[key]
+            deleted_ids.append(key)
             yield SimpleNamespace(status_code=204)
         else:
             raise AssertionError(f'Unexpected Drive fixture operation {method} {url}')
 
     progress=[]
-    def upload(job_id,path,recording,file=''):
-        job={'kind':'archive','id':job_id,'payload':json.dumps({'path':path,'file':file})}
+    def upload(job_id,path,recording,file='',start=None,clip_type=None):
+        p={'path':path,'file':file}
+        if start is not None:
+            p['start']=start
+        if clip_type is not None:
+            p['type']=clip_type
+        job={'kind':'archive','id':job_id,'payload':json.dumps(p)}
         drive=ops.archive.backend(name,target,job)
         drive.progress=progress.append
         return drive.put(BytesIO(data),digest,recording)
 
-    def folder_name(locator):
-        return files[files[locator['key']]['parents'][0]]['name']
+    def chain(locator):
+        parts=[]
+        cur=files[locator['key']]
+        parts.append(cur['name'])
+        while cur.get('parents') and cur['parents'][0]!=target['folderId']:
+            cur=files[cur['parents'][0]]
+            parts.append(cur['name'])
+        return '/'.join(reversed(parts))
 
     with patch('nvr_features.archive_drive.Drive.request',autospec=True,side_effect=request):
+        # Legacy root clip and legacy v2.9.11 stream/month clips remain readable & deletable.
         legacy_id='legacy-file'
         legacy_recording='f'*32
-        files[legacy_id]={'id':legacy_id,'parents':[target['folderId']],'size':str(len(data)),
+        files[legacy_id]={'id':legacy_id,'name':'legacy.mp4','parents':[target['folderId']],'size':str(len(data)),
                           'sha256Checksum':digest,'appProperties':{
                               'nvr_namespace':namespace,'nvr_recording':legacy_recording}}
         ops.archive.reserve_drive_id('archive-drive-id/1',lambda:legacy_id)
         assert upload(1,'cam01',legacy_recording)=={'key':legacy_id} and not created_folders
+        legacy_stream_folder='legacy-stream-cam01hd'
+        files[legacy_stream_folder]={'id':legacy_stream_folder,'name':'cam01hd','mimeType':FOLDER,
+                                     'parents':[target['folderId']],'capabilities':{'canAddChildren':True},
+                                     'appProperties':{'nvr_namespace':namespace,'nvr_stream':'cam01hd'}}
+        legacy_month_folder='legacy-month-202611'
+        files[legacy_month_folder]={'id':legacy_month_folder,'name':'2026-11','mimeType':FOLDER,
+                                    'parents':[legacy_stream_folder],'capabilities':{'canAddChildren':True},
+                                    'appProperties':{'nvr_namespace':namespace,'nvr_stream':'cam01hd','nvr_month':'2026-11'}}
+        legacy_month_clip='legacy-month-clip'
+        files[legacy_month_clip]={'id':legacy_month_clip,'name':'old-hash.mp4','parents':[legacy_month_folder],
+                                  'size':str(len(data)),'sha256Checksum':digest,
+                                  'appProperties':{'nvr_namespace':namespace,'nvr_recording':'e'*32,'nvr_stream':'cam01hd','nvr_month':'2026-11'}}
+
+        # New date layout: retry after lost folder creation response.
         try:
-            upload(2,'cam01','a'*32)
+            upload(2,'cam01','a'*32,'2026-12-01_23-59-59-000000_+0700.mp4',
+                   dt.datetime(2026,12,1,23,59,59,tzinfo=tz).timestamp(),'sd')
         except ConnectionError:
             pass
         else:
             raise AssertionError('Expected the first folder creation response to be lost')
         ops=Advanced(nvr,None,atomic_json)
-        first=upload(2,'cam01','a'*32)
-        assert upload(2,'cam01','a'*32)==first
-        second=upload(3,'cam01','b'*32)
-        hd=upload(4,'cam01hd','c'*32)
-        other=upload(5,'cam02','d'*32)
-        assert [folder_name(clip) for clip in (first,second,hd,other)]==['cam01','cam01','cam01hd','cam02']
-        assert created_folders==['cam01','cam01hd','cam02']
-        assert files[first['key']]['parents']==files[second['key']]['parents']
-        monthly=upload(6,'cam01','e'*32,'2026-11-03_00-00-00.mp4')
-        assert folder_name(monthly)=='2026-11'
-        assert upload(7,'cam01','9'*32,'2026-11-05_00-00-00.mp4')!=monthly
-        assert created_folders.count('2026-11')==1 and progress[-1]==len(data)
-        assert folder_name(upload(8,'cam01','8'*32,'2026-12-01_00-00-00.mp4'))=='2026-12'
+        t_dec01=dt.datetime(2026,12,1,23,59,59,tzinfo=tz).timestamp()
+        t_dec02=dt.datetime(2026,12,2,0,0,1,tzinfo=tz).timestamp()
+        first=upload(2,'cam01','a'*32,'2026-12-01_23-59-59-000000_+0700.mp4',t_dec01,'sd')
+        assert upload(2,'cam01','a'*32,'2026-12-01_23-59-59-000000_+0700.mp4',t_dec01,'sd')==first
+        # Same local basename on SD, HD and EVENT HD in cam01/2026/12/01 without overwriting!
+        same_hd=upload(3,'cam01hd','b'*32,'2026-12-01_23-59-59-000000_+0700.mp4',t_dec01,'hd')
+        same_ev=upload(4,'cam01hd','c'*32,'2026-12-01_23-59-59-000000_+0700.mp4',t_dec01,'event_hd')
+        next_day=upload(5,'cam01','d'*32,'2026-12-02_00-00-01-000000_+0700.mp4',t_dec02,'sd')
+        cam2_day=upload(6,'cam02','9'*32,'2026-12-01_00-05-00-000000_+0700.mp4',t_dec01,'sd')
+        assert chain(first)=='cam01/2026/12/01/2026-12-01_23-59-59-000000_+0700.mp4'
+        assert chain(same_hd)=='cam01/2026/12/01/2026-12-01_23-59-59-000000_+0700.mp4'
+        assert chain(same_ev)=='cam01/2026/12/01/2026-12-01_23-59-59-000000_+0700.mp4'
+        assert len({first['key'],same_hd['key'],same_ev['key']})==3
+        assert chain(next_day)=='cam01/2026/12/02/2026-12-02_00-00-01-000000_+0700.mp4'
+        assert chain(cam2_day)=='cam02/2026/12/01/2026-12-01_00-05-00-000000_+0700.mp4'
+        assert progress[-1]==len(data)
+
         reader=ops.archive.backend(name,target)
-        reader.owned(monthly['key'],'e'*32,digest)
-        for recording,locator in ((legacy_recording,{'key':legacy_id}),('a'*32,first),('c'*32,hd)):
+        for recording,locator in ((legacy_recording,{'key':legacy_id}),('e'*32,{'key':legacy_month_clip}),('a'*32,first),('b'*32,same_hd),('c'*32,same_ev)):
             with reader.media(recording,digest,locator,2,8,len(data)) as stream:
                 assert stream.read()==data[2:10]
-        folder=files[first['key']]['parents'][0]
-        files[folder]['parents']=['unrelated-folder']
+
+        # Empty-folder pruning safety checks:
+        day_01_id=files[first['key']]['parents'][0]
+        month_12_id=files[day_01_id]['parents'][0]
+        year_2026_id=files[month_12_id]['parents'][0]
+        cam01_id=files[year_2026_id]['parents'][0]
+        day_02_id=files[next_day['key']]['parents'][0]
+
+        # 1. Relocated folder rejected on clip delete.
+        files[cam01_id]['parents']=['unrelated-folder']
         try:
-            reader.delete('a'*32,digest,first,'permanent')
+            reader.delete('a'*32,digest,first,'permanent',prune_empty=True)
         except OSError:
             pass
         else:
-            raise AssertionError('Archive deletion accepted a relocated stream folder')
-        assert first['key'] in files
-        files[folder]['parents']=[target['folderId']]
-        reader.delete('a'*32,digest,first,'permanent')
-        assert first['key'] not in files and folder in files and legacy_id in files and second['key'] in files
+            raise AssertionError('Archive deletion accepted a relocated ancestor folder')
+        files[cam01_id]['parents']=[target['folderId']]
+
+        # 2. Delete 2 of 3 clips in 2026/12/01 -> folder still non-empty -> preserved.
+        reader.delete('a'*32,digest,first,'permanent',prune_empty=True)
+        reader.delete('b'*32,digest,same_hd,'permanent',prune_empty=True)
+        assert day_01_id in files and cam01_id in files
+
+        # 3. Active upload lock protects day_01_id from pruning when deleting the 3rd clip.
+        with hold_folders([day_01_id]):
+            reader.delete('c'*32,digest,same_ev,'permanent',prune_empty=True)
+        assert same_ev['key'] not in files and day_01_id in files
+
+        # 4. Incomplete listing (nextPageToken) prevents pruning.
+        same_ev2=upload(7,'cam01hd','7'*32,'2026-12-01_23-59-59-000000_+0700.mp4',t_dec01,'event_hd')
+        incomplete_list_for.add(day_01_id)
+        reader.delete('7'*32,digest,same_ev2,'permanent',prune_empty=True)
+        assert day_01_id in files
+        incomplete_list_for.clear()
+
+        # 5. API permission error during prune skips gracefully without failing clip deletion.
+        same_ev3=upload(8,'cam01hd','6'*32,'2026-12-01_23-59-59-000000_+0700.mp4',t_dec01,'event_hd')
+        fail_list_for.add(day_01_id)
+        reader.delete('6'*32,digest,same_ev3,'permanent',prune_empty=True)
+        assert same_ev3['key'] not in files and day_01_id in files
+        fail_list_for.clear()
+
+        # 6. User file inside day_01_id blocks pruning; removing user file allows pruning day_01_id up to month_12_id (stops because day_02_id exists).
+        files['user-note']={'id':'user-note','name':'keep.txt','parents':[day_01_id]}
+        same_ev4=upload(9,'cam01hd','5'*32,'2026-12-01_23-59-59-000000_+0700.mp4',t_dec01,'event_hd')
+        reader.delete('5'*32,digest,same_ev4,'permanent',prune_empty=True)
+        assert day_01_id in files and 'user-note' in files
+        del files['user-note']
+
+        # Now day_01_id is empty, while month_12_id still holds day_02_id.
+        same_ev5=upload(10,'cam01hd','4'*32,'2026-12-01_23-59-59-000000_+0700.mp4',t_dec01,'event_hd')
+        reader.delete('4'*32,digest,same_ev5,'permanent',prune_empty=True)
+        assert day_01_id not in files and month_12_id in files and day_02_id in files
+
+        # 7. Deleting day_02's last clip prunes day_02 -> month_12 -> year_2026 -> cam01 (never root!).
+        reader.delete('d'*32,digest,next_day,'permanent',prune_empty=True)
+        assert not any(fid in files for fid in (day_02_id,month_12_id,year_2026_id,cam01_id))
+        assert legacy_id in files
+
+        # 8. Trash mode moves empty folders to trash (never permanent DELETE) and next upload recreates tree cleanly!
+        cam2_day_id=files[cam2_day['key']]['parents'][0]
+        cam2_month_id=files[cam2_day_id]['parents'][0]
+        cam2_year_id=files[cam2_month_id]['parents'][0]
+        cam2_id=files[cam2_year_id]['parents'][0]
+        deleted_before=len(deleted_ids)
+        reader.delete('9'*32,digest,cam2_day,'trash',prune_empty=True)
+        assert len(deleted_ids)==deleted_before
+        assert all(files[fid].get('trashed') for fid in (cam2_day['key'],cam2_day_id,cam2_month_id,cam2_year_id,cam2_id))
+        # Next upload after full prune recreates fresh non-trashed folders!
+        recreated=upload(11,'cam02','3'*32,'2026-12-01_01-00-00-000000_+0700.mp4',t_dec01,'sd')
+        assert chain(recreated)=='cam02/2026/12/01/2026-12-01_01-00-00-000000_+0700.mp4'
+        assert not files[files[recreated['key']]['parents'][0]].get('trashed')
+        # Repeated prune call on already-missing item is a safe no-op.
+        reader.delete('missing'*4 + '0000',digest,{'key':'nonexistent'},'permanent',prune_empty=True)
+
+
+def test_orphan_jobs_and_removal(root):
+    nvr=SimpleNamespace(state=root,cams=['cam01'],lock=threading.RLock(),cleanup_lock=contextlib.nullcontext,
+                        storage_ok=lambda:True,snapshot=[],events=SimpleNamespace(intervals=lambda *a:[]),
+                        guard=lambda:None,find=lambda _:None,probe=lambda _:(2,'h264',None),open_record=lambda _:None)
+    ops=Advanced(nvr,lambda *_: {'items':[]},atomic_json)
+    d_remove={'kind':'nas','label':'SameLabel','mount':'/mnt/lab1','source':'s1:/a','backup_enabled':True}
+    d_keep={'kind':'nas','label':'KeepLabel','mount':'/mnt/lab2','source':'s2:/b','backup_enabled':True}
+    id_remove=ops.archive.save_target('',d_remove)['id']
+    id_keep=ops.archive.save_target('',d_keep)['id']
+    cfg=ops.config()
+    row={'id':'1'*32,'path':'cam01','file':'2026-12-01_00-00-00.mp4','start':1796083200,'size':1024}
+    with ops.db() as db:
+        ops.enqueue_archive(db,id_remove,cfg['archives'][id_remove],row,'sd')
+        ops.enqueue_archive(db,id_keep,cfg['archives'][id_keep],row,'sd')
+    # Controlled race: worker claims job in ops.process(), then Admin removes destination before deliver() acquires hold().
+    entered,release=threading.Event(),threading.Event()
+    real_deliver=ops.deliver
+    def raced_deliver(job,c):
+        if job['dest']==id_remove:
+            entered.set()
+            assert release.wait(3)
+        return real_deliver(job,c)
+    with patch.object(ops,'deliver',side_effect=raced_deliver):
+        worker=threading.Thread(target=ops.process,args=(cfg,'archive'))
+        worker.start()
+        assert entered.wait(3)
+        ops.archive.change_state(id_remove,'archive-remove')
+        release.set()
+        worker.join(3)
+    with ops.db() as db:
+        assert db.execute("SELECT state,error FROM jobs WHERE dest=?",(id_remove,)).fetchone()[:]==('cancelled','DestinationRemoved')
+
+    # Paused & disconnected keep queue on valid destination; re-added destination does not adopt old jobs.
+    ops.archive.change_state(id_keep,'archive-pause')
+    id_readded=ops.archive.save_target('',d_remove)['id']
+    assert id_readded!=id_remove
+    assert not ops.process(ops.config(),'archive')
+    ops.archive.change_state(id_keep,'archive-disconnect')
+    with ops.db() as db:
+        assert db.execute("SELECT state FROM jobs WHERE dest=?",(id_keep,)).fetchone()[0]=='queued'
+        # Seed pre-existing stuck queued jobs for a removed destination + an archive copy proof.
+        ops.enqueue(db,'archive','legacy-gone',{'mount':'/x','source':'y'},{'path':'cam01','file':'stuck.mp4'},'stuck-1')
+        ops.enqueue(db,'archive','legacy-gone',{'mount':'/x','source':'y'},{'path':'cam01','file':'stuck2.mp4'},'stuck-2')
+        db.execute("INSERT INTO archive_copies(recording,dest,identity,path,type,start,duration,size,codec,protected,digest,locator,verified_at,verification) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                   ('2'*32,id_keep,storage_identity(cfg['archives'][id_keep]),'cam01','sd',1796083200,10,1024,'h264',0,'a'*64,'{"key":"k"}',1796083210,'sha256-readback'))
+
+    preview=ops.archive.action({'action':'archive-orphan-preview','kind':'archive'},'admin-sess')
+    assert preview['total']==2 and preview['destinations']==[{'dest':'legacy-gone','count':2}]
+    cancelled=ops.archive.action({'action':'archive-orphan-cancel','kind':'archive','token':preview['token'],'confirm':'CANCEL ORPHANS'},'admin-sess')
+    assert cancelled['cancelled']==2 and cancelled['destinations']==['legacy-gone']
+    # Valid destination's queued job & archive_copies are untouched; second preview shows 0.
+    assert ops.archive.action({'action':'archive-orphan-preview','kind':'archive'},'admin-sess')['total']==0
+    with ops.db() as db:
+        assert db.execute("SELECT state FROM jobs WHERE dest=?",(id_keep,)).fetchone()[0]=='queued'
+        assert db.execute("SELECT COUNT(*) FROM archive_copies").fetchone()[0]==1
+    cleared=ops.action({'action':'clear-archive-history','kind':'archive','confirm':'CLEAR'})
+    assert cleared['hidden']==3  # 1 from race + 2 from orphan cancel
+    with ops.db() as db:
+        assert db.execute("SELECT COUNT(*) FROM jobs WHERE dest='legacy-gone'").fetchone()[0]==2
 
 
 def test(root):
@@ -443,6 +637,8 @@ if __name__=='__main__':
         test_oauth(Path(directory))
     with tempfile.TemporaryDirectory() as directory:
         test_drive_stream_folders(Path(directory))
+    with tempfile.TemporaryDirectory() as directory:
+        test_orphan_jobs_and_removal(Path(directory))
     print('PASS old jobs, three destinations, stalled NAS, lost upload response, recovery, remote-only Range/playback, fallback, concurrent readers and scoped deletion')
     print('PASS Drive callback rejects logout, binds browser state and isolates credentials (mock provider)')
-    print('PASS Drive SD/HD paths, durable folder reuse, legacy root clip playback and folder-scoped deletion (mock provider)')
+    print('PASS Drive original names, cam/YYYY/MM/DD tree, legacy playback, safe empty folder pruning and orphan job cleanup (mock provider)')

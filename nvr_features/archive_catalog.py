@@ -1,5 +1,6 @@
 """Storage identity and verified copies in the operations database."""
 
+import contextlib
 import hashlib
 import json
 import re
@@ -36,11 +37,25 @@ def recording_key(path,name,stat):
     return hashlib.sha256(key.encode()).hexdigest()[:32]
 
 
+def open_readonly_db(database, timeout=5):
+    try:
+        conn = sqlite3.connect(database, timeout=timeout)
+        conn.execute(f'PRAGMA busy_timeout={int(timeout * 1000)}')
+        conn.execute('PRAGMA query_only=ON')
+        return conn
+    except sqlite3.OperationalError as err:
+        if 'readonly' not in str(err).lower() and 'attempt to write' not in str(err).lower():
+            raise
+    conn = sqlite3.connect(database.as_uri() + '?mode=ro', uri=True, timeout=timeout)
+    conn.execute(f'PRAGMA busy_timeout={int(timeout * 1000)}')
+    return conn
+
+
 def leased(database, recording=None):
     if not database.is_file():
         return False if recording is not None else set()
     try:
-        with sqlite3.connect(database.as_uri()+'?mode=ro',uri=True,timeout=1) as db:
+        with contextlib.closing(open_readonly_db(database, timeout=5)) as db:
             if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='archive_leases'").fetchone():
                 return False if recording is not None else set()
             if recording is not None:
@@ -69,6 +84,12 @@ def migrate(db):
     db.execute('CREATE INDEX IF NOT EXISTS archive_timeline ON archive_copies(path,start)')
     db.execute('CREATE INDEX IF NOT EXISTS archive_dest ON archive_copies(dest,identity,availability,start)')
     db.execute('CREATE INDEX IF NOT EXISTS archive_jobs ON jobs(kind,dest,endpoint,state,due,id)')
+    db.execute('CREATE INDEX IF NOT EXISTS jobs_history_id ON jobs(history_hidden,id DESC)')
+    db.execute('CREATE INDEX IF NOT EXISTS jobs_history_state ON jobs(history_hidden,state,id DESC)')
+    db.execute('CREATE INDEX IF NOT EXISTS jobs_history_kind ON jobs(history_hidden,kind,id DESC)')
+    db.execute('CREATE INDEX IF NOT EXISTS jobs_clear_finished ON jobs(history_hidden,state,kind)')
+    db.execute('CREATE INDEX IF NOT EXISTS jobs_cleanup_age ON jobs(kind,state,created)')
+    db.execute('CREATE INDEX IF NOT EXISTS jobs_orphan_state ON jobs(state,kind,dest)')
     db.execute('CREATE TABLE IF NOT EXISTS archive_schema (version INTEGER PRIMARY KEY)')
     db.execute('INSERT OR IGNORE INTO archive_schema VALUES(1)')
     db.execute('''CREATE TABLE IF NOT EXISTS archive_leases (

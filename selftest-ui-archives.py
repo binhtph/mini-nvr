@@ -157,6 +157,35 @@ with sync_playwright() as playwright:
         expect(local).to_be_visible()
         expect(s3_card).to_be_visible()
         assert page.evaluate('document.documentElement.scrollWidth === window.innerWidth')
+        banner=page.locator('#updateBanner')
+        expect(banner).to_be_hidden()
+        namespace['fixture']['update']={'current':'2.9.11','latest':'2.9.12','status':'update-available','updateAvailable':True,
+            'releaseUrl':'https://github.com/binhtph/mini-nvr/releases/tag/v2.9.12','platform':'homeassistant','catalogReady':False}
+        refresh_status(page)
+        expect(banner).to_be_visible()
+        expect(banner).to_contain_text('Bản mới Mini NVR 2.9.12 (đang chạy 2.9.11)')
+        expect(banner).to_contain_text('Home Assistant OS: đã có trên GitHub, catalog chưa cập nhật.')
+        expect(banner.locator('a')).to_have_attribute('href','https://github.com/binhtph/mini-nvr/releases/tag/v2.9.12')
+        expect(banner.locator('a')).to_have_attribute('target','_blank')
+        assert page.evaluate('document.documentElement.scrollWidth === window.innerWidth')
+        page.locator('#uiLanguage').click()
+        expect(banner).to_contain_text('New Mini NVR 2.9.12 available (running 2.9.11)')
+        expect(banner).to_contain_text('Home Assistant OS: available on GitHub; catalog not updated yet.')
+        expect(banner.locator('a')).to_have_text('Open GitHub Release')
+        page.locator('#uiLanguage').click()
+        namespace['fixture']['update']['catalogReady']=True
+        refresh_status(page)
+        expect(banner).to_contain_text('Home Assistant OS: có thể cập nhật trong App Store.')
+        namespace['fixture']['update'].update(platform='docker',catalogReady=None)
+        refresh_status(page)
+        expect(banner).to_contain_text('Docker Compose: cập nhật tag image mới rồi recreate container.')
+        namespace['fixture']['update']['platform']='standalone'
+        refresh_status(page)
+        expect(banner).to_contain_text('Standalone: nâng cấp bằng upgrade-version.sh hoặc gói ZIP trong cửa sổ bảo trì.')
+        namespace['fixture']['update'].update(status='unavailable',updateAvailable=False,releaseUrl=None)
+        refresh_status(page)
+        expect(banner).to_be_hidden()
+        namespace['fixture'].pop('update',None)
         nas_card.get_by_role('button',name='Đích sao lưu video').click()
         editor=page.locator('#archiveDestinations')
         history=page.locator('[data-jobs=archive]')
@@ -631,9 +660,14 @@ with sync_playwright() as playwright:
             mock(route)
 
     context.route('**/*',mock_relay)
+    namespace['fixture']['update']={'current':'2.9.11','latest':'2.9.12','status':'update-available','updateAvailable':True,
+        'releaseUrl':'https://github.com/binhtph/mini-nvr/releases/tag/v2.9.12','platform':'homeassistant','catalogReady':False}
     page=context.new_page()
     page.goto(origin+'/panel-fixture')
     frame=page.frame_locator('iframe')
+    expect(frame.locator('#updateBanner')).to_be_visible()
+    expect(frame.locator('#updateBanner a')).to_have_attribute('href','https://github.com/binhtph/mini-nvr/releases/tag/v2.9.12')
+    namespace['fixture'].pop('update',None)
     frame.locator('[data-tab=configuration]').click()
     frame.locator('[data-config=storage]').click()
     frame.locator('.archive-destination > summary').filter(has_text='Drive fixture').click()
@@ -646,5 +680,84 @@ with sync_playwright() as playwright:
     expect(popup.get_by_role('status')).to_contain_text('Drive connection failed')
     assert len(submitted)==1
     context.close()
+
+    # Verify history 504/503 error resilience, single-flight, pagination, clear count and orphan cleanup UI.
+    page=browser.new_page(viewport={'width':1440,'height':844})
+    orphan_mode={'state':'queued','cleared':False,'history_calls':0,'fail_code':0}
+    def mock_history(route):
+        path=urlsplit(route.request.url).path
+        if path=='/nvr/advanced':
+            req=route.request.post_data_json
+            act=req.get('action')
+            if act=='history':
+                orphan_mode['history_calls']+=1
+                if orphan_mode['fail_code']==504:
+                    route.fulfill(status=504,body='<html>504 Gateway Time-out</html>',content_type='text/html')
+                    return
+                if orphan_mode['fail_code']==503:
+                    route.fulfill(status=503,json={'error':'Task database is busy (SQLite lock); try again shortly.'})
+                    return
+                jobs=[] if orphan_mode['cleared'] else [
+                    {'id':101,'created':1796600010,'dest':'gone-dest','state':orphan_mode['state'],'payload':{'path':'cam01','file':'clip.mp4'}},
+                    {'id':102,'created':1796600011,'dest':ids[0],'state':'queued','payload':{'path':'cam01','file':'valid.mp4'}},
+                ]
+                route.fulfill(json={'archives':ids,'archiveDestinations':destinations,'jobs':jobs,'total':75,'limit':50,'offset':req.get('offset',0),'hasMore':req.get('offset',0)==0})
+                return
+            if act=='archive-orphan-preview':
+                total=1 if orphan_mode['state']=='queued' else 0
+                route.fulfill(json={'token':'tok-1','total':total,'destinations':[{'dest':'gone-dest','count':1}] if total else []})
+                return
+            if act=='archive-orphan-cancel':
+                assert req['token']=='tok-1' and req['confirm']=='CANCEL ORPHANS'
+                orphan_mode['state']='cancelled'
+                route.fulfill(json={'cancelled':1,'destinations':['gone-dest']})
+                return
+            if act=='clear-archive-history':
+                orphan_mode['cleared']=True
+                route.fulfill(json={'archives':ids,'archiveDestinations':destinations,'jobs':[
+                    {'id':102,'created':1796600011,'dest':ids[0],'state':'queued','payload':{'path':'cam01','file':'valid.mp4'}}
+                ],'total':1,'limit':50,'offset':0,'hasMore':False,'hidden':1})
+                return
+        mock(route)
+    page.route('http://localhost:8088/**',mock_history)
+    page.goto('http://localhost:8088/')
+    page.locator('[data-tab=configuration]').click()
+    page.locator('[data-config=storage]').click()
+    hist_panel=page.locator('[data-jobs=archive]')
+    hist_btn=hist_panel.get_by_role('button',name='Lịch sử tác vụ')
+    # Rapid clicks within 250ms coalesce to a single request.
+    hist_btn.click()
+    hist_btn.click()
+    expect(hist_panel.locator('tbody tr')).to_have_count(2)
+    assert orphan_mode['history_calls']==1
+    expect(hist_panel.locator('[data-pager]')).to_contain_text('Trang 1/2 · 75 tác vụ')
+    # HTTP 504 and 503 preserve the previously loaded table and display distinct status messages.
+    orphan_mode['fail_code']=504
+    page.wait_for_timeout(300)
+    hist_btn.click()
+    expect(hist_panel.locator('[data-history-status]')).to_contain_text('HTTP 504')
+    expect(hist_panel.locator('tbody tr')).to_have_count(2)
+    orphan_mode['fail_code']=503
+    page.wait_for_timeout(300)
+    hist_btn.click()
+    expect(hist_panel.locator('[data-history-status]')).to_contain_text('khóa SQLite')
+    expect(hist_panel.locator('tbody tr')).to_have_count(2)
+    orphan_mode['fail_code']=0
+    # Orphan preview -> confirm -> clear history -> repeat preview shows 0.
+    hist_panel.get_by_role('button',name='Dọn tác vụ mất đích').click()
+    preview_box=hist_panel.locator('[data-orphan-preview]')
+    expect(preview_box).to_be_visible()
+    expect(preview_box).to_contain_text('gone-dest')
+    expect(preview_box).to_contain_text('1 tác vụ')
+    preview_box.get_by_role('button',name='Xác nhận hủy tác vụ mất đích').click()
+    expect(preview_box).to_be_hidden()
+    expect(hist_panel.locator('[data-history-status]')).to_contain_text('Đã chuyển 1 tác vụ mất đích sang Đã hủy')
+    page.once('dialog',lambda d:d.accept())
+    hist_panel.get_by_role('button',name='Xóa lịch sử đã kết thúc').click()
+    expect(hist_panel.locator('[data-history-status]')).to_contain_text('Đã ẩn 1 tác vụ đã kết thúc')
+    expect(hist_panel.locator('tbody tr')).to_have_count(1)
+    hist_panel.get_by_role('button',name='Dọn tác vụ mất đích').click()
+    expect(hist_panel.locator('[data-history-status]')).to_contain_text('Không có tác vụ đang chờ nào bị mất đích')
+    page.close()
     browser.close()
-print('PASS archive UI, OAuth JSON, direct consent, HA same-origin callback and VI/EN (mock API)')
+print('PASS archive UI, update banner, history 504/503/paging, orphan cleanup, OAuth JSON, HA callback and VI/EN (mock API)')
