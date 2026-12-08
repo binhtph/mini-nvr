@@ -16,6 +16,7 @@ SCOPE = 'https://www.googleapis.com/auth/drive.file'
 FOLDER = 'application/vnd.google-apps.folder'
 IDENTIFIER = re.compile(r'[A-Za-z0-9_-]{1,160}')
 CHUNK = 1024 * 1024
+MONTH = re.compile(r'[0-9]{4}-(?:0[1-9]|1[0-2])')
 META = 'id,name,parents,trashed,size,sha256Checksum,appProperties,mimeType'
 AUTH_LOCK = threading.RLock()
 AUTH_CACHE = {}
@@ -39,6 +40,7 @@ def oauth_flow(config, state=None, verifier=None):
 class Drive:
     def __init__(self,cfg):
         self.cfg=cfg
+        self.progress=None
         self.folder=cfg.get('folderId')
         self.namespace=cfg.get('_namespace','')
         self.id_store=cfg.get('_drive_id')
@@ -101,7 +103,7 @@ class Drive:
     def account(self,token=None):
         return self.json('GET','about',params={'fields':'user(permissionId,emailAddress),storageQuota'},token=token)
 
-    def check_folder(self,folder,token=None,*,stream=None,writable=True):
+    def check_folder(self,folder,token=None,*,stream=None,writable=True,month=None,parent=None):
         if not IDENTIFIER.fullmatch(folder or ''):
             raise ValueError('Invalid Drive folder ID')
         fields='id,name,trashed,mimeType,capabilities(canAddChildren)'
@@ -110,24 +112,34 @@ class Drive:
         result=self.json('GET','files/'+folder,params={'fields':fields},token=token)
         if result.get('trashed') or result.get('mimeType')!=FOLDER:
             raise OSError('Drive folder is unavailable')
-        if stream and (result.get('parents')!=[self.folder] or
-                       result.get('appProperties')!={'nvr_namespace':self.namespace,'nvr_stream':stream}):
-            raise OSError('Drive stream folder is outside its destination or changed ownership')
+        if stream:
+            expected={'nvr_namespace':self.namespace,'nvr_stream':stream}
+            if month:
+                expected['nvr_month']=month
+            else:
+                parent=self.folder
+            if (parent is not None and result.get('parents')!=[parent] or
+                    result.get('appProperties')!=expected):
+                raise OSError('Drive folder is outside its destination or changed ownership')
         if writable and not result.get('capabilities',{}).get('canAddChildren'):
             raise OSError('Drive folder is not writable')
         return result
 
-    def create_folder(self,folder_id,name,token=None,*,stream=False):
+    def create_folder(self,folder_id,name,token=None,*,stream=False,month=None,parent=None):
         if not IDENTIFIER.fullmatch(folder_id):
             raise ValueError('Invalid Drive folder ID')
         metadata={'id':folder_id,'name':name,'mimeType':FOLDER}
         if stream:
             metadata.update(parents=[self.folder],appProperties={'nvr_namespace':self.namespace,'nvr_stream':name})
+        if month:
+            metadata.update(parents=[parent],appProperties={'nvr_namespace':self.namespace,
+                            'nvr_stream':stream,'nvr_month':month})
         with self.request('POST',API+'/files',expected=(200,201,409),params={'fields':'id,name'},
                           token=token,json=metadata) as response:
             if response.status_code!=409:
                 return response.json()
-        return self.check_folder(folder_id,token,stream=name if stream else None)
+        return self.check_folder(folder_id,token,stream=stream if month else name if stream else None,
+                                 month=month,parent=parent)
 
     def stream_folder(self,stream):
         folder_id=self.cfg['_drive_stream_id'](self.allocate)
@@ -135,6 +147,15 @@ class Drive:
             self.check_folder(folder_id,stream=stream)
         except FileNotFoundError:
             self.create_folder(folder_id,stream,stream=True)
+        return folder_id
+
+    def month_folder(self,stream,month):
+        stream_id=self.stream_folder(stream)
+        folder_id=self.cfg['_drive_month_id'](month,self.allocate)
+        try:
+            self.check_folder(folder_id,stream=stream,month=month,parent=stream_id)
+        except FileNotFoundError:
+            self.create_folder(folder_id,month,stream=stream,month=month,parent=stream_id)
         return folder_id
 
     def capacity(self):
@@ -167,17 +188,28 @@ class Drive:
         properties=info.get('appProperties') or {}
         expected={'nvr_namespace':self.namespace,'nvr_recording':recording}
         stream=None
+        month=None
         if parents!=[self.folder]:
             stream=properties.get('nvr_stream','')
             if (len(parents)!=1 or not isinstance(stream,str) or not CAMERA_PATH.fullmatch(stream) or
                     self.cfg.get('_drive_stream',stream)!=stream):
                 raise OSError('Drive object is outside its recording folder')
             expected['nvr_stream']=stream
+            if 'nvr_month' in properties:
+                month=properties['nvr_month']
+                if not isinstance(month,str) or not MONTH.fullmatch(month):
+                    raise OSError('Drive recording month is invalid')
+                expected['nvr_month']=month
         if (info.get('trashed') and not allow_trashed or properties!=expected or info.get('sha256Checksum')!=digest):
             raise OSError('Drive object failed identity or checksum verification')
         if stream:
             try:
-                self.check_folder(parents[0],stream=stream,writable=False)
+                folder=self.check_folder(parents[0],stream=stream,month=month,writable=False)
+                if month:
+                    ancestors=folder.get('parents') or []
+                    if len(ancestors)!=1:
+                        raise OSError('Drive month folder has invalid ancestry')
+                    self.check_folder(ancestors[0],stream=stream,writable=False)
             except FileNotFoundError as exc:
                 # The object still exists. Refuse removal when its parent cannot be verified.
                 raise OSError('Drive recording folder is unavailable') from exc
@@ -192,8 +224,12 @@ class Drive:
             size=src.seek(0,2)
             src.seek(0)
             stream=self.cfg['_drive_stream']
-            metadata={'id':file_id,'name':name,'parents':[self.stream_folder(stream)],
+            month=self.cfg.get('_drive_month')
+            parent=self.month_folder(stream,month) if month else self.stream_folder(stream)
+            metadata={'id':file_id,'name':name,'parents':[parent],
                       'appProperties':{'nvr_namespace':self.namespace,'nvr_recording':recording,'nvr_stream':stream}}
+            if month:
+                metadata['appProperties']['nvr_month']=month
             with self.request('POST',UPLOAD,params={'uploadType':'resumable'},json=metadata,
                               headers={'X-Upload-Content-Type':'video/mp4','X-Upload-Content-Length':str(size)}) as response:
                 location=response.headers['Location']
@@ -207,6 +243,8 @@ class Drive:
                                   expected=expected,data=data) as uploaded:
                     if uploaded.status_code==308 and uploaded.headers.get('Range')!=f'bytes=0-{end}':
                         raise OSError('Drive did not commit the uploaded range')
+                if self.progress:
+                    self.progress(end+1)
             self.owned(file_id,recording,digest)
         with self.request('GET',API+'/files/'+file_id,params={'alt':'media'},stream=True) as response:
             if copy_digest(response.raw)!=digest:

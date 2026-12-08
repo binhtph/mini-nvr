@@ -2,6 +2,12 @@
 
 Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiểm thử và phạm vi nghiệm thu được ghi riêng theo môi trường. [TEST-RESULTS.md](TEST-RESULTS.md)
 
+## v2.9.11
+
+- Standalone tự cài gói còn thiếu; giữ môi trường Python của phiên bản cũ cho rollback. Script chọn phiên bản hỗ trợ nâng cấp theo tag và hạ về snapshot tương ứng.
+- Clip Google Drive mới lưu theo luồng camera và tháng ghi. Clip cũ giữ nguyên vị trí.
+- Lịch sử sao lưu hiện tên clip, SHA-256 và tiến độ. Dọn mục đã kết thúc bằng một nút, giữ việc đang xử lý và việc lỗi để thử lại.
+
 ## v2.9.10.2
 
 - Hướng dẫn URI Google Drive khi truy cập từ LAN, nhận URI HTTPS phù hợp từ JSON và chỉ rõ địa chỉ cần mở để cấp quyền. Đích hiện có giữ URI đã lưu. / Drive setup explains LAN callback limits, selects a matching registered HTTPS URI from OAuth JSON and identifies the page from which to authorize.

@@ -140,6 +140,7 @@ class Advanced:
         self.last_error=None
         self.schema_lock=threading.Lock()
         self.schema_ready=False
+        self.upload_progress={}
         self.archive=ArchiveManager(self)
 
     def config(self):
@@ -363,7 +364,13 @@ class Advanced:
         with self.pin(r) as src:
             digest=copy_digest(src)
             src.seek(0)
-            reader=LimitedReader(src,target['rateKiBs']*1024) if target.get('rateKiBs') else src
+            def report(sent):
+                self.upload_progress[job['id']]=min(99,int(100*sent/max(1,r['size'])))
+            self.upload_progress[job['id']]=0
+            reader=LimitedReader(src,target.get('rateKiBs',0)*1024,
+                                 None if target['kind']=='drive' else report)
+            if target['kind']=='drive':
+                backend.progress=report
             locator=backend.put(reader,digest,r['id'])
             info=os.fstat(src.fileno())
             if (info.st_size,info.st_mtime_ns)!=(r['size'],r['mtime_ns']):
@@ -428,6 +435,8 @@ class Advanced:
                 db.execute('UPDATE jobs SET state=?,digest=?,error=NULL WHERE id=?',(state,digest,job['id']))
                 db.execute('INSERT OR REPLACE INTO observed VALUES(?,?,?)',
                            ('delivery/'+kind+'/'+job['dest']+'/success', '', time.time()))
+        finally:
+            self.upload_progress.pop(job['id'],None)
         return True
 
     def consumer(self,kind,lane=None):
@@ -536,6 +545,13 @@ class Advanced:
                 self.enqueue(db,'notify',name,targets[name],{'type':'test','camera':'','time':int(time.time())},str(time.time_ns()))
             elif op=='retry':
                 db.execute("UPDATE jobs SET state='queued',attempts=0,due=0 WHERE id=? AND state='failed'",(int(data['id']),))
+            elif op=='clear-archive-history':
+                if kind!='archive' or data.get('confirm')!='CLEAR':
+                    raise ValueError('Confirm removal from backup history')
+                # Retain active work, failed jobs for retry and deduplication records.
+                db.execute("""UPDATE jobs SET history_hidden=1
+                              WHERE (kind='archive' OR kind LIKE 'archive-%')
+                              AND state IN ('done','cancelled','expired')""")
             elif op=='hide-history':
                 job_id=data.get('id')
                 if kind!='archive' or data.get('confirm')!='HIDE' or type(job_id) is not int or not 0<job_id<2**63:
@@ -548,11 +564,13 @@ class Advanced:
                 raise ValueError('Unknown operation or destination')
             rows=db.execute('SELECT id,kind,dest,payload,state,attempts,created,digest,error FROM jobs '
                             "WHERE history_hidden=0 AND (? IS NULL OR kind=? OR (?='archive' AND kind LIKE 'archive-%')) "
-                            'ORDER BY id DESC LIMIT 100', (kind,kind,kind))
+                            "ORDER BY CASE WHEN state='running' THEN 0 ELSE 1 END,id DESC LIMIT 100", (kind,kind,kind))
             delivery = {row['name']: {'time':row['stamp'], 'error':row['value']} for row in
                         db.execute("SELECT * FROM observed WHERE name LIKE 'delivery/%'")}
             metadata=[{'id':name,'label':target.get('label') or name,'kind':target['kind']}
                       for name,target in cfg.get('archives',{}).items()]
-            return {'jobs':[{**dict(row),'payload':json.loads(row['payload'])} for row in rows],
+            return {'jobs':[{**dict(row),'payload':json.loads(row['payload']),
+                             'progress':self.upload_progress.get(row['id']) if row['state']=='running' else None}
+                            for row in rows],
                     'notifications':list(targets),'archives':list(archives),'archiveDestinations':metadata,
                     'monitorError':self.last_error,'delivery':delivery}

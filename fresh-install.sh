@@ -3,7 +3,7 @@ set -Eeuo pipefail
 umask 077
 SRC=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 [[ $EUID == 0 ]] || { echo 'Run as root: sudo bash fresh-install.sh'; exit 1; }
-for cmd in docker python3 curl flock findmnt mountpoint systemctl openssl htpasswd ss realpath; do command -v "$cmd" >/dev/null || { echo "Missing $cmd; see README"; exit 1; }; done
+for cmd in docker python3 flock findmnt mountpoint systemctl ss realpath; do command -v "$cmd" >/dev/null || { echo "Missing $cmd; see README"; exit 1; }; done
 source "$SRC/project-path.sh"
 select_project fresh "$@"
 exec 9>/run/mini-nvr-maintenance.lock; flock -n 9 || { echo "Another NVR maintenance operation is running"; exit 1; }
@@ -17,7 +17,7 @@ if [[ -e "$BASE" ]]; then
   [[ ! -e "$BASE/recordings" || -d "$BASE/recordings" && ! -L "$BASE/recordings" ]] || { echo 'Invalid recordings directory'; exit 1; }
 fi
 docker info >/dev/null; docker compose version >/dev/null
-/usr/bin/python3 -c 'from cryptography.hazmat.primitives.ciphers.aead import AESGCM' || { echo "Install python3-cryptography first"; exit 1; }
+
 [[ ! -e "$BASE/.env" && ! -e "$BASE/mediamtx.yml" && ! -e "$BASE/docker-compose.yml" && ! -e "$WEB/docker-compose.yml" && ! -e "$CONFIG/mini-nvr.json" && ! -e "$CONFIG/cameras.json" && ! -e "$CONFIG/settings.json" ]] || { echo 'Existing config detected. Use install.sh for upgrade, or archive old config manually before fresh install.'; exit 1; }
 fresh_host_available() {
   local port listeners
@@ -56,21 +56,7 @@ read -rp "Maximum recording age (e.g. 30m, 24h, 48h) [$DEFAULT_RET]: " RET; RET=
 [[ "$RET" =~ ^[1-9][0-9]{0,8}[mhs]$ ]] || { echo 'Invalid duration (use m/h/s)'; exit 1; }
 "${storage_check[@]}" "$HARD"
 
-# Install missing MQTT support for fresh instances. FFmpeg and WebSocket stay opt-in.
-packages=()
-/usr/bin/python3 -c 'import paho.mqtt.client' 2>/dev/null || packages+=(python3-paho-mqtt)
-if [[ ${NVR_INSTALL_DEPS:-0} == 1 ]]; then
-  if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then packages+=(ffmpeg); fi
-  if [[ ${NVR_INSTALL_EVENT_DEPS:-0} == 1 ]]; then
-    /usr/bin/python3 -c 'import websocket' 2>/dev/null || packages+=(python3-websocket)
-  fi
-fi
-if (( ${#packages[@]} )); then
-  apt-get update
-  apt-get install -y --no-install-recommends "${packages[@]}"
-fi
-/usr/bin/python3 -c 'import paho.mqtt.client' 2>/dev/null || { echo 'MQTT support unavailable: install python3-paho-mqtt and retry.' >&2; exit 1; }
-for cmd in ffmpeg ffprobe; do command -v "$cmd" >/dev/null || { echo "Missing $cmd; see README"; exit 1; }; done
+bash "$SRC/deploy/standalone/install-system-deps.sh"
 
 [[ "$(findmnt -n -o TARGET -T "$parent")" == "$MOUNT" ]] || { echo 'Recording storage mount changed; retry after verifying it.'; exit 1; }
 "${storage_check[@]}" "$HARD"
@@ -81,7 +67,8 @@ mkdir -p "$REC"
 # All service files are root-managed. Do not run from a user-writable repository on untrusted multi-user machines.
 mkdir -p "$BASE"
 chown root:root "$BASE"; chmod 700 "$BASE"
-bash "$SRC/deploy/standalone/install-archive-deps.sh" "$BASE"
+bash "$SRC/deploy/standalone/install-archive-deps.sh" "$BASE" >/dev/null
+
 mkdir -p "$WEB/html"
 chmod 755 "$WEB/html"
 install -d -o root -g root -m 700 "$CONFIG" "$DEST" "$BASE/backups"

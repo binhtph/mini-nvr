@@ -3,20 +3,7 @@ set -Eeuo pipefail
 umask 077
 SRC=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 [[ $EUID == 0 ]] || { echo 'Run as root: sudo bash install.sh'; exit 1; }
-# Opt-in install only missing packages; do not upgrade working FFmpeg.
-if [[ ${NVR_INSTALL_DEPS:-0} == 1 ]]; then
-  packages=()
-  if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then packages+=(ffmpeg); fi
-  if [[ ${NVR_INSTALL_EVENT_DEPS:-0} == 1 ]]; then
-    /usr/bin/python3 -c 'import websocket' 2>/dev/null || packages+=(python3-websocket)
-    /usr/bin/python3 -c 'import paho.mqtt.client' 2>/dev/null || packages+=(python3-paho-mqtt)
-  fi
-  if [[ ${NVR_INSTALL_S3_DEPS:-0} == 1 ]]; then
-    /usr/bin/python3 -c 'import boto3' 2>/dev/null || packages+=(python3-boto3)
-  fi
-  if (( ${#packages[@]} )); then apt-get update; apt-get install -y --no-install-recommends "${packages[@]}"; fi
-fi
-for cmd in python3 ffmpeg ffprobe curl docker systemctl systemd-run systemd-tmpfiles findmnt flock realpath ss mountpoint; do
+for cmd in python3 docker systemctl systemd-run systemd-tmpfiles findmnt flock realpath ss mountpoint; do
   command -v "$cmd" >/dev/null || { echo "Missing $cmd"; exit 1; }
 done
 source "$SRC/project-path.sh"
@@ -27,7 +14,6 @@ DEST=$BASE/backend
 CONFIG=$BASE/config
 BACKUPS=$BASE/backups
 [[ -f "$BASE/.fresh-nvr" ]] || { echo 'This upgrade requires an existing dynamic-registry project (.fresh-nvr). Legacy YAML installation: back up first; use fresh-install on a separate host or migrate explicitly.'; exit 1; }
-python3 -c 'from cryptography.hazmat.primitives.ciphers.aead import AESGCM' || { echo 'Install python3-cryptography first'; exit 1; }
 for f in "$BASE/.env" "$BASE/mediamtx.yml" "$WEB/docker-compose.yml" "$WEB/nginx.conf" "$WEB/html/index.html" "$WEB/.htpasswd" /etc/cron.d/camera-backup "$BASE/cleanup.py"; do
   [[ -f "$f" ]] || { echo "Missing prerequisite: $f"; exit 1; }
 done
@@ -65,6 +51,7 @@ PID=$(docker inspect -f '{{.State.Pid}}' mediamtx)
 [[ "$MOUNT" =~ ^/[a-zA-Z0-9_./-]*$ ]] || { echo 'Unsupported mount path'; exit 1; }
 if [[ "$REC" != "$BASE/recordings" && "$MOUNT" == / ]]; then echo 'External storage is not mounted; refusing install'; exit 1; fi
 if [[ "$REC" == /mnt/camera/* ]]; then mountpoint -q /mnt/camera || { echo '/mnt/camera is not mounted'; exit 1; }; fi
+bash "$SRC/deploy/standalone/install-system-deps.sh"
 curl -fsS --max-time 5 http://127.0.0.1:9997/v3/config/paths/list >/dev/null || { echo 'MediaMTX Control API unavailable'; exit 1; }
 listeners=$(tcp_listeners 8888) || exit 1
 [[ -n "$listeners" ]] || { echo 'MediaMTX HLS server unavailable'; exit 1; }
@@ -78,15 +65,7 @@ fi
 # The project holds root-executed code and credentials. All ancestors must be trusted.
 # All project ancestors must belong to trusted administrators.
 chown root:root "$BASE"; chmod 700 "$BASE"
-if [[ ${NVR_INSTALL_ARCHIVE_DEPS:-0} == 1 ]]; then
-  bash "$SRC/deploy/standalone/install-archive-deps.sh" "$BASE"
-fi
-backend_python=/usr/bin/python3
-if [[ -e "$BASE/archive-python" || -L "$BASE/archive-python" ]]; then
-  [[ ! -L "$BASE/archive-python" && "$(stat -c '%u:%a' -- "$BASE/archive-python")" == 0:700 &&
-     -x "$BASE/archive-python/bin/python3" ]] || { echo 'Invalid archive-python environment' >&2; exit 1; }
-  backend_python=$BASE/archive-python/bin/python3
-fi
+backend_python=$(bash "$SRC/deploy/standalone/install-archive-deps.sh" "$BASE")
 install -d -o root -g root -m 700 "$BACKUPS" "$CONFIG" "$DEST" "$BASE/system"
 
 BACKUP=$(mktemp -d "$BACKUPS/$(date +%Y%m%d-%H%M%S)-XXXXXX")
