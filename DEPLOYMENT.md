@@ -60,7 +60,7 @@ Systemd unit, cron, compose, MediaMTX YAML và JSON runtime được tạo hoặ
 2. Nếu installer báo đã thử phục hồi khi lỗi, kiểm tra kết quả trước. Khi cần chạy tay, đặt `SNAPSHOT_DIR` tới snapshot đã xác minh dưới `$RUNTIME_DIR/backups/`, rồi chạy `sudo bash "$RUNTIME_DIR/backend/rollback.sh" "$SNAPSHOT_DIR"`. Ưu tiên snapshot chính xác. `backups/latest` chỉ dùng khi đã kiểm tra symlink trỏ đúng lần nâng cấp.
 3. Đối chiếu lại tệp, version, backend/UI, mount, cron, live, recording và Playback sau rollback. Snapshot phục hồi cấu hình/artefact được liệt kê và giữ bản sao cấu hình sau nâng cấp. Video đã xóa và các thay đổi qua MediaMTX runtime API cần xử lý riêng.
 
-Từ checkout đã clone, chạy sudo bash ./upgrade-version.sh --project-dir /path/to/mini-nvr, rồi nhập phiên bản. Script dùng tag từ origin để nâng cấp. Với phiên bản thấp hơn runtime, script gọi rollback theo snapshot tương ứng. Dùng ID snapshot khi một phiên bản có nhiều bản sao. Thiếu snapshot phù hợp sẽ dừng hạ phiên bản.
+Từ checkout đã clone, chạy `sudo bash ./upgrade-version.sh --project-dir /path/to/mini-nvr` (hoặc truyền `--version 2.9.12` / `--version latest`), rồi nhập phiên bản cần cài (nhấn Enter để chọn bản ổn định mới nhất). Script tự fetch tag từ `origin`, đồng bộ checkout nếu repo sạch (giữ nguyên quyền sở hữu tệp khi chạy qua `sudo`), cài đúng phiên bản đã chọn và tự động kiểm tra sau cài (`VERSION`, `mini-nvr.service`, `/nvr/health` + `storageOK`, `StartedAt` của MediaMTX, và snapshot `installer` mới qua `nvr-backup.py list`). Với phiên bản thấp hơn runtime, script giữ nguyên repo và gọi `nvr-backup.py rollback` theo snapshot tương ứng. Dùng ID snapshot khi một phiên bản có nhiều bản sao; thiếu snapshot phù hợp sẽ dừng hạ phiên bản.
 
 ## Quản lý snapshot Standalone
 
