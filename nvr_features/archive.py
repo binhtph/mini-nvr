@@ -50,9 +50,10 @@ def copy_digest(src, out=None):
 class LimitedReader:
     """Pace reads from one immutable file without buffering the full segment."""
 
-    def __init__(self,source,bytes_per_second):
+    def __init__(self,source,bytes_per_second,progress=None):
         self.source=source
         self.rate=bytes_per_second
+        self.progress=progress
         self.deadline=time.monotonic()
 
     def __getattr__(self,name):
@@ -64,6 +65,8 @@ class LimitedReader:
             now=time.monotonic()
             self.deadline=max(now,self.deadline)+len(data)/self.rate
             time.sleep(self.deadline-now)
+        if self.progress and data:
+            self.progress(self.source.tell())
         return data
 
 

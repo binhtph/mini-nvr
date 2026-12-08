@@ -229,8 +229,15 @@ def test_drive_stream_folders(root):
             yield SimpleNamespace(json=lambda:{'ids':[f'item-{allocated}']})
         elif method=='POST' and url==API+'/files':
             folder=options['json']
-            assert folder['parents']==[target['folderId']] and folder['mimeType']==FOLDER
-            assert folder['appProperties']=={'nvr_namespace':namespace,'nvr_stream':folder['name']}
+            assert folder['mimeType']==FOLDER
+            metadata=folder['appProperties']
+            if 'nvr_month' in metadata:
+                parent=files[folder['parents'][0]]
+                assert parent['parents']==[target['folderId']]
+                assert metadata=={**parent['appProperties'],'nvr_month':folder['name']}
+            else:
+                assert folder['parents']==[target['folderId']]
+                assert metadata=={'nvr_namespace':namespace,'nvr_stream':folder['name']}
             assert folder['id'] not in files
             created_folders.append(folder['name'])
             files[folder['id']]={**folder,'capabilities':{'canAddChildren':True}}
@@ -265,9 +272,12 @@ def test_drive_stream_folders(root):
         else:
             raise AssertionError(f'Unexpected Drive fixture operation {method} {url}')
 
-    def upload(job_id,path,recording):
-        job={'kind':'archive','id':job_id,'payload':json.dumps({'path':path})}
-        return ops.archive.backend(name,target,job).put(BytesIO(data),digest,recording)
+    progress=[]
+    def upload(job_id,path,recording,file=''):
+        job={'kind':'archive','id':job_id,'payload':json.dumps({'path':path,'file':file})}
+        drive=ops.archive.backend(name,target,job)
+        drive.progress=progress.append
+        return drive.put(BytesIO(data),digest,recording)
 
     def folder_name(locator):
         return files[files[locator['key']]['parents'][0]]['name']
@@ -295,7 +305,13 @@ def test_drive_stream_folders(root):
         assert [folder_name(clip) for clip in (first,second,hd,other)]==['cam01','cam01','cam01hd','cam02']
         assert created_folders==['cam01','cam01hd','cam02']
         assert files[first['key']]['parents']==files[second['key']]['parents']
+        monthly=upload(6,'cam01','e'*32,'2026-11-03_00-00-00.mp4')
+        assert folder_name(monthly)=='2026-11'
+        assert upload(7,'cam01','9'*32,'2026-11-05_00-00-00.mp4')!=monthly
+        assert created_folders.count('2026-11')==1 and progress[-1]==len(data)
+        assert folder_name(upload(8,'cam01','8'*32,'2026-12-01_00-00-00.mp4'))=='2026-12'
         reader=ops.archive.backend(name,target)
+        reader.owned(monthly['key'],'e'*32,digest)
         for recording,locator in ((legacy_recording,{'key':legacy_id}),('a'*32,first),('c'*32,hd)):
             with reader.media(recording,digest,locator,2,8,len(data)) as stream:
                 assert stream.read()==data[2:10]

@@ -36,6 +36,8 @@ history_jobs=[{'id':i,'created':1796600000,'dest':dest,'state':state,'payload':{
                'digest':'fixture-digest'}
               for i,(dest,state) in enumerate(zip([ids[0],ids[1],ids[2],'retired-fixture'],
                   ['paused','done','failed','cancelled']),1)]
+history_jobs.append({'id':5,'created':1796600001,'dest':ids[1],'state':'running','progress':28,
+                     'payload':{'path':'cam01','file':'2026-12-01_12-00-00.mp4'}})
 hidden_jobs=set()
 
 
@@ -75,12 +77,12 @@ def mock(route):
         settings[1]['disconnected']=True
         destinations[1]['status']='disconnected'
         route.fulfill(json={'ok':True})
-    elif path=='/nvr/advanced' and route.request.post_data_json.get('action') in ('history','hide-history'):
+    elif path=='/nvr/advanced' and route.request.post_data_json.get('action') in ('history','clear-archive-history'):
         request=route.request.post_data_json
         assert request['kind']=='archive'
-        if request['action']=='hide-history':
-            assert request['id']==2 and request['confirm']=='HIDE'
-            hidden_jobs.add(request['id'])
+        if request['action']=='clear-archive-history':
+            assert request['confirm']=='CLEAR'
+            hidden_jobs.update(job['id'] for job in history_jobs if job['state'] in ('done','cancelled','expired'))
         route.fulfill(json={'archives':ids,'archiveDestinations':destinations,
                             'jobs':[job for job in history_jobs if job['id'] not in hidden_jobs]})
     elif path=='/nvr/advanced' and route.request.post_data_json.get('action') in ('section','save-section'):
@@ -162,7 +164,16 @@ with sync_playwright() as playwright:
         expect(history.get_by_role('columnheader',name='Đích',exact=True)).to_be_visible()
         expect(history.locator('[data-target] option',has_text='Google Drive · Drive fixture')).to_have_attribute('value',ids[1])
         paused=history.locator('tbody tr',has_text='NAS · NAS fixture')
-        done=history.locator('tbody tr',has_text='Google Drive · Drive fixture')
+        done=history.locator('tbody tr',has_text='Google Drive · Drive fixture').filter(has=page.locator('.pill.ok'))
+        running=history.locator('tbody tr',has_text='2026-12-01_12-00-00.mp4')
+        expect(running.get_by_role('progressbar')).to_have_attribute('value','28')
+        history_jobs[-1]['progress']=48
+        expect(running.get_by_role('progressbar')).to_have_attribute('value','48')
+        history.get_by_role('switch',name='Tự làm mới lịch sử').uncheck()
+        history_jobs[-1]['progress']=28
+        expect(running.get_by_role('progressbar')).to_have_attribute('value','48')
+        history.get_by_role('button',name='Lịch sử tác vụ').click()
+        expect(running.get_by_role('progressbar')).to_have_attribute('value','28')
         failed=history.locator('tbody tr',has_text='S3-compatible · S3 fixture')
         expect(paused.locator('.pill.warn')).to_have_text('Tạm dừng')
         expect(done.locator('.pill.ok')).to_have_text('Hoàn tất')
@@ -176,7 +187,7 @@ with sync_playwright() as playwright:
         expect(done.locator('.pill.ok')).to_have_text('Done')
         expect(history.get_by_text('Destination no longer configured')).to_be_visible()
         page.once('dialog',lambda dialog:dialog.dismiss())
-        remove_history=done.get_by_role('button',name='Remove from history')
+        remove_history=history.get_by_role('button',name='Clear completed history')
         assert remove_history.evaluate("""button => {
             const style = getComputedStyle(button);
             const icon = getComputedStyle(button,'::before');
@@ -187,9 +198,11 @@ with sync_playwright() as playwright:
         remove_history.click()
         expect(done).to_be_visible()
         page.once('dialog',lambda dialog:dialog.accept())
-        done.get_by_role('button',name='Remove from history').click()
+        history.get_by_role('button',name='Clear completed history').click()
         expect(done).to_have_count(0)
-        assert hidden_jobs=={2}
+        assert hidden_jobs=={2,4}
+        expect(running).to_be_visible()
+        expect(failed.get_by_role("button",name="Retry")).to_be_visible()
         page.locator('#uiLanguage').click()
         rows=editor.locator('.archive-destination')
         expect(rows).to_have_count(6)

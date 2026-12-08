@@ -92,12 +92,14 @@ Docker Compose và Home Assistant App có sẵn thư viện trong image. FRESH t
 Với Standalone đã cài, chạy từ checkout có thay đổi này trong cửa sổ bảo trì. Thay đường dẫn bằng runtime hiện tại. Installer tạo snapshot và khởi động lại backend/Web UI.
 
 ```bash
-sudo env NVR_INSTALL_ARCHIVE_DEPS=1 bash ./install.sh --project-dir /path/to/mini-nvr
+sudo bash ./install.sh --project-dir /path/to/mini-nvr
 ```
 
 Sau đó mở **Thêm đích sao lưu** và kiểm tra Google Drive, S3-compatible và SMB 3. MediaMTX và kho video tiếp tục dùng cấu hình cũ. Khi chuyển sang host mới, cài lại thư viện bằng FRESH hoặc tùy chọn trên.
 
-### Dung lượng, phát lại và xóa
+#Các clip Google Drive mới đi vào thư mục theo luồng camera và tháng ghi, như cam01hd/2026-11/. Clip và thư mục cũ giữ nguyên vị trí. Lịch sử hiển thị tên clip, tiến độ và SHA-256 sau xác minh. Bật **Tự làm mới lịch sử** để thấy tiến độ cập nhật liên tục. **Xóa lịch sử đã kết thúc** ẩn các mục hoàn tất, đã hủy và hết hạn. Tác vụ đang chạy và tác vụ lỗi vẫn còn để theo dõi hoặc thử lại.
+
+## Dung lượng, phát lại và xóa
 
 - Mở **Hệ thống → Tổng quan** để xem kho cục bộ và từng đích sao lưu. Kho cục bộ hiện đường dẫn, video đã ghi, quota, dung lượng còn trống và Storage Guard. Thẻ đích hiển thị trạng thái kết nối, dung lượng do Mini NVR quản lý, quota, hàng đợi và số liệu từ nhà cung cấp nếu có. Số liệu cũ được đánh dấu.
 - Trong **Cấu hình → Lưu trữ & sao lưu → Lịch sử tác vụ**, cột **Đích** hiện loại kho và tên đích. Rê chuột lên tên để xem ID. Chọn **Xóa khỏi lịch sử** trên mục đã hoàn tất hoặc đã hủy để dọn danh sách. Clip, biên nhận SHA-256 và tác vụ còn hiệu lực được giữ nguyên.

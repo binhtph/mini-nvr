@@ -29,7 +29,7 @@ def test_archive_history(root):
         db.execute("INSERT INTO jobs (jobkey,kind,dest,payload,state,digest) VALUES "
                    "('original-job','archive','drive','{}','done','fixture-digest')")
     with ops.db() as db:
-        for state in ('cancelled','paused','queued','running','failed'):
+        for state in ('cancelled','paused','queued','running','failed','expired'):
             ops.enqueue(db,'archive','nas',nas,{},state)
             db.execute('UPDATE jobs SET state=? WHERE id=last_insert_rowid()',(state,))
         ops.enqueue(db,'notify','alert',{'kind':'webhook'},{},'fixture')
@@ -42,8 +42,14 @@ def test_archive_history(root):
     assert history['archiveDestinations']==[
         {'id':'nas','kind':'nas','label':'NAS fixture'}, {'id':'drive','kind':'drive','label':'Drive fixture'}]
 
-    for job_id in jobs.values():
-        history=ops.action({'action':'hide-history','kind':'archive','confirm':'HIDE','id':job_id})
+    ops.upload_progress[jobs['running']]=43
+    history=ops.action({'action':'clear-archive-history','kind':'archive','confirm':'CLEAR'})
+    assert next(row for row in history['jobs'] if row['state']=='running')['progress']==43
+    ops.action({'action':'retry','kind':'archive','id':jobs['failed']})
+    assert any(row['id']==jobs['failed'] and row['state']=='queued'
+               for row in ops.action({'kind':'archive'})['jobs'])
+    with ops.db() as db:
+        db.execute("UPDATE jobs SET state='failed' WHERE id=?",(jobs['failed'],))
     assert {row['state'] for row in history['jobs']}=={'queued','paused','running','failed'}
     ops.action({'action':'hide-history','kind':'archive','confirm':'HIDE','id':notify_id})
     assert len(ops.action({'action':'history','kind':'notify'})['jobs'])==1
@@ -52,7 +58,7 @@ def test_archive_history(root):
     with restarted.db() as db:
         original=db.execute("SELECT * FROM jobs WHERE jobkey='original-job'").fetchone()
         assert original['digest']=='fixture-digest' and original['state']=='done' and original['history_hidden']
-        assert db.execute('SELECT COUNT(*) FROM jobs').fetchone()[0]==7
+        assert db.execute('SELECT COUNT(*) FROM jobs').fetchone()[0]==8
 
 
 def run(root):

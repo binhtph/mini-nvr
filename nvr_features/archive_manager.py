@@ -192,12 +192,18 @@ class ArchiveManager:
             if job is not None and job['kind']=='archive':
                 key='archive-drive-id/'+str(job['id'])
                 cfg['_drive_id']=lambda allocate:self.reserve_drive_id(key,allocate)
-                path=json.loads(job['payload'])['path']
+                payload=json.loads(job['payload'])
+                path=payload['path']
                 if not CAMERA_PATH.fullmatch(path):
                     raise ValueError('Invalid Drive recording path')
                 cfg['_drive_stream']=path
                 folder_key=f'archive-drive-stream/{cfg["_namespace"]}/{path}'
                 cfg['_drive_stream_id']=lambda allocate:self.reserve_drive_id(folder_key,allocate)
+                # Filenames encode the recording start month in the recorder's timezone.
+                filename=payload.get('file','')
+                if re.match(r'^[0-9]{4}-(?:0[1-9]|1[0-2])-',filename):
+                    cfg['_drive_month']=filename[:7]
+                cfg['_drive_month_id']=lambda month,allocate:self.reserve_drive_id(folder_key+'/'+month,allocate)
         return destination(cfg)
 
     def list_settings(self):

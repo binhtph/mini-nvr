@@ -50,7 +50,7 @@ Systemd unit, cron, compose, MediaMTX YAML và JSON runtime được tạo hoặ
 4. Trong cửa sổ bảo trì, chạy full installer bằng `sudo bash "$SOURCE_DIR/install.sh" --project-dir "$RUNTIME_DIR"`. Installer giữ maintenance lock, tạo snapshot, restart backend và recreate Web UI. MediaMTX được giữ chạy. Phiên Admin và event đang active có thể gián đoạn. Ghi lại đúng đường dẫn `Backup:` do installer in ra.
 5. Đối chiếu `VERSION`, Header/Footer, `/nvr/health`, `storageOK`, `/nvr/status`, Basic Auth, dịch vụ và cron. So mốc `StartedAt` của MediaMTX trước và sau cài. Chạy Diagnostics 1.2 Quick qua System → Diagnostics với Admin hoặc dùng `sudo bash "$RUNTIME_DIR/status.sh" --project-dir "$RUNTIME_DIR" --since 10`. Quick thụ động với stream. Chỉ dùng `--deep` khi đã duyệt việc kích hoạt OnDemand. Nghiệm thu live SD/HD, REC SD, clip EVENT HD và playback theo phạm vi đã duyệt rồi ghi riêng kết quả production. [TEST-RESULTS.md](TEST-RESULTS.md)
 
-`fresh-install.sh` dành cho host/thư mục mới. Sau xác nhận FRESH và kiểm tra kho ghi, installer cài thư viện Drive, S3 và SMB qua APT và PyPI. Với Standalone đang chạy, dùng tùy chọn `NVR_INSTALL_ARCHIVE_DEPS=1` trong cửa sổ bảo trì để bổ sung các đích này. [Hướng dẫn cấu hình đích sao lưu](docs/ARCHIVE-STORAGE.vi.md)
+`fresh-install.sh` dành cho host/thư mục mới. Sau xác nhận FRESH và kiểm tra kho ghi, installer cài thư viện Drive, S3 và SMB qua APT và PyPI. Từ v2.9.11, bộ cài Standalone kiểm tra và cài gói còn thiếu trong cửa sổ bảo trì. Docker Engine và Compose do quản trị viên chuẩn bị. [Hướng dẫn cấu hình đích sao lưu](docs/ARCHIVE-STORAGE.vi.md)
 
 `resume-install.sh` chạy từ bundle release khi cài bị gián đoạn và bộ tệp runtime đã đủ. `restore-project.sh` giải mã vào staging mới để xem xét trước khi phục hồi riêng. Xem README để biết yêu cầu của từng chế độ.
 
@@ -59,6 +59,8 @@ Systemd unit, cron, compose, MediaMTX YAML và JSON runtime được tạo hoặ
 1. Dừng nghiệm thu khi version lệch, health/Storage Guard lỗi, mất ghi hình hoặc có hồi quy nghiêm trọng. Lưu bằng chứng đã lọc rồi xác định snapshot từ đúng lần nâng cấp. Kiểm tra `paths`, marker `was-active`/`was-enabled`, trạng thái mount và `VERSION` bên trong snapshot. Snapshot của lần nâng lại HA1 lên `2.9.1` đã được xác nhận chứa `2.9.0`. [Bằng chứng snapshot HA1](TEST-RESULTS.md#kiểm-tra-chỉ-đọc-sau-khi-nâng-lại-v291)
 2. Nếu installer báo đã thử phục hồi khi lỗi, kiểm tra kết quả trước. Khi cần chạy tay, đặt `SNAPSHOT_DIR` tới snapshot đã xác minh dưới `$RUNTIME_DIR/backups/`, rồi chạy `sudo bash "$RUNTIME_DIR/backend/rollback.sh" "$SNAPSHOT_DIR"`. Ưu tiên snapshot chính xác. `backups/latest` chỉ dùng khi đã kiểm tra symlink trỏ đúng lần nâng cấp.
 3. Đối chiếu lại tệp, version, backend/UI, mount, cron, live, recording và Playback sau rollback. Snapshot phục hồi cấu hình/artefact được liệt kê và giữ bản sao cấu hình sau nâng cấp. Video đã xóa và các thay đổi qua MediaMTX runtime API cần xử lý riêng.
+
+Từ checkout đã clone, chạy sudo bash ./upgrade-version.sh --project-dir /path/to/mini-nvr, rồi nhập phiên bản. Script dùng tag từ origin để nâng cấp. Với phiên bản thấp hơn runtime, script gọi rollback theo snapshot tương ứng. Dùng ID snapshot khi một phiên bản có nhiều bản sao. Thiếu snapshot phù hợp sẽ dừng hạ phiên bản.
 
 ## Quản lý snapshot Standalone
 

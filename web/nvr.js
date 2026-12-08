@@ -125,7 +125,10 @@ Tạm dừng|Paused
 Đang chờ|Queued
 Đã hết hạn|Expired
 Đích không còn trong cấu hình|Destination no longer configured
-Xóa khỏi lịch sử|Remove from history
+Xóa lịch sử đã kết thúc|Clear completed history
+Xóa các mục đã hoàn tất, đã hủy và hết hạn khỏi lịch sử?|Clear completed, cancelled, and expired jobs from history?
+Tiến độ sao lưu|Backup progress
+Tự làm mới lịch sử|Auto-refresh history
 Xóa tác vụ này khỏi lịch sử?|Remove this job from history?
 Bật|Enable
 Bắt đầu|Start
@@ -1218,17 +1221,23 @@ function historyPanel(panel,r){
      if(destinations.has(job.dest))target.setAttribute('data-no-translate','');
      else target.prepend(archiveText('span','Đích không còn trong cấu hình'),' · ');
    }
-   cell(tr,job.payload.camera||job.payload.path||job.payload.type||'—');
-   cell(tr,status?pill(...status):job.state||'—');
-   cell(tr,job.error||job.digest||'—');
+   const item=cell(tr,job.payload.camera||job.payload.path||job.payload.type||'—');
+   if(archive&&job.payload.file){
+     const filename=archiveText('div',job.payload.file);
+     filename.setAttribute('data-no-translate','');
+     filename.style.overflowWrap='anywhere';
+     item.append(filename);
+   }
+   const stateCell=cell(tr,status?pill(...status):job.state||'—');
+   if(archive&&Number.isInteger(job.progress)){
+     const progress=document.createElement('progress');
+     progress.max=100;progress.value=job.progress;
+     progress.setAttribute('aria-label',uiTranslate('Tiến độ sao lưu'));
+     stateCell.append(progress,archiveText('span',job.progress+'%'));
+   }
+   cell(tr,[job.error,job.digest].filter(Boolean).join(' · ')||'—');
    const actions=cell(tr,'');
    if(job.state==='failed')actions.append(button('Thử lại',()=>opRequest({action:'retry',kind,id:job.id},res=>historyPanel(panel,res))));
-   if(archive&&r.archiveDestinations&&['done','cancelled'].includes(job.state))actions.append(dangerButton('Xóa khỏi lịch sử',async()=>{
-     if(!uiConfirm('Xóa tác vụ này khỏi lịch sử?'))return;
-     panel.inert=true;
-     try{await opRequest({action:'hide-history',kind,id:job.id,confirm:'HIDE'},res=>historyPanel(panel,res));}
-     finally{panel.inert=false;}
-   }));
    rows.append(tr);
  }
  const report=()=>{
@@ -1240,7 +1249,39 @@ function historyPanel(panel,r){
 }
 for(const panel of document.querySelectorAll('[data-jobs]')){
  const kind=panel.dataset.jobs;
- opField(panel,'history').onclick=()=>opRequest({action:'history',kind},r=>historyPanel(panel,r));
+ const render=r=>{
+   const signature=JSON.stringify(r);
+   if(panel._historySignature!==signature){
+     panel._historySignature=signature;
+     historyPanel(panel,r);
+   }
+ };
+ opField(panel,'history').onclick=()=>opRequest({action:'history',kind},r=>{
+   panel._followHistory=true;render(r);
+ });
+ if(kind==='archive'){
+   const controls=opField(panel,'history').parentElement;
+   const auto=archiveField(controls,'','Tự làm mới lịch sử','checkbox',true);
+   auto.setAttribute('role','switch');
+   auto.addEventListener('change',()=>{if(auto.checked)panel._followHistory=true;});
+   opField(panel,'history').after(dangerButton('Xóa lịch sử đã kết thúc',async()=>{
+     if(!uiConfirm('Xóa các mục đã hoàn tất, đã hủy và hết hạn khỏi lịch sử?'))return;
+     panel.inert=true;
+     try{await opRequest({action:'clear-archive-history',kind,confirm:'CLEAR'},render);}
+     finally{panel.inert=false;}
+   }));
+   let polling=false;
+   setInterval(async()=>{
+     if(polling||!auto.checked||!panel._followHistory||panel.inert||document.hidden||!panel.getClientRects().length||
+        $('adminSession').dataset.active!=='1')return;
+     const epoch=opsEpoch;
+     polling=true;
+     try{
+       const result=await api('advanced',{action:'history',kind});
+       if(epoch===opsEpoch&&auto.checked&&!panel.inert)render(result);
+     }catch{}finally{polling=false;}
+   },1000);
+ }
  opField(panel,'test').onclick=()=>{
    const name=opField(panel,'target').value;
    if(name)opRequest({action:kind==='archive'?'test-archive':'test',kind,name},r=>{if(r.jobs)historyPanel(panel,r);else opField(panel,'result').textContent='OK';});

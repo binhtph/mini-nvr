@@ -40,6 +40,8 @@ jobs:
             ref: 8a48ca5f7fd924ab48fd3ca91ef5b0a20707f19f
           - initial: v29101
             ref: 64fa0cda3dbb4b07c838c879c4c24a98060baa87
+          - initial: v29102
+            ref: 741aec03cbf4268091fc3de584f9e71656cce1d4
           - initial: candidate
     steps:
       - uses: actions/checkout@v4

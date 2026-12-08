@@ -1,5 +1,11 @@
 # Kiểm thử Mini NVR
 
+## Standalone và lịch sử sao lưu · v2.9.11
+
+- PASS trên WSL2 AMD64 với fixture Drive và Chromium. Kiểm tra thư mục tháng, dùng lại thư mục, phát clip cũ, tên tệp, tiến độ cập nhật, công tắc tự làm mới, giữ SHA-256, dọn các mục đã kết thúc và thử lại khi lỗi.
+- PASS regression Storage Guard và bảo vệ bản sao bắt buộc bằng dữ liệu tổng hợp.
+- Kiểm tra Standalone cài gói qua APT/PyPI, Docker và HAOS Supervisor ghi riêng trong CI phát hành. Cấp quyền Google thật và dữ liệu camera thật không chạy trên lab cục bộ.
+
 ## URI chuyển hướng Google Drive · v2.9.10.2
 
 Baseline `64fa0cd` (v2.9.10.1). Kiểm tra trên WSL2 Linux AMD64 với Chromium và dữ liệu tổng hợp.

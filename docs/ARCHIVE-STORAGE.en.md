@@ -92,10 +92,12 @@ Docker Compose and Home Assistant App images include the provider libraries. Sta
 On an existing Standalone host, run this from a checkout containing this change during a maintenance window. Substitute the current runtime path. The installer takes a snapshot and restarts the backend and web UI.
 
 ```bash
-sudo env NVR_INSTALL_ARCHIVE_DEPS=1 bash ./install.sh --project-dir /path/to/mini-nvr
+sudo bash ./install.sh --project-dir /path/to/mini-nvr
 ```
 
 Then open **Add backup destination** and check for Google Drive, S3-compatible and SMB 3. MediaMTX and the recording volume keep their current configuration. Provision these libraries again on a different host through FRESH or the option above.
+
+New Drive clips go into folders by camera stream and recording month, such as cam01hd/2026-11/. Existing clips stay in place. The task history shows filenames, progress and the verified SHA-256. Use **Auto-refresh history** for live updates. **Clear completed history** hides completed, cancelled and expired entries while keeping active and failed jobs available.
 
 ### Capacity, playback, and deletion
 
