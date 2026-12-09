@@ -691,6 +691,18 @@ button.archive-drive-disconnect {
 .sb-dot.ok { background: var(--ok); }
 .sb-dot.bad { background: var(--bad); }
 .sb-conn-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-clock {
+  margin-top: 6px;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  line-height: 1.3;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sb-clock:empty { display: none; }
 
 /* Rail (collapsed sidebar) -> move host resources to bottom strip */
 .nav-collapsed { --side-w: 56px; }
@@ -698,7 +710,8 @@ button.archive-drive-disconnect {
 .nav-collapsed .nav-label,
 .nav-collapsed .sb-stats-head,
 .nav-collapsed .sb-stats,
-.nav-collapsed .sb-conn-text { display: none; }
+.nav-collapsed .sb-conn-text,
+.nav-collapsed .sb-clock { display: none; }
 .nav-collapsed .app-nav button { justify-content: center; padding: 0; }
 .nav-collapsed .sb-footer { display: flex; justify-content: center; padding: 12px 0; }
 .nav-collapsed .mobile-stats {
@@ -1464,12 +1477,14 @@ td button { height: 28px; padding: 0 10px; font-size: 12px; }
 .archive-form .controls { align-items: start; flex-wrap: wrap; }
 .archive-form label, .archive-form input, .archive-form select { max-inline-size: 100%; min-inline-size: 0; }
 .archive-icon {
-  inline-size: 1.8em;
-  block-size: 1.8em;
-  padding: 0.25em;
+  inline-size: 18px;
+  block-size: 18px;
+  padding: 0;
+  margin-inline-end: 0;
   vertical-align: middle;
-  background: color-mix(in srgb, currentColor 13%, transparent);
-  border-radius: 6px;
+  background: transparent;
+  border-radius: 0;
+  flex: none;
 }
 .archive-icon[data-provider="nas"] { color: var(--blue); }
 .archive-icon[data-provider="smb"] { color: var(--muted); }
@@ -1538,11 +1553,11 @@ td button { height: 28px; padding: 0 10px; font-size: 12px; }
 }
 .prog-line {
   height: 3px;
-  background: var(--surface-2);
+  background: var(--surface-3);
   border-radius: 999px;
   overflow: hidden;
   margin-top: 7px;
-  max-width: 340px;
+  max-width: 360px;
 }
 .prog-fill {
   height: 100%;
