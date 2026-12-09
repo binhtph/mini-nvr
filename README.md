@@ -1,8 +1,8 @@
-# Mini NVR v3.0.0
+# Mini NVR v3.0.1
 
-Giao diện **Soft Flat** gọn nhẹ cho cả 3 nền tảng (Standalone, Docker Compose, Home Assistant OS App) với thanh điều hướng 2 nhóm (**GIÁM SÁT / QUẢN LÝ**), 3 màu nhấn (**Đơn sắc / Xanh / Hổ phách**), Sáng/Tối/Hệ thống, thanh tài nguyên **Xanh/Vàng/Đỏ** theo ngưỡng và hiệu ứng phản hồi nhấn nút; giữ nguyên 100% tính năng ghi hình, phát lại, sự kiện và sao lưu nhiều đích.
+Giao diện **Soft Flat** gọn nhẹ cho cả 3 nền tảng (Standalone, Docker Compose, Home Assistant OS App) với **6 màn hình hợp nhất** chia làm 2 nhóm (**GIÁM SÁT / QUẢN LÝ**), sub-tab gạch chân từng màn hình, **3 màu nhấn** (**Đơn sắc / Xanh / Hổ phách**), Sáng/Tối/Hệ thống, thanh tài nguyên **Xanh/Vàng/Đỏ** ở sidebar (và thanh 6 tab cố định dưới đáy trên mobile), cùng hiệu ứng phản hồi nhấn nút; giữ nguyên 100% tính năng ghi hình, phát lại, sự kiện và sao lưu nhiều đích.
 
-Clean **Soft Flat** Web UI across all three platforms (Standalone, Docker Compose, Home Assistant OS App) featuring a two-group sidebar (**MONITORING / MANAGEMENT**), three accent presets (**Monochrome / Blue / Amber**), Light/Dark/System themes, **Green/Amber/Red** resource threshold meters and tactile button press feedback while preserving 100% of recording, playback, event and multi-destination backup features. [Hướng dẫn sao lưu](docs/ARCHIVE-STORAGE.vi.md) · [English](docs/ARCHIVE-STORAGE.en.md)
+Clean **Soft Flat** Web UI across all three platforms (Standalone, Docker Compose, Home Assistant OS App) with **6 consolidated screens** in two groups (**MONITORING / MANAGEMENT**), flat underline sub-tabs, three accent presets (**Monochrome / Blue / Amber**), Light/Dark/System themes, **Green/Amber/Red** resource meters in the sidebar (plus a fixed 6-item bottom tab bar on mobile), and tactile button press feedback while preserving 100% of recording, playback, event and multi-destination backup features. [Hướng dẫn sao lưu](docs/ARCHIVE-STORAGE.vi.md) · [English](docs/ARCHIVE-STORAGE.en.md)
 
 **Cài đặt và bản ghi đầu tiên / Install and play your first recording** · [Tiếng Việt](docs/USER-GUIDE.vi.md) · [English](docs/USER-GUIDE.en.md)
 
@@ -10,7 +10,7 @@ Clean **Soft Flat** Web UI across all three platforms (Standalone, Docker Compos
 
 **Tạo OAuth client cho sao lưu Google Drive / Set up Google Drive backup OAuth** · [Tiếng Việt](docs/ARCHIVE-STORAGE.vi.md#tạo-oauth-client-trong-google-cloud) · [English](docs/ARCHIVE-STORAGE.en.md#create-an-oauth-client-in-google-cloud)
 
-Live View mở ngay lưới camera trên điện thoại. Sáu nhóm Cấu hình tách MQTT Discovery, sao lưu video, thông báo và các tùy chọn ghi hình. Live View puts cameras first on phones. Six configuration groups separate integrations, storage, alerts and recording settings.
+Live View mở ngay lưới camera trên điện thoại. Sáu màn hình hợp nhất chia rõ: Live View, Xem lại (Timeline & Phát lại / Thư viện sự kiện), Camera & Ghi hình (Danh sách / Chế độ ghi / Sự kiện & Ảnh chụp), Lưu trữ & Sao lưu (Dung lượng & Quota / Đích sao lưu / Lịch sử tác vụ / Retention & Backup), Tích hợp (Home Assistant / Thông báo) và Hệ thống (Tổng quan / Nhật ký / Chẩn đoán / Cài đặt chung). Live View puts cameras first on phones, while six consolidated screens organize playback, cameras & events, storage & backup, integrations and system controls cleanly via underline sub-tabs.
 
 MQTT Discovery đưa trạng thái hệ thống và camera vào cùng device Mini NVR. Mỗi entity giữ nguyên định danh và topic. MQTT Discovery groups host and camera telemetry under one Mini NVR device. [Hướng dẫn MQTT và nâng cấp](docs/INTEGRATIONS.md)
 

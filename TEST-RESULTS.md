@@ -1,5 +1,17 @@
 # Kiểm thử Mini NVR
 
+## Hợp nhất 6 màn hình Soft Flat theo demo (3 nền tảng) · v3.0.1
+
+Baseline `bbc0217` (`v3.0.0`). Kiểm tra trên WSL2 Ubuntu 24.04.5 LTS AMD64 (`MiniNVR-Beta1-Lab`) với Chromium (Playwright), FFmpeg, Docker Engine và fixture mock/lab cô lập.
+
+| Hạng mục | Phương pháp và kết quả |
+| --- | --- |
+| Bố cục 6 màn hình · sub-tab gạch chân · bảo toàn 100% tính năng | **PASS (Chromium mock).** Toàn bộ 9 bộ kiểm thử giao diện (`selftest-ui.py`, `selftest-ui-archives.py`, `selftest-ui-language.py`, `selftest-ui-mobile.py`, `selftest-ui-v273.py`, `selftest-ui-v28.py`, `selftest-ui-v281.py`, `selftest-ui-v282.py`, `selftest-ui-v283.py`) đều đạt ở `360×800`, `390×844`, `768×1024` và `1440×900` (VI/EN và Ingress fixture): hợp nhất về đúng 6 mục (**Live View**, **Xem lại**, **Camera & Ghi hình**, **Lưu trữ & Sao lưu**, **Tích hợp**, **Hệ thống**) với sub-tab gạch chân, khôi phục tab/sub-tab sau tải lại trang, giữ đủ 38 `[data-heading-icon]`, switch checkbox, danger button, Smart Audio, Dual-lane Playback, Event Gallery, Archive/Orphan UI và thanh 6 tab cố định dưới đáy + `#mobileStats` ở mobile với `scrollWidth === innerWidth`. |
+| Mặt phẳng Soft Flat không viền, 3 màu nhấn & thanh tài nguyên | **PASS (Playwright DOM + kiểm tra ảnh).** Rà soát ảnh chụp `v301-live-dark.png`, `v301-live-light-blue.png`, `v301-overload-red.png`, `v301-playback.png`, `v301-cameras.png`, `v301-storage-backup.png`, `v301-integrations.png`, `v301-system.png` và `v301-mobile-360.png`: các card/bảng dùng mặt phẳng phẳng không viền trên nền `--bg`, `TÀI NGUYÊN` nằm gọn trong chân sidebar desktop với ngưỡng Xanh/Vàng/Đỏ đúng chuẩn (không còn dải `#summary` lặp bên dưới), đổi 3 màu nhấn và Light/Dark/System không tải lại live `iframe`. |
+| Hồi quy Python, shell, checksum & packaging | **PASS.** `UI-SHA256SUMS`, `bash -n *.sh deploy/*/*.sh`, `python3 -m compileall -q .`, `selftest-paths.sh`, `selftest-update-check.py`, `selftest-advanced.py`, `selftest-archive-destinations.py`, `selftest-config.py`, `selftest-config-transfer.py`, `selftest-platform.py`, `selftest-required-archive.py`, `selftest-temperature.py`, `selftest-upgrade-version.py` và kiểm tra đóng gói `deploy/release/package.py`. |
+| Standalone, Docker Compose & HAOS Supervisor AMD64 | Chạy trên CI GitHub Actions của PR/tag `v3.0.1` với baseline nâng cấp/rollback `v3.0.0` (ma trận Standalone gồm `v300`, image đa kiến trúc `linux/amd64` + `linux/arm64`, Edge Quick Start, HA Core + ONVIF và KVM HAOS Supervisor AMD64 nâng cấp/cold restore/rollback từ `v3.0.0`). |
+| Phạm vi chưa chạy cục bộ | **NOT RUN:** HA1 production (chủ dự án nâng cấp thủ công sau khi phát hành); HAOS ARM64 Supervisor (runner CI không có KVM ARM64). |
+
 ## Giao diện Soft Flat (3 nền tảng) · v3.0.0
 
 Baseline `334a91a` (sau `v2.9.12` / `330e335`). Kiểm tra trên WSL2 Ubuntu 24.04.5 LTS AMD64 (`MiniNVR-Beta1-Lab`) với Chromium (Playwright), FFmpeg và fixture mock/lab cô lập.
