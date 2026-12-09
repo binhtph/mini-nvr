@@ -1,8 +1,8 @@
-# Mini NVR 2.9.8 · Hướng dẫn theo tính năng
+# Mini NVR 3.0.0 · Hướng dẫn theo tính năng
 
 [Bắt đầu từ cài đặt](USER-GUIDE.vi.md) · [English](FEATURES.en.md)
 
-Các mục dưới đây dùng chung cho Standalone, Docker Compose và Home Assistant App. Viewer có thể xem Live, Playback và Gallery. Đăng nhập **Admin Mini NVR** để thay đổi cấu hình, xem hàng đợi, Diagnostics và quản lý bản sao. Trên điện thoại, mở **Cấu hình** rồi chọn **Nhóm cấu hình**. Nhóm vừa chọn được nhớ trên trình duyệt. Đổi nhóm giữ bản nháp trong trang. Hãy lưu trước khi tải lại trang.
+Các mục dưới đây dùng chung cho Standalone, Docker Compose và Home Assistant App. Giao diện Soft Flat v3.0.0 chia thanh điều hướng thành **GIÁM SÁT** (Xem trực tiếp, Phát lại) và **QUẢN LÝ** (Lưu trữ, Ghi hình, Cấu hình, Hệ thống), bổ sung bảng **TÀI NGUYÊN** với ngưỡng **Xanh / Vàng / Đỏ** (`<70%` / `≥70%` / `≥85%`; nhiệt độ `<70°C` / `≥70°C` / `≥80°C`), bộ chọn **3 màu nhấn** (**Đơn sắc / Xanh / Hổ phách**) và phản hồi nhấn nút trực quan mà không làm gián đoạn luồng live. Viewer có thể xem Live, Playback và Gallery. Đăng nhập **Admin Mini NVR** để thay đổi cấu hình, xem hàng đợi, Diagnostics và quản lý bản sao. Trên điện thoại, mở **Cấu hình** rồi chọn **Nhóm cấu hình**. Nhóm vừa chọn được nhớ trên trình duyệt. Đổi nhóm giữ bản nháp trong trang. Hãy lưu trước khi tải lại trang.
 
 ## Camera, ONVIF và Wizard
 

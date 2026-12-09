@@ -151,9 +151,9 @@ PYTAGS
   if [[ -n $requested ]]; then
     entered=$requested
   elif [[ -n $latest_stable ]]; then
-    IFS= read -r -p "Nhập phiên bản cần cài (ví dụ 2.9.12, hoặc 'latest' / Enter = $latest_stable): " entered || return 1
+    IFS= read -r -p "Nhập phiên bản cần cài (ví dụ 3.0.0, hoặc 'latest' / Enter = $latest_stable): " entered || return 1
   else
-    IFS= read -r -p 'Nhập phiên bản cần cài (ví dụ 2.9.12): ' entered || return 1
+    IFS= read -r -p 'Nhập phiên bản cần cài (ví dụ 3.0.0): ' entered || return 1
   fi
 
   entered=${entered//[[:space:]]/}

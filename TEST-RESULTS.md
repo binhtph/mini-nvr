@@ -1,5 +1,17 @@
 # Kiểm thử Mini NVR
 
+## Giao diện Soft Flat (3 nền tảng) · v3.0.0
+
+Baseline `334a91a` (sau `v2.9.12` / `330e335`). Kiểm tra trên WSL2 Ubuntu 24.04.5 LTS AMD64 (`MiniNVR-Beta1-Lab`) với Chromium (Playwright), FFmpeg và fixture mock/lab cô lập.
+
+| Hạng mục | Phương pháp và kết quả |
+| --- | --- |
+| Giao diện Soft Flat & bảo toàn 100% tính năng | **PASS (Chromium mock).** Toàn bộ 9 bộ kiểm thử giao diện (`selftest-ui.py`, `selftest-ui-archives.py`, `selftest-ui-language.py`, `selftest-ui-mobile.py`, `selftest-ui-v273.py`, `selftest-ui-v28.py`, `selftest-ui-v281.py`, `selftest-ui-v282.py`, `selftest-ui-v283.py`) đều đạt ở `360×800`, `390×844`, `768×1024` và `1440×900` (cả VI/EN và Ingress fixture): giữ trọn 6 tab (`GIÁM SÁT` / `QUẢN LÝ`), 6 nhóm cấu hình, 38 `[data-heading-icon]`, switch checkbox, danger button, Smart Audio, Dual-lane Playback và Archive/Orphan UI; không tràn ngang (`scrollWidth === innerWidth`). |
+| 3 màu nhấn, thanh tài nguyên Xanh/Vàng/Đỏ & phản hồi nhấn | **PASS (Playwright DOM + kiểm tra ảnh).** Kiểm chứng đổi **Đơn sắc / Xanh / Hổ phách** (`data-accent`) và **Sáng / Tối / Hệ thống** (`data-theme`) không tải lại `iframe` live; bảng `TÀI NGUYÊN` ở chân sidebar và dải `#summary` hiển thị đúng ngưỡng Xanh (`<70%` / `<70°C`), Vàng (`≥70%` / `≥70°C`) và Đỏ (`≥85%` / `≥80°C`); thao tác nhấn kích hoạt `data-pressed="1"` và `.tap-ink` (giữ nguyên `classList` nút); rà soát ảnh chụp Dark, Overload, Light+Blue, Playback và Mobile `360px`. |
+| Hồi quy Python, shell, đường dẫn & packaging | **PASS.** `py_compile`, `compileall`, `bash -n *.sh`, `sha256sum -c UI-SHA256SUMS`, `selftest-paths.sh`, `selftest-upgrade-version.py`, `selftest-update-check.py`, `selftest-advanced.py`, `selftest-archive-destinations.py`, `selftest-config.py`, `selftest-config-transfer.py`, `selftest-platform.py`, `selftest-required-archive.py`, `selftest-temperature.py` và `selftest.py`. |
+| Standalone, Docker Compose & HAOS Supervisor AMD64 | Chạy trên CI GitHub Actions của PR/tag `v3.0.0` (ma trận Standalone gồm `v2912`, image đa kiến trúc `linux/amd64` + `linux/arm64`, Edge Quick Start, HA Core + ONVIF và KVM HAOS Supervisor AMD64 nâng cấp/cold restore/rollback từ `v2.9.12`). |
+| Phạm vi chưa chạy cục bộ | **NOT RUN:** HA1 production (chủ dự án nâng cấp thủ công sau khi phát hành); HAOS ARM64 Supervisor (runner CI không có KVM ARM64). |
+
 ## Tự báo bản mới, Drive theo ngày/dọn rỗng, sửa 504/OperationalError và dọn job mất đích · v2.9.12
 
 Baseline `41f50ec` (`v2.9.11`). Kiểm tra trên WSL2 Ubuntu 24.04.5 LTS AMD64 (`MiniNVR-Beta1-Lab`), MediaMTX `1.21.4`, Docker Engine, FFmpeg và Chromium (Playwright), sử dụng media tổng hợp và provider mock/lab cô lập.
