@@ -12,6 +12,7 @@
     <div class="ui-swatches" id="uiSwatches" role="group" aria-label="Màu nhấn"><button type="button" class="swatch-btn" data-accent-choice="mono" aria-pressed="true" aria-label="Đơn sắc" title="Đơn sắc"><span class="swatch-dot" data-dot="mono"></span></button><button type="button" class="swatch-btn" data-accent-choice="blue" aria-pressed="false" aria-label="Xanh" title="Xanh"><span class="swatch-dot" data-dot="blue"></span></button><button type="button" class="swatch-btn" data-accent-choice="amber" aria-pressed="false" aria-label="Hổ phách" title="Hổ phách"><span class="swatch-dot" data-dot="amber"></span></button></div>
     <button id="uiLanguage" type="button" aria-label="Chuyển Ngôn Ngữ" title="Đổi ngôn ngữ"><span data-lang="vi" class="active">VI</span><span class="faint" aria-hidden="true">|</span><span data-lang="en">EN</span></button>
     <div class="theme-menu" id="uiThemeMenu"><button id="uiThemeButton" class="icon-btn" type="button" aria-label="Theme: System" aria-expanded="false" aria-controls="uiThemeOptions" title="Chọn theme"><svg aria-hidden="true" class="ui-icon" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></svg></button><div id="uiThemeOptions" hidden role="group" aria-label="Theme"><button type="button" data-theme-choice="light" aria-pressed="false"><svg aria-hidden="true" class="ui-icon" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></svg><span>Light</span><span class="theme-check" aria-hidden="true">✓</span></button><button type="button" data-theme-choice="dark" aria-pressed="false"><svg aria-hidden="true" class="ui-icon" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M20.9 13.3A9 9 0 0 1 10.7 3.1 9 9 0 1 0 20.9 13.3Z"/></svg><span>Dark</span><span class="theme-check" aria-hidden="true">✓</span></button><button type="button" data-theme-choice="system" aria-pressed="false"><svg aria-hidden="true" class="ui-icon" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></svg><span>System</span><span class="theme-check" aria-hidden="true">✓</span></button></div><select id="uiTheme" hidden aria-label="Theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></div>
+    <div class="bell-menu" id="uiBellMenu"><button id="uiBellBtn" class="icon-btn" type="button" aria-label="Thông báo quan trọng" aria-expanded="false" aria-controls="uiBellPanel" title="Thông báo"><svg aria-hidden="true" class="ui-icon" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg><span class="bell-badge" id="uiBellBadge" hidden>0</span></button><div id="uiBellPanel" class="bell-panel" hidden role="region" aria-label="Thông báo quan trọng"><div class="bell-head"><strong class="panel-title">Thông báo</strong><button type="button" class="text-btn btn-sm" id="uiBellClear">Xóa tất cả</button></div><div class="bell-list" id="uiBellList"></div></div></div>
     <button id="adminSession" class="icon-btn" type="button" data-active="0" title="Admin Login" aria-label="Admin Login"><svg aria-hidden="true" class="ui-icon" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><span class="admin-dot" aria-hidden="true"></span><span class="sr-only" id="adminSessionText">Admin Login</span></button>
   </div>
 </header>
@@ -66,8 +67,8 @@
             <button id="liveHD">HD</button>
           </div>
           <label class="live-protocol"><span class="sr-only">Smart Live</span><select id="liveProtocol"><option value="hls">HLS</option><option value="auto">Auto</option><option value="rtc">WebRTC</option></select></label>
-          <button id="stopLive">Stop</button>
-          <button disabled="" id="liveAudio">Audio thông minh</button>
+          <button id="stopLive" type="button" data-stopped="0" title="Dừng tất cả camera" aria-label="Dừng tất cả camera"><svg aria-hidden="true" class="ui-icon i-sm" id="stopLiveIconStop" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg><svg aria-hidden="true" class="ui-icon i-sm" id="stopLiveIconPlay" hidden fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg><span class="sr-only" id="stopLiveText">Dừng</span></button>
+          <button disabled="" id="liveAudio" type="button" title="Audio thông minh" aria-label="Audio thông minh"><svg aria-hidden="true" class="ui-icon i-sm" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg><span class="sr-only" id="liveAudioText">Audio thông minh</span></button>
         </div>
         <div class="toolbar-group live-actions">
           <div class="popover-wrap">
@@ -83,8 +84,8 @@
       <p id="liveAlert" class="warning" role="status" hidden></p>
       <div class="livegrid" data-layout="1" id="liveGrid"></div>
       <div class="camgrid cam-strip" id="liveCameras"></div>
-      <p class="muted" id="liveSummary"></p>
-      <p class="muted" id="liveHint"></p>
+      <p class="muted sr-only" id="liveSummary"></p>
+      <p class="muted sr-only" id="liveHint"></p>
     </section>
 
     <!-- 2. XEM LẠI -->
@@ -103,15 +104,17 @@
         <div class="toolbar">
           <div class="toolbar-group">
             <select class="camera-select" id="pbCam" aria-label="Camera"></select>
-            <input id="pbDate" type="date" aria-label="Ngày"/>
+            <div class="pb-date-wrap" id="pbDateWrap">
+              <input id="pbDate" type="date" aria-label="Ngày" aria-controls="pbCalendar" aria-expanded="false"/>
+              <button type="button" class="pb-date-cal-btn" id="openCalendar" aria-controls="pbCalendar" aria-expanded="false" aria-label="Lịch bản ghi" title="Lịch bản ghi"><svg aria-hidden="true" class="ui-icon i-sm" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></button>
+              <div class="record-calendar" hidden="" id="pbCalendar"><div class="controls calendar-head"><button aria-label="Tháng trước" id="calPrev">←</button><strong id="calMonth"></strong><button aria-label="Tháng sau" id="calNext">→</button><button id="calToday">Tháng này</button></div><div class="calendar-grid" id="calGrid"></div><div class="legend"><span><i class="dot green"></i> SD</span><span><i class="dot blue"></i> HD</span><span><i class="dot amber"></i> Đang ghi</span><span><i class="dot event"></i> Sự kiện</span></div><p class="muted" id="calInfo" role="status"></p></div>
+            </div>
             <select id="pbQuality" aria-label="Stream"><option selected="" value="auto">Auto</option><option value="sd">SD</option><option value="hd">HD</option></select>
-            <button aria-controls="pbCalendar" aria-expanded="false" id="openCalendar">Lịch</button>
           </div>
           <div class="toolbar-group">
             <button id="refreshTimeline" class="btn-sm"><svg aria-hidden="true" class="ui-icon i-sm" fill="none" stroke="currentColor" stroke-width="1.5" viewbox="0 0 24 24"><path d="M21 12a9 9 0 0 1-15.4 6.4L3 16M3 21v-5h5M3 12a9 9 0 0 1 15.4-6.4L21 8M21 3v5h-5"></path></svg>Làm mới</button>
           </div>
         </div>
-        <div class="record-calendar" hidden="" id="pbCalendar"><div class="controls calendar-head"><button aria-label="Tháng trước" id="calPrev">←</button><strong id="calMonth"></strong><button aria-label="Tháng sau" id="calNext">→</button><button id="calToday">Tháng này</button></div><div class="calendar-grid" id="calGrid"></div><div class="legend"><span><i class="dot green"></i> SD</span><span><i class="dot blue"></i> HD</span><span><i class="dot amber"></i> Đang ghi</span><span><i class="dot event"></i> Sự kiện</span></div><p class="muted" id="calInfo" role="status"></p></div>
         <div class="pb-layout">
           <div class="pb-main">
             <div class="playbackframe"><span id="uiMediaStatus" role="status" hidden></span><video controls="" id="player" playsinline="" preload="metadata"></video></div>
@@ -276,11 +279,11 @@
         </div>
         <div class="panel">
           <div class="panel-head"><h3 class="panel-title">Ước tính thời gian lưu</h3></div>
-          <div class="stats-strip" style="margin-bottom:12px">
-            <div class="stat-cell"><div class="stat-k">Bitrate</div><div class="stat-v" id="forecastRate">—</div></div>
-            <div class="stat-cell"><div class="stat-k">Dung lượng/ngày</div><div class="stat-v" id="forecastDays">—</div></div>
+          <div class="stats-strip forecast-strip" style="margin-bottom:12px">
+            <div class="stat-cell"><div class="stat-k">Bitrate ghi hình</div><div class="stat-v" id="forecastRate">—</div></div>
+            <div class="stat-cell"><div class="stat-k">Dung lượng/ngày &amp; năm</div><div class="stat-v" id="forecastDays">—</div><div class="stat-sub" id="forecastYear"></div></div>
             <div class="stat-cell"><div class="stat-k">Retention dự kiến</div><div class="stat-v" id="forecastHistory">—</div></div>
-            <div class="stat-cell"><div class="stat-k">Đến ngưỡng dung lượng</div><div class="stat-v" id="forecastFull">—</div></div>
+            <div class="stat-cell"><div class="stat-k">Đến ngưỡng dung lượng</div><div class="stat-v" id="forecastFull">—</div><div class="stat-sub">nếu không xóa</div></div>
             <div class="stat-cell"><div class="stat-k">Tuổi bản ghi cũ nhất</div><div class="stat-v" id="forecastActual">—</div></div>
           </div>
           <div class="tablewrap"><table><thead><tr><th>Camera</th><th>Bitrate</th><th>Tuổi video cũ nhất</th><th>Retention dự kiến</th><th>Đến quota riêng</th></tr></thead><tbody id="forecastRows"></tbody></table></div>
@@ -299,7 +302,7 @@
         </div>
         <div data-dest-editor="nas" hidden><p>Đích từ bản cũ <span class="pill" data-badge></span></p><button type="button" data-read>Đọc cấu hình</button><fieldset disabled><div class="controls"><label>Mount<input data-field="mount" type="text" autocomplete="off"></label><label>Mount source<input data-field="source" type="text" autocomplete="off"></label><label>Camera IDs<input data-field="cameras" placeholder="cam01,cam02"></label><label><input type="checkbox" data-field="enabled">Bật</label></div><button data-test>Kiểm tra đích</button><button data-remove disabled>Gỡ đích</button><div><button data-save>Lưu cấu hình</button></div></fieldset><p data-result role="status"></p></div>
         <div data-dest-editor="s3" hidden><p>Đích từ bản cũ <span class="pill" data-badge></span></p><button type="button" data-read>Đọc cấu hình</button><fieldset disabled><div class="controls"><label>HTTPS endpoint<input data-field="endpoint" type="text" autocomplete="off"></label><label>Bucket<input data-field="bucket" type="text" autocomplete="off"></label><label>Region<input data-field="region" type="text" autocomplete="off"></label><label>Access key<input data-field="accessKey" type="password" autocomplete="new-password"></label><label>Secret access key<input data-field="secretKey" type="password" autocomplete="new-password"></label><label>Camera IDs<input data-field="cameras" placeholder="cam01,cam02"></label><label><input type="checkbox" data-field="enabled">Bật</label></div><button data-test>Kiểm tra đích</button><button data-remove disabled>Gỡ đích</button><div><button data-save>Lưu cấu hình</button></div></fieldset><p data-result role="status"></p></div>
-        <div class="panel" data-jobs="archive"><div class="controls" style="justify-content:space-between"><div class="toolbar-group"><h3 class="panel-title">Lịch sử tác vụ</h3><div class="seg" data-job-filter role="group" aria-label="Lọc trạng thái"><button type="button" class="active" data-jf="all">Tất cả</button><button type="button" data-jf="queued">Đang chờ</button><button type="button" data-jf="failed">Lỗi</button><button type="button" data-jf="done">Xong</button></div></div><div class="toolbar-group"><button data-history>Lịch sử tác vụ</button><select data-target aria-label="Destination"></select><button data-test>Kiểm tra đích</button></div></div><p data-result role="status"></p><div class="tablewrap"><table><thead><tr><th>Time</th><th>Destination</th><th>Camera</th><th>Trạng thái</th><th>SHA-256 / Error</th><th></th></tr></thead><tbody></tbody></table></div></div>
+        <div class="jobs-section" data-jobs="archive"><div class="toolbar jobs-toolbar"><div class="toolbar-group"><h3 class="panel-title">Lịch sử tác vụ</h3><div class="seg" data-job-filter role="group" aria-label="Lọc trạng thái"><button type="button" class="active" data-jf="all">Tất cả</button><button type="button" data-jf="queued">Đang chờ</button><button type="button" data-jf="failed">Lỗi</button><button type="button" data-jf="done">Xong</button></div></div><div class="toolbar-group jobs-actions"><button data-history class="btn-sm">Lịch sử tác vụ</button></div></div><div class="jobs-subbar"><p data-result role="status"></p><div class="toolbar-group"><select data-target aria-label="Destination"></select><button data-test class="btn-sm">Kiểm tra đích</button></div></div><div class="tablewrap"><table><thead><tr><th>Time</th><th>Destination</th><th>Camera</th><th>Trạng thái</th><th>SHA-256 / Error</th><th></th></tr></thead><tbody></tbody></table></div></div>
       </div>
       <div data-subpanel="st-retention" hidden>
         <div class="panel" data-editor="retention">
