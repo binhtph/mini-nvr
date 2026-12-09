@@ -108,7 +108,7 @@
             <button aria-controls="pbCalendar" aria-expanded="false" id="openCalendar">Lịch</button>
           </div>
           <div class="toolbar-group">
-            <button id="refreshTimeline"><svg aria-hidden="true" class="ui-icon i-sm" fill="none" stroke="currentColor" stroke-width="1.5" viewbox="0 0 24 24"><path d="M21 12a9 9 0 0 1-15.4 6.4L3 16M3 21v-5h5M3 12a9 9 0 0 1 15.4-6.4L21 8M21 3v5h-5"></path></svg>Làm mới</button>
+            <button id="refreshTimeline" class="btn-sm"><svg aria-hidden="true" class="ui-icon i-sm" fill="none" stroke="currentColor" stroke-width="1.5" viewbox="0 0 24 24"><path d="M21 12a9 9 0 0 1-15.4 6.4L3 16M3 21v-5h5M3 12a9 9 0 0 1 15.4-6.4L21 8M21 3v5h-5"></path></svg>Làm mới</button>
           </div>
         </div>
         <div class="record-calendar" hidden="" id="pbCalendar"><div class="controls calendar-head"><button aria-label="Tháng trước" id="calPrev">←</button><strong id="calMonth"></strong><button aria-label="Tháng sau" id="calNext">→</button><button id="calToday">Tháng này</button></div><div class="calendar-grid" id="calGrid"></div><div class="legend"><span><i class="dot green"></i> SD</span><span><i class="dot blue"></i> HD</span><span><i class="dot amber"></i> Đang ghi</span><span><i class="dot event"></i> Sự kiện</span></div><p class="muted" id="calInfo" role="status"></p></div>
@@ -117,50 +117,70 @@
             <div class="playbackframe"><span id="uiMediaStatus" role="status" hidden></span><video controls="" id="player" playsinline="" preload="metadata"></video></div>
             <div class="transport">
               <div class="toolbar-group">
-                <button class="primary" id="playVod">Play HLS</button>
-                <button id="playFile">MP4 Range</button>
-                <button id="playBlob">Blob</button>
-                <button id="stopPlayback">Stop</button>
+                <button id="playVod" class="btn-sm">Play HLS</button>
+                <button id="playFile" class="btn-sm">MP4 Range</button>
+                <button id="playBlob" class="btn-sm">Blob</button>
+                <button id="stopPlayback" class="btn-sm">Stop</button>
               </div>
               <div class="toolbar-group muted" style="font-size:12px">
-                <span id="playingTime" class="mono">—</span>
+                <span id="playingTime" class="mono num">—</span>
                 <strong id="playingQuality">—</strong>
               </div>
               <div class="toolbar-group">
-                <a class="btn" hidden="" id="downloadSegment"><svg aria-hidden="true" class="ui-icon i-sm" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>Tải file gốc</a>
-                <a class="btn" hidden="" id="downloadCompatible">MP4 + AAC</a>
+                <a class="btn btn-sm" hidden="" id="downloadSegment"><svg aria-hidden="true" class="ui-icon i-sm" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>Tải file gốc</a>
+                <a class="btn btn-sm" hidden="" id="downloadCompatible">MP4 + AAC</a>
                 <div class="popover-wrap">
-                  <button type="button" class="icon-btn" id="pbOptsBtn" aria-expanded="false" aria-controls="pbOptsPanel" title="Tùy chọn phát lại" aria-label="Tùy chọn phát lại"><svg aria-hidden="true" class="ui-icon i-sm" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/></svg></button>
+                  <button type="button" class="icon-btn btn-sm" id="pbOptsBtn" aria-expanded="false" aria-controls="pbOptsPanel" title="Tùy chọn phát lại" aria-label="Tùy chọn phát lại"><svg aria-hidden="true" class="ui-icon i-sm" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/></svg></button>
                   <div class="popover-panel" id="pbOptsPanel" hidden>
-                    <div class="controls"><label>Khoảng xem<select id="pbMinutes"><option value="5">5 phút</option><option selected="" value="15">15 phút</option><option value="30">30 phút</option><option value="60">60 phút</option></select></label><label class="pb-skip"><input checked="" id="skipGaps" type="checkbox"/> Skip gaps (Auto)</label><label>Tỷ lệ Playback<select id="pbAspect"><option value="inherit">Theo cấu hình camera</option><option value="auto">Original / Auto</option><option value="16:9">Force 16:9</option><option value="4:3">Force 4:3</option><option value="crop">Crop / Cover</option></select></label><span class="muted" id="pbAspectHint"></span></div>
+                    <div class="controls"><label>Thu phóng<select id="zoom" aria-label="Zoom"><option value="0.25">15m</option><option value="0.5">30m</option><option selected="" value="1">1h</option><option value="3">3h</option><option value="6">6h</option><option value="24">24h</option></select></label><label>Khoảng xem<select id="pbMinutes"><option value="5">5 phút</option><option selected="" value="15">15 phút</option><option value="30">30 phút</option><option value="60">60 phút</option></select></label><label class="pb-skip"><input checked="" id="skipGaps" type="checkbox"/> Skip gaps (Auto)</label><label>Tỷ lệ Playback<select id="pbAspect"><option value="inherit">Theo cấu hình camera</option><option value="auto">Original / Auto</option><option value="16:9">Force 16:9</option><option value="4:3">Force 4:3</option><option value="crop">Crop / Cover</option></select></label><span class="muted" id="pbAspectHint"></span></div>
                   </div>
                 </div>
               </div>
             </div>
             <div class="tl-wrap">
               <div class="tl-head">
-                <div class="toolbar-group legend" style="margin:0"><span><i class="dot green"></i> SD</span><span><i class="dot blue"></i> HD</span><span><i class="dot amber"></i> Pending</span><span><i class="dot event"></i> Event</span><span id="timelineInfo" class="muted"></span></div>
-                <div class="toolbar-group"><input id="pbTime" step="1" type="time" aria-label="Giờ bắt đầu"/><select id="zoom" aria-label="Zoom"><option value="0.25">15m</option><option value="0.5">30m</option><option selected="" value="1">1h</option><option value="3">3h</option><option value="6">6h</option><option value="24">24h</option></select><button aria-label="Khung trước" id="prevWindow">←</button><button aria-label="Khung sau" id="nextWindow">→</button><button id="latest">Gần nhất</button></div>
+                <div class="toolbar-group legend" style="margin:0"><span><i class="dot green"></i> SD</span><span><i class="dot blue"></i> HD</span><span><i class="dot amber"></i> Pending</span><span><i class="dot event"></i> Sự kiện</span></div>
+                <div class="toolbar-group">
+                  <input id="pbTime" step="1" type="time" aria-label="Giờ bắt đầu"/>
+                  <button aria-label="Khung trước" id="prevWindow" class="icon-btn btn-sm">←</button>
+                  <button aria-label="Khung sau" id="nextWindow" class="icon-btn btn-sm">→</button>
+                  <button id="latest" class="btn-sm">Gần nhất</button>
+                  <div class="seg" role="group" aria-label="Thu phóng">
+                    <button type="button" class="active" data-pb-zoom="1">1h</button>
+                    <button type="button" data-pb-zoom="6">6h</button>
+                    <button type="button" data-pb-zoom="24">24h</button>
+                  </div>
+                </div>
               </div>
-              <div aria-label="Chọn thời điểm phát" aria-valuemax="86400" aria-valuemin="0" aria-valuenow="0" id="timeline" role="slider" tabindex="0"><div id="tickLayer"></div><div id="track"><div id="rangesLayer"></div><div id="eventLayer"></div><div id="cursor"></div></div></div>
-              <div class="selected"><strong id="chosenTime" class="mono">—</strong><small id="chosenHint">—</small><span class="muted" id="pbMessage" role="status"></span></div>
+              <div aria-label="Chọn thời điểm phát" aria-valuemax="86400" aria-valuemin="0" aria-valuenow="0" id="timeline" class="tl-grid" role="slider" tabindex="0">
+                <div id="tickLayer" class="tl-ruler"><span id="tlHeadLabel" class="tl-head-label">00:00</span></div>
+                <div class="tl-lanes-meta" aria-hidden="true"><span>SD</span><span>HD</span><span>SK</span></div>
+                <div id="track">
+                  <div class="tl-vgrid" style="left:12.5%"></div><div class="tl-vgrid" style="left:25%"></div><div class="tl-vgrid" style="left:37.5%"></div><div class="tl-vgrid" style="left:50%"></div><div class="tl-vgrid" style="left:62.5%"></div><div class="tl-vgrid" style="left:75%"></div><div class="tl-vgrid" style="left:87.5%"></div>
+                  <div id="rangesLayer"></div><div id="eventLayer"></div><div id="cursor"></div>
+                </div>
+              </div>
+              <div class="selected"><strong id="chosenTime" class="mono num">—</strong><small id="chosenHint">—</small><span id="timelineInfo" class="muted"></span><span class="muted" id="pbMessage" role="status"></span></div>
             </div>
           </div>
           <div class="panel pb-side">
-            <div class="panel-head">
+            <div class="pb-side-head">
               <div class="seg" role="group" aria-label="Chi tiết xem lại">
                 <button type="button" class="active" id="pbTabEvents">Sự kiện</button>
                 <button type="button" id="pbTabSegments">Tệp ghi</button>
               </div>
-              <select id="pbProvider" aria-label="Provider"><option value="all">All providers</option></select>
+              <div class="toolbar-group">
+                <select id="pbProvider" aria-label="Provider"><option value="all">All providers</option></select>
+                <button id="prevEvent" class="icon-btn btn-sm" title="Sự kiện trước" aria-label="Sự kiện trước">←</button>
+                <button id="nextEvent" class="icon-btn btn-sm" title="Sự kiện sau" aria-label="Sự kiện sau">→</button>
+              </div>
             </div>
             <div id="pbEventsPane">
-              <div class="toolbar-group" style="margin-bottom:8px"><button id="prevEvent">← Trước</button><button id="nextEvent">Sau →</button></div>
-              <div class="controls pb-list" id="eventRows"></div>
-              <div class="controls pb-list" id="eventFiles"></div>
+              <div class="ev-list" id="eventRows"></div>
             </div>
             <div id="pbSegmentsPane" hidden>
               <div class="tablewrap"><table><thead><tr><th>Stream</th><th>Bắt đầu</th><th>Thời lượng</th><th>Size</th><th>Trạng thái</th><th></th></tr></thead><tbody id="segmentRows"></tbody></table></div>
+              <div class="controls pb-event-files" id="eventFiles"></div>
             </div>
           </div>
         </div>
@@ -184,8 +204,8 @@
           <p class="page-meta" id="camerasMeta">—</p>
         </div>
         <div class="toolbar-group">
+          <button type="button" id="openBulkModal" class="text-btn btn-sm">Thêm hàng loạt</button>
           <button type="button" id="openOnvifModal"><svg aria-hidden="true" class="ui-icon i-sm" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10"/></svg>Tìm ONVIF</button>
-          <button type="button" id="openBulkModal">Thêm hàng loạt</button>
           <button type="button" class="primary" id="openAddCamModal"><svg aria-hidden="true" class="ui-icon i-sm" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>Thêm camera</button>
         </div>
       </div>
@@ -195,7 +215,7 @@
         <button type="button" data-sub="cam-events" aria-pressed="false">Nguồn sự kiện</button>
       </div>
       <div data-subpanel="cam-list">
-        <div class="tablewrap"><table><thead><tr><th>ID</th><th>Tên / Kênh</th><th>Stream</th><th>Tỷ lệ SD / HD</th><th>Trạng thái</th><th>Quản lý</th></tr></thead><tbody id="configRows"></tbody></table></div>
+        <div class="tablewrap"><table><thead><tr><th>ID</th><th>Tên</th><th>Kênh</th><th>SD / HD</th><th>Chế độ</th><th>File gần nhất</th><th></th></tr></thead><tbody id="configRows"></tbody></table></div>
         <span class="sr-only" id="keepHdNote">Chỉ áp dụng cho SD + Event HD.</span>
       </div>
       <div data-subpanel="cam-modes" hidden>
@@ -211,7 +231,7 @@
             <button id="eventNew" class="primary"><svg aria-hidden="true" class="ui-icon i-sm" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>Thêm nguồn</button>
           </div>
         </div>
-        <div class="panel" id="eventSources"></div>
+        <div class="panel" style="padding:0" id="eventSources"></div>
         <div class="panel">
           <div class="controls"><label>Manual camera<select id="manualCamera"></select></label><label>Duration (s)<input id="manualSeconds" max="600" min="15" type="number" value="60"/></label><button id="manualStart">Manual start</button><button id="manualStop">Manual stop</button><span class="muted" id="eventActive"></span></div>
         </div>
