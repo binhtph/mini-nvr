@@ -151,7 +151,7 @@ def check_playback(root, container, hls, origin):
         page.locator('#adminInput').first.fill('lab-only-password')
         page.locator('#adminInput').first.press('Enter')
         page.wait_for_function("document.getElementById('adminSession').textContent.includes('Logout') || document.getElementById('adminSession').textContent.includes('Đăng xuất')")
-        page.locator('[data-tab=configuration]').click()
+        page.locator('[data-tab=cameras]').click()
         switch = page.locator('#configRows tr').filter(has_text='cam01').get_by_role('switch')
         switch.focus()
         with page.expect_response(lambda r: r.url.endswith('/nvr/cameras/keep-hd')) as response:
@@ -159,7 +159,7 @@ def check_playback(root, container, hls, origin):
         assert response.value.json() == {'ok': True, 'pending': False}
         assert switch.is_checked()
         page.reload()
-        page.locator('[data-tab=configuration]').click()
+        page.locator('[data-tab=cameras]').click()
         assert switch.is_checked()
         restarted = server.NVR(config)
         restarted.reconcile_cameras()

@@ -61,7 +61,7 @@ with sync_playwright() as p:
     page.locator('#uiLiveFilters summary').click();page.locator('#liveFilter').select_option('event');page.locator('#applyLiveFilter').click();assert page.locator('.tile').count()==2
     page.locator('#liveSource').select_option('abcd12345678');page.locator('#applyLiveFilter').click();assert page.locator('.tile').count()==1 and 'FB' in page.locator('.tile-status').inner_text()
     assert page.locator('#liveGrid').get_attribute('data-layout')=='1'
-    page.locator('button[data-tab="settings"]').click();assert page.locator('.event-source-row').count()==2
+    page.locator('button[data-tab="cameras"]').click();page.locator('[data-subtab="cameras"] [data-sub="cam-events"]').click();assert page.locator('.event-source-row').count()==2
     assert page.locator('#eventHealthRows tr').count()==2
     assert 'ALWAYS' in page.locator('#eventHealthRows').inner_text()
     # Provider controls + header refresh are tested without sending production credentials.

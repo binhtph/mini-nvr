@@ -2,6 +2,13 @@
 
 Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiểm thử và phạm vi nghiệm thu được ghi riêng theo môi trường. [TEST-RESULTS.md](TEST-RESULTS.md)
 
+## v3.0.1
+
+- Hợp nhất toàn bộ giao diện Web UI đúng chuẩn bố cục **6 màn hình · sub-tab gạch chân** của bản demo Soft Flat trên cả 3 nền tảng (Standalone, Docker Compose, Home Assistant OS App), chấm dứt tình trạng phân tán tính năng giữa các tab cũ mà vẫn giữ nguyên **100% chức năng**:
+  - **GIÁM SÁT:** **Live View** (`Live View`), **Xem lại** (`Timeline & Phát lại` · `Thư viện sự kiện`).
+  - **QUẢN LÝ:** **Camera & Ghi hình** (`Danh sách camera` · `Chế độ ghi` · `Sự kiện & Ảnh chụp`), **Lưu trữ & Sao lưu** (`Dung lượng & Quota` · `Đích sao lưu` · `Lịch sử tác vụ` · `Retention & Backup`), **Tích hợp** (`Home Assistant` · `Thông báo`), **Hệ thống** (`Tổng quan` · `Nhật ký` · `Chẩn đoán` · `Cài đặt chung`).
+- Chuyển các thẻ/bảng trong Web UI sang **mặt phẳng Soft Flat không viền** (`--panel` trên nền `--bg`), gom **TÀI NGUYÊN / RESOURCES** (CPU, RAM, Nhiệt độ, Lưu trữ Xanh/Vàng/Đỏ) gọn vào chân sidebar trên desktop (bỏ dải `#summary` lặp bên dưới), và thay thanh menu mobile thành **thanh 6 tab cố định dưới đáy màn hình** + khối tài nguyên gọn trên mobile (`≤ 680 px`). / Consolidated the entire Web UI into the exact **6-screen + underline sub-tab Soft Flat architecture** from the approved demo across all three platforms without hiding any feature, switched panels/tables to borderless flat surfaces, kept host **RESOURCES** in the desktop sidebar footer (removing the duplicate bottom strip), and replaced mobile grid navigation with a **fixed 6-item bottom tab bar**.
+
 ## v3.0.0
 
 - Thiết kế lại toàn bộ Web UI theo phong cách **Soft Flat** trên cả 3 nền tảng (Standalone, Docker Compose, Home Assistant OS App): bề mặt phẳng gọn, bo góc nhẹ, không đổ bóng/gradient nặng, thanh điều hướng chia 2 nhóm (**GIÁM SÁT / MONITORING** và **QUẢN LÝ / MANAGEMENT**) trên desktop và lưới 6 nút trên mobile; giữ nguyên toàn bộ 100% tính năng, 6 mục chính và 6 nhóm cấu hình. / Redesigned the entire Web UI in a **Soft Flat** style across all three platforms (Standalone, Docker Compose, Home Assistant OS App): clean flat surfaces, soft rounded corners without heavy shadows or gradients, two-group sidebar (**MONITORING** and **MANAGEMENT**) on desktop and 6-tab grid on mobile, preserving 100% of existing features, views and 6 configuration groups.

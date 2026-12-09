@@ -52,9 +52,8 @@ def main(address, secrets_dir):
             page.locator("#adminInput").fill(admin)
             page.locator("#adminInput").press("Enter")
             expect(page.locator("#adminSession")).to_have_attribute("data-active", "1")
-            page.locator('[data-tab="configuration"]').click()
+            page.locator('[data-tab="integrations"]').click()
             stage = "Discovery form persistence and section isolation"
-            page.locator('[data-config="ha"]').click()
             page.locator('#mqttPanel > summary').click()
             expect(page.locator('#mqttState')).not_to_be_empty()
             page.locator('#mqttHost').fill('broker.example.invalid')
@@ -86,7 +85,7 @@ def main(address, secrets_dir):
             expect(page.locator('#mqttSecretState')).not_to_be_empty()
             expect(page.locator('#mqttPass')).to_have_value('')
             page.locator('#mqttDisable').click()
-            page.locator('[data-config="camera"]').click()
+            page.locator('[data-tab="cameras"]').click()
             stage = "Camera registration"
             page.locator("details:has(#newLabel) > summary").click()
             page.locator("#newLabel").fill("Quick Start fixture")
@@ -238,7 +237,8 @@ def main(address, secrets_dir):
                 for rule in installed_rules:
                     subprocess.run(["sudo", "iptables", "-D", *rule], check=True)
             stage = "Continuous SD recording"
-            page.locator('[data-tab="settings"]').click()
+            page.locator('[data-tab="cameras"]').click()
+            page.locator('[data-subtab="cameras"] [data-sub="cam-modes"]').click()
             row = page.locator("tr:has(#mode-cam01)")
             page.locator("#mode-cam01").select_option("SD")
             started = datetime.now(timezone.utc)

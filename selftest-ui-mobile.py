@@ -52,7 +52,6 @@ with sync_playwright() as pw:
         print(f"{width}x{height} first tile y={tile['y']:.0f}", flush=True)
         if not baseline:
             assert tile["y"] + 100 < height
-            summary = page.locator("#summary")
             heading = page.get_by_role("heading", name="Xem trực tiếp")
             expect(page.locator("footer")).to_have_css("font-size", "10px")
             expect(page.locator("#apiState")).to_have_css("font-size", "10px")
@@ -61,9 +60,15 @@ with sync_playwright() as pw:
             expect(page.locator("#playback h2").first).to_have_css("font-size", "16px")
             expect(page.locator("#stopLive")).to_have_css("font-size", "12px")
             expect(page.locator("#saveQuota")).to_have_css("font-size", "12px")
-            expect(summary.locator('[data-metric="ram"] label')).to_have_text("RAM")
-            expect(summary.locator('[data-metric="storage"] label')).to_have_text("Video / quota")
-            assert heading.bounding_box()["y"] < tile["y"] < summary.bounding_box()["y"]
+            stats_box = page.locator("#mobileStats" if width <= 680 else "#sbFooter")
+            expect(stats_box).to_be_visible()
+            expect(stats_box).to_contain_text("RAM")
+            expect(stats_box).to_contain_text("Video / quota")
+            assert heading.bounding_box()["y"] < tile["y"]
+            if width <= 680:
+                nav_box = page.locator("#nav").bounding_box()
+                assert nav_box["y"] >= height - 66 and nav_box["height"] <= 64, nav_box
+                assert tile["y"] < stats_box.bounding_box()["y"]
             toolbar = page.locator(".live-toolbar").bounding_box()
             assert toolbar["height"] <= (76 if width <= 900 else 36), toolbar
             button = page.locator("button[data-layout='1']").bounding_box()
@@ -104,16 +109,24 @@ with sync_playwright() as pw:
             expect(page.locator('#mqttPass')).to_have_value('')
             print('Reproduced baseline: stored fields are absent until manual status read', flush=True)
         if width == 360 and not baseline:
-            page.locator('#uiNavToggle').click()
-            page.locator('[data-tab=configuration]').click()
-            group=page.locator('#configGroup')
-            for key in ('camera','events','storage','ha','display','advanced'):
-                group.select_option(key)
-                expect(page.locator('#config-'+key)).to_be_visible()
-                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1"), key
-            group.select_option('ha')
+            for tab, subs in (
+                ("playback", ("pb-timeline", "pb-gallery")),
+                ("cameras", ("cam-list", "cam-modes", "cam-events")),
+                ("storage", ("st-overview", "st-backup", "st-jobs", "st-retention")),
+                ("integrations", ("int-ha", "int-notify")),
+            ):
+                page.locator(f'[data-tab={tab}]').click()
+                for sub in subs:
+                    page.locator(f'[data-subtab={tab}] [data-sub={sub}]').click()
+                    expect(page.locator(f'#{tab} [data-subpanel={sub}]')).to_be_visible()
+                    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1"), (tab, sub)
+            page.locator('[data-tab=system]').click()
+            for view_id in ("systemOverview", "systemLogsView", "systemDiagnostics", "systemSettings"):
+                page.locator(f'#{view_id}').click()
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1"), view_id
+            page.locator('[data-tab=integrations]').click()
+            page.locator('[data-subtab=integrations] [data-sub=int-notify]').click()
             page.reload()
-            expect(group).to_have_value('ha')
-            expect(group).to_be_visible()
+            expect(page.locator('#integrations [data-subpanel=int-notify]')).to_be_visible()
         page.close()
     browser.close()
