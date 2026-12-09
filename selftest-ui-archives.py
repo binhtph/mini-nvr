@@ -121,11 +121,9 @@ with sync_playwright() as playwright:
         page.route('http://localhost:8088/**',mock)
         page.goto('http://localhost:8088/')
         expect(page.locator('#adminSession')).to_have_attribute('data-active','1')
-        assert page.locator('[data-heading-icon]').count()==38
-        assert page.evaluate("""Array.from(document.querySelectorAll('h2,h3,h4,summary'))
-            .every(heading => heading.querySelector(':scope > svg.ui-heading-icon[aria-hidden=true]'))""")
+        assert page.locator('[data-heading-icon]').count()==0
         footer=page.locator('footer')
-        expect(footer.locator('#footerVersion')).to_be_visible()
+        expect(footer.locator('#footerVersion')).to_have_text(Path('VERSION').read_text().strip())
         expect(footer.locator('.archive-footer')).to_have_count(0)
         for label in (*names,'Kho cục bộ'):
             expect(footer).not_to_contain_text(label)
@@ -158,11 +156,16 @@ with sync_playwright() as playwright:
         expect(s3_card).to_be_visible()
         assert page.evaluate('document.documentElement.scrollWidth === window.innerWidth')
         banner=page.locator('#updateBanner')
+        hdr_update=page.locator('#headerUpdate')
         expect(banner).to_be_hidden()
+        expect(hdr_update).to_be_hidden()
         namespace['fixture']['update']={'current':'2.9.11','latest':'2.9.12','status':'update-available','updateAvailable':True,
             'releaseUrl':'https://github.com/binhtph/mini-nvr/releases/tag/v2.9.12','platform':'homeassistant','catalogReady':False}
         refresh_status(page)
         expect(banner).to_be_visible()
+        expect(hdr_update).to_be_visible()
+        expect(hdr_update).to_have_text('↑ 2.9.12')
+        expect(hdr_update).to_have_attribute('href','https://github.com/binhtph/mini-nvr/releases/tag/v2.9.12')
         expect(banner).to_contain_text('Bản mới Mini NVR 2.9.12 (đang chạy 2.9.11)')
         expect(banner).to_contain_text('Home Assistant OS: đã có trên GitHub, catalog chưa cập nhật.')
         expect(banner.locator('a')).to_have_attribute('href','https://github.com/binhtph/mini-nvr/releases/tag/v2.9.12')
@@ -185,11 +188,11 @@ with sync_playwright() as playwright:
         namespace['fixture']['update'].update(status='unavailable',updateAvailable=False,releaseUrl=None)
         refresh_status(page)
         expect(banner).to_be_hidden()
+        expect(hdr_update).to_be_hidden()
         namespace['fixture'].pop('update',None)
         nas_card.get_by_role('button',name='Đích sao lưu video').click()
         editor=page.locator('#archiveDestinations')
         expect(editor).to_be_visible()
-        page.locator('[data-subtab=storage] [data-sub=st-jobs]').click()
         history=page.locator('[data-jobs=archive]')
         history.get_by_role('button',name='Lịch sử tác vụ').click()
         expect(history.get_by_role('columnheader',name='Đích',exact=True)).to_be_visible()
@@ -414,7 +417,7 @@ with sync_playwright() as playwright:
         }""")
         assert page.evaluate('document.documentElement.scrollWidth === window.innerWidth')
         page.locator('#uiLanguage').click()
-        expect(editor.locator(':scope > h3')).to_have_text('Video backup destinations')
+        expect(editor.locator('.panel-title')).to_have_text('Backup destinations')
         expect(editor.get_by_text('Backup scope and policy',exact=True)).to_be_visible()
         expect(form.get_by_label('Import OAuth settings from JSON')).to_be_visible()
         with page.expect_request(lambda req: req.url.endswith('/nvr/advanced') and
@@ -725,7 +728,7 @@ with sync_playwright() as playwright:
     page.route('http://localhost:8088/**',mock_history)
     page.goto('http://localhost:8088/')
     page.locator('[data-tab=storage]').click()
-    page.locator('[data-subtab=storage] [data-sub=st-jobs]').click()
+    page.locator('[data-subtab=storage] [data-sub=st-backup]').click()
     hist_panel=page.locator('[data-jobs=archive]')
     hist_btn=hist_panel.get_by_role('button',name='Lịch sử tác vụ')
     # Rapid clicks within 250ms coalesce to a single request.

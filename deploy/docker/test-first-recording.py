@@ -54,7 +54,6 @@ def main(address, secrets_dir):
             expect(page.locator("#adminSession")).to_have_attribute("data-active", "1")
             page.locator('[data-tab="integrations"]').click()
             stage = "Discovery form persistence and section isolation"
-            page.locator('#mqttPanel > summary').click()
             expect(page.locator('#mqttState')).not_to_be_empty()
             page.locator('#mqttHost').fill('broker.example.invalid')
             page.locator('#mqttPort').fill('1883')
@@ -64,7 +63,6 @@ def main(address, secrets_dir):
             page.locator('#mqttEnable').click()
             expect(page.locator('#mqttSecretState')).not_to_be_empty()
             page.reload()
-            page.locator('#mqttPanel > summary').click()
             expect(page.locator('#mqttHost')).to_have_value('broker.example.invalid')
             expect(page.locator('#mqttPort')).to_have_value('1883')
             expect(page.locator('#mqttUser')).to_have_value('lab-view')
@@ -80,14 +78,13 @@ def main(address, secrets_dir):
             page.locator('#adminInput').fill(admin)
             page.locator('#adminForm button[value="ok"]').click()
             expect(page.locator('#adminSession')).to_have_attribute('data-active','1')
-            page.locator('#mqttPanel > summary').click()
             expect(page.locator('#mqttUser')).to_have_value('lab-view')
             expect(page.locator('#mqttSecretState')).not_to_be_empty()
             expect(page.locator('#mqttPass')).to_have_value('')
             page.locator('#mqttDisable').click()
             page.locator('[data-tab="cameras"]').click()
             stage = "Camera registration"
-            page.locator("details:has(#newLabel) > summary").click()
+            page.locator("#openAddCamModal").click()
             page.locator("#newLabel").fill("Quick Start fixture")
             page.locator("#newChannel").fill("1")
             page.locator("#newSD").fill("rtsp://testcam:8554/test-sd")
@@ -252,7 +249,7 @@ def main(address, secrets_dir):
             page.locator("#pbQuality").select_option("sd")
             page.locator("#pbDate").fill(started.strftime("%Y-%m-%d"))
             page.locator("#pbTime").fill(started.strftime("%H:%M:%S"))
-            page.locator("details:has(#segmentRows) > summary").click()
+            page.locator("#pbTabSegments").click()
             ready = page.locator("#segmentRows tr").filter(has_text="Ready").first
             deadline = time.monotonic() + 115
             while not ready.is_visible() and time.monotonic() < deadline:

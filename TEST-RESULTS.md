@@ -1,5 +1,17 @@
 # Kiểm thử Mini NVR
 
+## Hoàn thiện Soft Flat UI khớp 100% demo (3 nền tảng) · v3.0.2
+
+Baseline `ce08321` (`v3.0.1`). Kiểm tra trên WSL2 Ubuntu 24.04.5 LTS AMD64 (`MiniNVR-Beta1-Lab`) với Chromium (Playwright), FFmpeg, Docker Engine và fixture mock/lab cô lập.
+
+| Hạng mục | Phương pháp và kết quả |
+| --- | --- |
+| Khớp 100% màu sắc, chữ `13px`, nút bấm, layout & hộp thoại modal | **PASS (Chromium mock + đối chiếu 10 ảnh chụp).** Toàn bộ 9 bộ kiểm thử giao diện (`selftest-ui.py`, `selftest-ui-archives.py`, `selftest-ui-language.py`, `selftest-ui-mobile.py`, `selftest-ui-v273.py`, `selftest-ui-v28.py`, `selftest-ui-v281.py`, `selftest-ui-v282.py`, `selftest-ui-v283.py`) đều đạt ở `360×800`, `390×844`, `768×1024` và `1440×900` (VI/EN và Ingress fixture): đầu trang 1 hàng `48px` giữ tên máy chủ + phiên bản + `#headerUpdate` (`↑ x.y.z`, bỏ đồng hồ ngày/giờ), ẩn thanh footer thừa (`<footer class="sr-only">`), bỏ icon thừa trên nút và khối `<details>`, gộp `Cài đặt chung` vào 1 thẻ `.form-row`, `Xem lại` 2 cột, `Lưu trữ` 3 tab (`Ổ ghi · Sao lưu · Tự dọn`), `Tích hợp` 1 màn hình thống nhất, đổi `Video / quota` → `Lưu trữ`, và hiển thị dải tài nguyên `#mobileStats` ở đáy cả trên mobile (`≤ 720px`) lẫn khi thu gọn sidebar desktop (`html.nav-collapsed`) với `scrollWidth === innerWidth`. |
+| Kiểm tra trực quan 10 ảnh chụp thực tế | **PASS.** Đã chụp và rà soát trực tiếp `v302-live-dark.png` (kèm `#headerUpdate` cạnh `3.0.2`), `v302-live-light-blue.png`, `v302-overload-red.png` (ngưỡng Vàng/Đỏ + thanh `#mobileStats` khi thu gọn sidebar desktop), `v302-playback.png`, `v302-cameras.png`, `v302-storage-backup.png`, `v302-integrations.png`, `v302-system-overview.png`, `v302-system-settings.png` (khớp bản demo `Cài đặt chung`) và `v302-mobile-360.png`. |
+| Hồi quy Python, shell, checksum & packaging | **PASS.** `UI-SHA256SUMS`, `bash -n *.sh deploy/*/*.sh`, `python3 -m compileall -q .`, `selftest-paths.sh`, các bộ `selftest-*.py` backend và kiểm tra đóng gói `deploy/release/package.py`. |
+| Standalone, Docker Compose & HAOS Supervisor AMD64 | Chạy trên CI GitHub Actions của PR/tag `v3.0.2` với baseline nâng cấp/rollback `v3.0.1` (ma trận Standalone gồm `v301` commit `ce08321c`, image đa kiến trúc `linux/amd64` + `linux/arm64`, Edge Quick Start, HA Core + ONVIF và KVM HAOS Supervisor AMD64 nâng cấp/cold restore/rollback từ `v3.0.1`). |
+| Phạm vi chưa chạy cục bộ | **NOT RUN:** HA1 production (chủ dự án nâng cấp thủ công sau khi phát hành); HAOS ARM64 Supervisor (runner CI không có KVM ARM64). |
+
 ## Hợp nhất 6 màn hình Soft Flat theo demo (3 nền tảng) · v3.0.1
 
 Baseline `bbc0217` (`v3.0.0`). Kiểm tra trên WSL2 Ubuntu 24.04.5 LTS AMD64 (`MiniNVR-Beta1-Lab`) với Chromium (Playwright), FFmpeg, Docker Engine và fixture mock/lab cô lập.
