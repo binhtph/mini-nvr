@@ -212,6 +212,7 @@ with sync_playwright() as playwright:
         history.get_by_role('switch',name='Tự làm mới lịch sử').uncheck()
         history_jobs[-1]['progress']=28
         expect(running).to_contain_text('Đang tải 48%')
+        page.wait_for_timeout(300)
         history.get_by_role('button',name='Lịch sử tác vụ').click()
         expect(running).to_contain_text('Đang tải 28%')
         failed=history.locator('tbody tr',has_text='S3-compatible · S3 fixture')
