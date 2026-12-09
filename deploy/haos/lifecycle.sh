@@ -18,8 +18,8 @@ cleanup() {
 }
 trap cleanup EXIT
 candidate=${NVR_HA_VERSION:?}
-baseline=3.0.0
-baseline_digest=sha256:679eb662674b09908f34a2b94c9f8e691bd8427b06e398be11cb3801cc9e35b6
+baseline=3.0.1
+baseline_digest=sha256:2d2fc93bc5ada943f2a1c02de2f5e36707d2b6262a71a0a3fc9476ea84e1c3db
 image=ghcr.io/binhtph/mini-nvr-ha
 source_ssh=25221
 target_ssh=25222

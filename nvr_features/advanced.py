@@ -448,12 +448,13 @@ class Advanced:
         except Exception as error:
             latest_cfg=(self.config() if self.path.exists() else cfg)
             latest_target=latest_cfg.get('archives',{}).get(job['dest']) if job['kind']!='notify' else None
-            if job['kind']!='notify' and (latest_target is None or isinstance(error,DestinationRemoved)):
+            if job['kind']!='notify' and (latest_target is None or isinstance(error,DestinationRemoved) or (latest_target.get('managed') and not latest_target.get('backup_enabled'))):
                 removed=latest_target is None
-                new_state='cancelled' if removed else 'paused'
-                err_code='DestinationRemoved' if removed else 'IdentityChanged'
+                disabled=latest_target is not None and not isinstance(error,DestinationRemoved)
+                new_state='cancelled' if (removed or disabled) else 'paused'
+                err_code='DestinationRemoved' if removed else ('DestinationDisabled' if disabled else 'IdentityChanged')
                 with self.db() as db:
-                    db.execute('UPDATE jobs SET state=?,due=0,error=? WHERE id=?',(new_state,err_code,job['id']))
+                    db.execute('UPDATE jobs SET state=?,due=0,error=?,history_hidden=CASE WHEN ? THEN 1 ELSE history_hidden END WHERE id=?',(new_state,err_code,int(disabled),job['id']))
                 return True
             attempts=job['attempts']+int(not isinstance(error,BlockingIOError))
             error_name=type(error).__name__
@@ -483,9 +484,10 @@ class Advanced:
                 elif job['kind']=='archive-check':
                     db.execute('INSERT OR REPLACE INTO observed VALUES(?,?,?)',
                                ('archive-capacity/'+job['dest']+'/'+job['endpoint'],json.dumps(result),time.time()))
-                db.execute('UPDATE jobs SET state=?,digest=?,error=NULL WHERE id=?',(state,digest,job['id']))
-                db.execute('INSERT OR REPLACE INTO observed VALUES(?,?,?)',
-                           ('delivery/'+kind+'/'+job['dest']+'/success', '', time.time()))
+                cur=db.execute("UPDATE jobs SET state=?,digest=?,error=NULL WHERE id=? AND state='running'",(state,digest,job['id']))
+                if cur.rowcount:
+                    db.execute('INSERT OR REPLACE INTO observed VALUES(?,?,?)',
+                               ('delivery/'+kind+'/'+job['dest']+'/success', '', time.time()))
         finally:
             self.upload_progress.pop(job['id'],None)
         return True

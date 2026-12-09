@@ -17,13 +17,13 @@ with sync_playwright() as p:
     assert page.locator('.tile-status .tile-flag.ok').count()>=2
     badge = page.locator('.tile-status .tile-flag.off:text-is("AUD")')
     expect(badge).to_have_attribute('title', 'SD · Codec nguồn G.711 · Âm thanh chưa phát')
-    page.locator('#liveHD').click()
+    page.locator('#liveQuality').click()
     expect(badge).to_have_attribute('title', 'HD · Codec nguồn AAC · Âm thanh chưa phát')
     page.locator('#uiLanguage').click()
     expect(badge).to_have_attribute('aria-label', 'HD · Source codec AAC · Audio not playing')
     page.locator('#uiLanguage').click()
     expect(badge).to_have_attribute('title', 'HD · Codec nguồn AAC · Âm thanh chưa phát')
-    page.locator('#liveSD').click()
+    page.locator('#liveQuality').click()
     assert 'REC SD+HD' in page.locator('.tile-status').inner_text()
     assert 'EVT ?' in page.locator('.tile-status').inner_text()
     audio = page.locator('#liveAudio')
@@ -58,9 +58,11 @@ with sync_playwright() as p:
     page.evaluate('document.querySelector(".tile iframe").dataset.marker="preserve";window.fixture.events.cameras.cam01.phase="POST";refreshStatus()');page.wait_for_function('document.querySelector(".tile-status").innerText.includes("POST")');assert page.locator('.tile iframe').first.get_attribute('data-marker')=='preserve'
     page.evaluate('window.fixture.events.cameras.cam01={...window.fixture.events.cameras.cam01,active:0,health:{state:"DVR_OFF",motion:false,center:true,schedule:"ALWAYS",reason:"Motion OFF"},fallback:true};window.fixture.cameras[0].streams[1].recent=false;refreshStatus()');page.wait_for_function('document.querySelector(".tile-status").innerText.includes("EVT DIS")');assert 'REC SD' in page.locator('.tile-status').first.inner_text() and 'WAIT HD' in page.locator('.tile-status').first.inner_text() and 'FB' in page.locator('.tile-status').first.inner_text();assert page.locator('.tile iframe').first.get_attribute('data-marker')=='preserve'
     page.evaluate('window.fixture.events.cameras.cam01={...window.fixture.events.cameras.cam01,health:{state:"READY",motion:true,center:true,schedule:"ALWAYS"},fallback:false};window.fixture.cameras[0].streams[1].record=false;refreshStatus()');page.wait_for_function('document.querySelector(".tile-status").innerText.includes("EVT RDY")');assert 'WAIT HD' not in page.locator('.tile-status').first.inner_text()
-    page.locator('#uiLiveFilters summary').click();page.locator('#liveFilter').select_option('event');page.locator('#applyLiveFilter').click();assert page.locator('.tile').count()==2
-    page.locator('#liveSource').select_option('abcd12345678');page.locator('#applyLiveFilter').click();assert page.locator('.tile').count()==1 and 'FB' in page.locator('.tile-status').inner_text()
+    page.locator('#liveFilter').select_option('event');assert page.locator('.tile').count()==2
+    page.locator('#liveFilterMoreBtn').click();page.locator('#liveSource').select_option('abcd12345678');page.locator('#applyLiveFilter').click();assert page.locator('.tile').count()==1 and 'FB' in page.locator('.tile-status').inner_text()
     assert page.locator('#liveGrid').get_attribute('data-layout')=='1'
+    page.locator('#stopLive').click();expect(page.locator('#stopLive')).to_have_attribute('data-stopped','1');assert page.locator('.tile').count()==0
+    page.locator('#stopLive').click();expect(page.locator('#stopLive')).to_have_attribute('data-stopped','0');assert page.locator('.tile').count()==1
     page.locator('button[data-tab="cameras"]').click();page.locator('[data-subtab="cameras"] [data-sub="cam-events"]').click();assert page.locator('.event-source-row').count()==2
     assert page.locator('#eventHealthRows tr').count()==2
     assert 'ALWAYS' in page.locator('#eventHealthRows').inner_text()

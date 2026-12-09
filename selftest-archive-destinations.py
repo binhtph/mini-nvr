@@ -521,6 +521,12 @@ def test_orphan_jobs_and_removal(root):
     assert cleared['hidden']==3  # 1 from race + 2 from orphan cancel
     with ops.db() as db:
         assert db.execute("SELECT COUNT(*) FROM jobs WHERE dest='legacy-gone'").fetchone()[0]==2
+    # archive-disable stops backup, cancels & hides all jobs and clears delivery logs for that destination.
+    ops.archive.change_state(id_keep,'archive-disable')
+    with ops.db() as db:
+        assert db.execute("SELECT state,history_hidden FROM jobs WHERE dest=?",(id_keep,)).fetchone()[:]==('cancelled',1)
+        assert db.execute("SELECT COUNT(*) FROM jobs WHERE dest=? AND history_hidden=0",(id_keep,)).fetchone()[0]==0
+        assert db.execute("SELECT COUNT(*) FROM archive_copies").fetchone()[0]==1
 
 
 def test(root):
