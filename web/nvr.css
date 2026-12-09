@@ -1531,6 +1531,35 @@ td button { height: 28px; padding: 0 10px; font-size: 12px; }
   min-width: 0;
   flex: 1 1 260px;
 }
+.dest-check {
+  width: 16px;
+  height: 16px;
+  min-width: 16px;
+  padding: 0;
+  border-radius: 4px;
+  border: 1.5px solid var(--muted);
+  background: transparent;
+  color: transparent;
+  display: inline-grid;
+  place-items: center;
+  font-size: 11px;
+  line-height: 1;
+  flex: none;
+}
+.dest-check:hover { border-color: var(--text); background: var(--surface-2); }
+.dest-check[aria-checked="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
+}
+.dest-log-toggle {
+  font-size: 12px;
+  color: var(--muted);
+  gap: 5px;
+  margin-right: 4px;
+}
+.archive-destination.archive-add-row:not([open]) { display: none; }
+.archive-destination.archive-add-row > summary { display: none; }
 .dest-row-info { min-width: 0; flex: 1; }
 .dest-row-title {
   display: flex;

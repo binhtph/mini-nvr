@@ -1444,7 +1444,7 @@ function clearOperations(){
  }
  for(const panel of document.querySelectorAll('[data-jobs]')){
    panel._abortHistory?.();panel._historySignature='';panel._historyOffset=0;
-   panel.querySelector('tbody').replaceChildren();opField(panel,'target').replaceChildren();opField(panel,'result').textContent='';
+   panel.querySelector('tbody').replaceChildren();opField(panel,'target')?.replaceChildren();const res=opField(panel,'result');if(res)res.textContent='';
    const st=opField(panel,'history-status');if(st){st.textContent='';st.hidden=true;}
    const op=opField(panel,'orphan-preview');if(op){op.hidden=true;op.replaceChildren();}
    const pg=opField(panel,'pager');if(pg){pg.hidden=true;pg.replaceChildren();}
@@ -1535,7 +1535,7 @@ const archiveJobStates={
  cancelled:['Đã hủy',''],queued:['Đang chờ',''],running:['Đang chạy',''],expired:['Đã hết hạn','']
 };
 function historyPanel(panel,r){
- const kind=panel.dataset.jobs,list=opField(panel,'target'),selected=list.value;
+ const kind=panel.dataset.jobs,list=opField(panel,'target'),selected=list?.value||'';
  const archive=kind==='archive';
  const destinations=new Map((r.archiveDestinations??state.status?.archiveStorage??[]).map(target=>[target.id,target]));
  const displayName=id=>{
@@ -1545,12 +1545,15 @@ function historyPanel(panel,r){
    const provider=target.kind==='nas'?'NAS':archiveProviders[target.kind];
    return provider+' · '+target.label;
  };
- list.replaceChildren();const names=kind==='archive'?r.archives:r.notifications;
- addOptions(list,names.map(n=>[n,displayName(n)]));if(names.includes(selected))list.value=selected;
+ if(list){
+   list.replaceChildren();const names=kind==='archive'?r.archives:r.notifications;
+   addOptions(list,names.map(n=>[n,displayName(n)]));if(names.includes(selected))list.value=selected;
+ }
  const rows=panel.querySelector('tbody');rows.replaceChildren();
  for(const job of r.jobs){
    const tr=document.createElement('tr');
    tr.dataset.jobState=job.state||'';
+   tr.dataset.jobDest=job.dest||'';
    const status=archive&&archiveJobStates[job.state];
    cell(tr,wall(job.created)||'—');
    const target=cell(tr,displayName(job.dest)||'—');
@@ -1573,6 +1576,7 @@ function historyPanel(panel,r){
    rows.append(tr);
  }
  if(archive){
+   archiveDelivery=r.delivery||{};
    archiveActiveJobs.clear();
    for(const job of r.jobs){
      if((job.state==='running'||Number.isInteger(job.progress))&&job.dest&&!archiveActiveJobs.has(job.dest)){
@@ -1580,26 +1584,37 @@ function historyPanel(panel,r){
      }
    }
    syncArchiveRowMetrics();
-   const qCount=r.jobs.filter(j=>j.state==='queued'||j.state==='running').length;
-   const fCount=r.jobs.filter(j=>j.state==='failed').length;
-   const qBtn=panel.querySelector('[data-job-filter] [data-jf="queued"]');
-   const fBtn=panel.querySelector('[data-job-filter] [data-jf="failed"]');
-   if(qBtn)qBtn.textContent=qCount?`Đang chờ ${qCount}`:'Đang chờ';
-   if(fBtn)fBtn.textContent=fCount?`Lỗi ${fCount}`:'Lỗi';
  }
  applyJobFilter(panel);
- const report=()=>{
-   const base='delivery/'+kind+'/'+list.value+'/',last=r.delivery?.[base+'success'],error=r.delivery?.[base+'error'];
-   opField(panel,'result').textContent=uiTranslate('Thành công gần nhất')+' '+wall(last?.time)+' · '+uiTranslate('Lỗi gần nhất')+' '+(error?wall(error.time)+' '+error.error:'—');
- };
- list.onchange=report;report();
+ if(list&&opField(panel,'result')){
+   const report=()=>{
+     const base='delivery/'+kind+'/'+list.value+'/',last=r.delivery?.[base+'success'],error=r.delivery?.[base+'error'];
+     opField(panel,'result').textContent=uiTranslate('Thành công gần nhất')+' '+wall(last?.time)+' · '+uiTranslate('Lỗi gần nhất')+' '+(error?wall(error.time)+' '+error.error:'—');
+   };
+   list.onchange=report;report();
+ }
  if(r.monitorError)notice(r.monitorError,true);
 }
 function applyJobFilter(panel){
  const f=panel._jobFilter||'all';
+ const isArchive=panel.dataset.jobs==='archive';
+ const allSelected=isArchive&&archiveKnownDests.size>0&&[...archiveKnownDests].every(id=>archiveSelectedDests.has(id));
+ let qCount=0,fCount=0;
  for(const tr of panel.querySelectorAll('tbody tr')){
-  const st=tr.dataset.jobState||'';
-  tr.hidden=!(f==='all'||(f==='queued'&&(st==='queued'||st==='running'))||(f==='failed'&&st==='failed')||(f==='done'&&(st==='done'||st==='cancelled'||st==='expired')));
+  const st=tr.dataset.jobState||'', dest=tr.dataset.jobDest||'';
+  const destMatch=!isArchive||!archiveKnownDests.size||(archiveSelectedDests.size>0&&(archiveSelectedDests.has(dest)||(allSelected&&!archiveKnownDests.has(dest))));
+  if(destMatch){
+   if(st==='queued'||st==='running')qCount++;
+   if(st==='failed')fCount++;
+  }
+  const stateMatch=f==='all'||(f==='queued'&&(st==='queued'||st==='running'))||(f==='failed'&&st==='failed')||(f==='done'&&(st==='done'||st==='cancelled'||st==='expired'));
+  tr.hidden=!(destMatch&&stateMatch);
+ }
+ if(isArchive){
+  const qBtn=panel.querySelector('[data-job-filter] [data-jf="queued"]');
+  const fBtn=panel.querySelector('[data-job-filter] [data-jf="failed"]');
+  if(qBtn)qBtn.textContent=qCount?`Đang chờ ${qCount}`:'Đang chờ';
+  if(fBtn)fBtn.textContent=fCount?`Lỗi ${fCount}`:'Lỗi';
  }
 }
 function historyErrorText(err){
@@ -1692,6 +1707,7 @@ for(const panel of document.querySelectorAll('[data-jobs]')){
    }
  }
  panel._scheduleHistory=()=>{backoff=0;scheduleNext();};
+ panel._autoLoadHistory=()=>{if($('adminSession').dataset.active==='1'){panel._followHistory=true;loadHistory(false);}};
  opField(panel,'history').onclick=()=>loadHistory(true);
  if(kind==='archive'){
    const controls=opField(panel,'history').parentElement;
@@ -1752,9 +1768,9 @@ for(const panel of document.querySelectorAll('[data-jobs]')){
    orphanBtn.className='text-btn btn-sm';
    opField(panel,'history').before(orphanBtn,clearBtn);
  }
- opField(panel,'test').onclick=()=>{
-   const name=opField(panel,'target').value;
-   if(name)opRequest({action:kind==='archive'?'test-archive':'test',kind,name},r=>{if(r.jobs)render(r);else opField(panel,'result').textContent='OK';});
+ if(opField(panel,'test'))opField(panel,'test').onclick=()=>{
+   const name=opField(panel,'target')?.value;
+   if(name)opRequest({action:kind==='archive'?'test-archive':'test',kind,name},r=>{if(r.jobs)render(r);else if(opField(panel,'result'))opField(panel,'result').textContent='OK';});
  };
 }
 function retentionAction(action,confirm){
@@ -2306,7 +2322,8 @@ async function eventAction(action){if(!editingSource)return;if(action==='delete'
 $('eventCheck').onclick=async()=>{const admin=await adminPassword();if(!admin)return;try{await api('events/config',{action:'check',confirm:'SAVE EVENT',adminPassword:admin});notice('Đã yêu cầu kiểm tra các nguồn ISAPI. Kết quả cập nhật theo từng camera; nguồn mất kết nối sẽ kiểm tra khi kết nối lại.');await refreshStatus();}catch(e){notice(e.message,true);}};
 $('eventDisable').onclick=()=>eventAction('disable');$('eventDelete').onclick=()=>eventAction('delete');$('eventTest').onclick=()=>eventAction('test');eventForm();
 $('saveQuota').onclick=async()=>{if(!uiConfirm('Áp dụng quota? Nếu vượt ngưỡng, video cũ sẽ bị xóa tự động.'))return;const password=await adminPassword();if(!password)return;try{await api('quotas',{adminPassword:password,totalGiB:Number($('totalQuota').value),cameraGiB:Object.fromEntries(CAMS.map(c=>[c,Number($('quota-'+c).value)])),confirm:'APPLY'});quotaDrafts.clear();notice('Đã lưu quota. Cleanup sẽ thực thi theo chu kỳ.');refreshStatus();}catch(e){notice(e.message,true);}};
-for(const id of ['refreshStorage','refreshSystem'])$(id).onclick=refreshStatus;
+$('refreshStorage').onclick=async()=>{await refreshStatus();if(state.subtabs?.storage==='st-backup'&&$('adminSession').dataset.active==='1'){if(!archiveLoadPending&&canLeaveArchive())loadArchives();document.querySelector('[data-jobs="archive"]')?._autoLoadHistory?.();}};
+$('refreshSystem').onclick=refreshStatus;
 function invalidateDelete(){state.deletePlan=null;$('deletePreview').hidden=true;$('deleteConfirm').value='';$('commitDelete').disabled=true;}
 $('deleteMethod').onchange=()=>{$('deleteOldest').hidden=$('deleteMethod').value!=='oldest';$('deleteRange').hidden=$('deleteMethod').value!=='range';invalidateDelete();};
 for(const id of ['deleteCamera','deleteQuality','deleteGiB','deleteStart','deleteEnd'])$(id).onchange=invalidateDelete;
@@ -2503,10 +2520,10 @@ const archiveOverviewList=document.createElement('div');archiveOverviewList.clas
 const archiveItems=document.createElement('div');
 const archiveListStatus=archiveText('p','');archiveListStatus.setAttribute('role','status');
 const archiveFormHost=document.createElement('div');const archiveResult=archiveText('p','');archiveResult.setAttribute('role','status');
-const archiveReload=button('Làm mới danh sách đích',()=>{if(!archiveLoadPending&&canLeaveArchive())loadArchives();});
-archiveReload.className='btn-sm';
-archiveReload.hidden=true;
-archiveEditorHead.append(archiveReload);
+const archiveAddBtn=button('+ Thêm đích sao lưu',()=>{if(!archiveLoadPending&&canLeaveArchive())openArchiveRow('');});
+archiveAddBtn.className='btn-sm';
+archiveAddBtn.hidden=true;
+archiveEditorHead.append(archiveAddBtn);
 archiveEditor.append(archiveListStatus,archiveOverviewList,archiveItems);
 const legacyArchivePanels=new Map([...opsEditors].filter(panel=>panel.dataset.destEditor).map(panel=>[panel.dataset.destEditor,panel]));
 let archiveSettings=null;
@@ -2514,6 +2531,9 @@ let archiveSelection=null;
 const archiveRows=new Map();
 const archiveStorageMap=new Map();
 const archiveActiveJobs=new Map();
+const archiveSelectedDests=new Set();
+const archiveKnownDests=new Set();
+let archiveDelivery={};
 let archiveLoadSequence=0;
 let archiveLoadPending=false;
 let archiveLoadTarget=null;
@@ -2521,25 +2541,27 @@ let archiveSummaryKey='';
 function clearArchiveDrafts(){
  archiveLoadSequence++;archiveLoadPending=false;archiveLoadTarget=null;archiveSettings=null;archiveSelection=null;
  archiveRows.clear();archiveItems.replaceChildren();archiveFormHost.replaceChildren();
- archiveListStatus.textContent='';archiveResult.textContent='';archiveReload.hidden=true;
+ archiveListStatus.textContent='';archiveResult.textContent='';archiveAddBtn.hidden=true;
  renderArchiveOverview(state.status?.archiveStorage||[]);
 }
 function prepareArchiveSettings(){
  const active=$('adminSession').dataset.active==='1';
- archiveReload.hidden=!active;
+ archiveAddBtn.hidden=!active;
  if(!active){
   archiveListStatus.textContent='Đăng nhập Admin để cấu hình đích sao lưu.';
   renderArchiveOverview(state.status?.archiveStorage||[]);
- }else if(!archiveSettings&&!archiveLoadPending){
-  loadArchives();
+ }else{
+  if(!archiveSettings&&!archiveLoadPending)loadArchives();
+  document.querySelector('[data-jobs="archive"]')?._autoLoadHistory?.();
  }
 }
 function archiveStatusTone(status){
  return status==='connected'?'ok':(status==='error'||status==='disconnected')?'bad':status==='needs-authorization'?'warn':'';
 }
-function populateArchiveMeta(metaWrap,row,activeJob){
+function populateArchiveMeta(metaWrap,row,activeJob,target){
  metaWrap.replaceChildren();
  const job=activeJob||row?.activeJob||null;
+ const id=row?.id||target?.id||'';
  if(job&&Number.isFinite(job.progress)){
   const pLine=document.createElement('div');pLine.className='dest-row-meta mono';
   pLine.textContent=job.file?`Đang tải ${job.progress}% · ${job.file}`:`Đang tải ${job.progress}%`;
@@ -2548,6 +2570,21 @@ function populateArchiveMeta(metaWrap,row,activeJob){
   const fill=document.createElement('div');fill.className='prog-fill';fill.style.width=Math.max(0,Math.min(100,job.progress))+'%';
   prog.append(fill);
   metaWrap.append(pLine,prog);
+ }else if(id){
+  const paused=target&&target.managed&&!target.backup_enabled;
+  const base='delivery/archive/'+id+'/';
+  const lastOk=archiveDelivery[base+'success'], lastErr=archiveDelivery[base+'error'];
+  const statusLine=document.createElement('div');statusLine.className='dest-row-meta';
+  if(paused){
+   statusLine.textContent='Đã tạm dừng'+(row?.pending?` · còn ${row.pending} mục chờ`:'');
+  }else if(lastErr&&(!lastOk||(lastErr.time||0)>=(lastOk.time||0))){
+   statusLine.textContent=`Lỗi gần nhất ${wall(lastErr.time).slice(11,16)} · ${lastErr.error||''}`.trim();
+  }else if(lastOk?.time){
+   statusLine.textContent=`Rảnh · bản sao cuối ${wall(lastOk.time).slice(11,16)}`;
+  }else{
+   statusLine.textContent='Rảnh'+(row?.pending?` · còn ${row.pending} mục chờ`:'');
+  }
+  metaWrap.append(statusLine);
  }
  if(!row)return;
  const metrics=document.createElement('div');metrics.className='dest-row-meta';
@@ -2557,7 +2594,6 @@ function populateArchiveMeta(metaWrap,row,activeJob){
   metrics.append(' · ',archiveText('span',name));
   if(value!==undefined)metrics.append(' '+value);
  };
- metric(archiveStatusText[row.status]||'—');
  if(row.required)metric('Đích sao lưu bắt buộc');
  if(row.capacity?.free!=null)metric('Còn trống theo nhà cung cấp',bytes(row.capacity.free));
  else metric('Chưa có số liệu nhà cung cấp');
@@ -2579,7 +2615,7 @@ function syncArchiveRowMetrics(){
     entry.statusPill.className='pill '+archiveStatusTone(st);
    }
   }
-  populateArchiveMeta(entry.metaWrap,row,archiveActiveJobs.get(id));
+  populateArchiveMeta(entry.metaWrap,row,archiveActiveJobs.get(id),entry.target);
  }
  renderArchiveOverview(state.status?.archiveStorage||[]);
 }
@@ -2667,7 +2703,8 @@ function renderArchiveDestinations(name){
  archiveFormHost.replaceChildren();archiveResult.textContent='';
  for(const target of [...archiveSettings.destinations,null]){
   const id=target?.id||'';
-  const item=document.createElement('details');item.className='archive-destination';
+  if(id&&!archiveKnownDests.has(id)){archiveKnownDests.add(id);archiveSelectedDests.add(id);}
+  const item=document.createElement('details');item.className='archive-destination'+(target?'':' archive-add-row');
   if(id)item.id='archive-summary-'+id;
   const summary=document.createElement('summary');
   const main=document.createElement('div');main.className='dest-row-main';
@@ -2683,7 +2720,7 @@ function renderArchiveDestinations(name){
    statusPill.hidden=!st;
    titleRow.append(statusPill);
    metaWrap=document.createElement('div');
-   populateArchiveMeta(metaWrap,st,archiveActiveJobs.get(id));
+   populateArchiveMeta(metaWrap,st,archiveActiveJobs.get(id),target);
    info.append(titleRow,metaWrap);
   }else{
    info.append(titleRow);
@@ -2692,6 +2729,18 @@ function renderArchiveDestinations(name){
   summary.append(main);
   if(target){
    const acts=document.createElement('div');acts.className='dest-row-actions';
+   const logLbl=document.createElement('label');logLbl.className='dest-log-toggle';logLbl.title='Xem log lịch sử của đích này';
+   const logSw=document.createElement('input');logSw.type='checkbox';logSw.checked=archiveSelectedDests.has(id);
+   logSw.setAttribute('role','switch');logSw.setAttribute('aria-label','Log '+target.label);
+   logLbl.onclick=e=>e.stopPropagation();
+   logSw.onchange=e=>{
+    e.stopPropagation();
+    if(logSw.checked)archiveSelectedDests.add(id);else archiveSelectedDests.delete(id);
+    const jobsPanel=document.querySelector('[data-jobs="archive"]');
+    if(jobsPanel){applyJobFilter(jobsPanel);jobsPanel._autoLoadHistory?.();}
+   };
+   logLbl.append(logSw,archiveText('span','Log'));
+   acts.append(logLbl);
    if(target.managed){
     const chk=button('Kiểm tra',async e=>{
      e.preventDefault();e.stopPropagation();

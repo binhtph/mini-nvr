@@ -204,7 +204,7 @@ with sync_playwright() as playwright:
         history=page.locator('[data-jobs=archive]')
         history.get_by_role('button',name='Lịch sử tác vụ').click()
         expect(history.get_by_role('columnheader',name='Đích',exact=True)).to_be_visible()
-        expect(history.locator('[data-target] option',has_text='Google Drive · Drive fixture')).to_have_attribute('value',ids[1])
+        expect(history.locator('[data-target]')).to_have_count(0)
         paused=history.locator('tbody tr',has_text='NAS · NAS fixture')
         done=history.locator('tbody tr',has_text='Google Drive · Drive fixture').filter(has=page.locator('.pill.ok'))
         running=history.locator('tbody tr',has_text='2026-12-01_12-00-00.mp4')
@@ -367,7 +367,7 @@ with sync_playwright() as playwright:
         expect(old.locator('[data-badge]')).to_have_text('Đã bật')
         assert page.evaluate('document.documentElement.scrollWidth === window.innerWidth')
 
-        rows.locator(':scope > summary').filter(has_text='Thêm đích sao lưu').click()
+        editor.get_by_role('button',name='+ Thêm đích sao lưu').click()
         editor.locator('select[name=kind]').select_option('drive')
         expect(editor.locator('input[name=clientSecret]')).to_be_visible()
         expect(editor.locator('input[name=clientSecret]')).to_have_attribute('type','password')
@@ -500,7 +500,7 @@ with sync_playwright() as playwright:
             editor.locator('.archive-drive-connect').click()
             expect(editor.get_by_role('status').filter(has_text=warning)).to_be_visible()
             assert 'archive-oauth' not in loads and len(page.context.pages)==1
-        editor.locator('.archive-destination > summary').filter(has_text='Thêm đích sao lưu').click()
+        editor.get_by_role('button',name='+ Thêm đích sao lưu').click()
         editor.locator('select[name=kind]').select_option('drive')
         callback=editor.locator('input[name=redirectUri]')
         expect(callback).to_have_value(expected)
@@ -600,7 +600,7 @@ with sync_playwright() as playwright:
     page.locator('[data-subtab=storage] [data-sub=st-backup]').click()
     editor=page.locator('#archiveDestinations')
     expect(editor.get_by_text('Đăng nhập Admin để cấu hình đích sao lưu.',exact=True)).to_be_visible()
-    expect(editor.get_by_role('button',name='Làm mới danh sách đích')).to_be_hidden()
+    expect(editor.get_by_role('button',name='+ Thêm đích sao lưu')).to_be_hidden()
     assert 'archive-settings' not in loads
     page.locator('#adminSession').click()
     dialog=page.locator('#adminDialog')
@@ -622,7 +622,7 @@ with sync_playwright() as playwright:
     expect(dialog).to_be_hidden()
     expect(field).to_have_value('')
     expect(editor.locator('.archive-destination')).to_have_count(6)
-    expect(editor.get_by_role('button',name='Làm mới danh sách đích')).to_be_visible()
+    expect(editor.get_by_role('button',name='+ Thêm đích sao lưu')).to_be_visible()
     assert loads.count('archive-settings')==1
     assert attempts==['fixture-admin-password']
     page.close()
@@ -744,11 +744,13 @@ with sync_playwright() as playwright:
     page.locator('[data-subtab=storage] [data-sub=st-backup]').click()
     hist_panel=page.locator('[data-jobs=archive]')
     hist_btn=hist_panel.get_by_role('button',name='Lịch sử tác vụ')
-    # Rapid clicks within 250ms coalesce to a single request.
+    # Entering Backup auto-loads history; rapid clicks within 250ms coalesce to a single request.
+    expect(hist_panel.locator('tbody tr')).to_have_count(2)
+    before_clicks=orphan_mode['history_calls']
     hist_btn.click()
     hist_btn.click()
     expect(hist_panel.locator('tbody tr')).to_have_count(2)
-    assert orphan_mode['history_calls']==1
+    assert orphan_mode['history_calls']==before_clicks+1
     expect(hist_panel.locator('[data-pager]')).to_contain_text('Hiển thị 1–2 / 75')
     # HTTP 504 and 503 preserve the previously loaded table and display distinct status messages.
     orphan_mode['fail_code']=504
