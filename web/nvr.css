@@ -703,6 +703,26 @@ button.archive-drive-disconnect {
   text-overflow: ellipsis;
 }
 .sb-clock:empty { display: none; }
+.sb-update-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 100%;
+  margin-top: 8px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--ok-bg);
+  color: var(--ok);
+  font-size: 11px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sb-update-btn:hover { opacity: 0.88; }
+.sb-update-btn[hidden] { display: none; }
 
 /* Rail (collapsed sidebar) -> move host resources to bottom strip */
 .nav-collapsed { --side-w: 56px; }
@@ -711,7 +731,8 @@ button.archive-drive-disconnect {
 .nav-collapsed .sb-stats-head,
 .nav-collapsed .sb-stats,
 .nav-collapsed .sb-conn-text,
-.nav-collapsed .sb-clock { display: none; }
+.nav-collapsed .sb-clock,
+.nav-collapsed .sb-update-btn { display: none; }
 .nav-collapsed .app-nav button { justify-content: center; padding: 0; }
 .nav-collapsed .sb-footer { display: flex; justify-content: center; padding: 12px 0; }
 .nav-collapsed .mobile-stats {

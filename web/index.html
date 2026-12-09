@@ -6,7 +6,6 @@
     <span class="wordmark">mini nvr</span>
     <span class="host-pill" id="host">—</span>
     <span class="ver-tag" id="releaseVersion">3.0.2</span>
-    <a class="ver-update-tag" id="headerUpdate" hidden target="_blank" rel="noopener noreferrer"></a>
   </div>
   <div class="headstatus">
     <div class="ui-swatches" id="uiSwatches" role="group" aria-label="Màu nhấn"><button type="button" class="swatch-btn" data-accent-choice="mono" aria-pressed="true" aria-label="Đơn sắc" title="Đơn sắc"><span class="swatch-dot" data-dot="mono"></span></button><button type="button" class="swatch-btn" data-accent-choice="blue" aria-pressed="false" aria-label="Xanh" title="Xanh"><span class="swatch-dot" data-dot="blue"></span></button><button type="button" class="swatch-btn" data-accent-choice="amber" aria-pressed="false" aria-label="Hổ phách" title="Hổ phách"><span class="swatch-dot" data-dot="amber"></span></button></div>
@@ -40,13 +39,13 @@
       </div>
       <div class="sb-conn"><span class="sb-dot" id="sbConnDot"></span><span class="sb-conn-text" id="sbConnText">Đang kết nối</span></div>
       <div class="sb-clock" id="clock"></div>
+      <a class="sb-update-btn" id="headerUpdate" hidden target="_blank" rel="noopener noreferrer"></a>
     </div>
   </nav>
 
   <main>
     <div class="toast-wrap" id="uiNoticeWrap"><div hidden="" id="notice" role="status"></div><button aria-label="Đóng thông báo" class="icon-btn" id="uiDismiss" title="Đóng thông báo" type="button"><svg aria-hidden="true" class="ui-icon" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" viewbox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"></path></svg></button></div>
     <div aria-live="polite" hidden="" id="uiTasks" role="status"></div>
-    <div class="update-banner" hidden="" id="updateBanner" role="status"></div>
 
     <!-- 1. TRỰC TIẾP -->
     <section aria-labelledby="liveTitle" class="tab" id="live">

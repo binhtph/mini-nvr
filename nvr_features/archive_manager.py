@@ -442,6 +442,15 @@ class ArchiveManager:
             elif op=='archive-disconnect':
                 target['disconnected']=True
                 self.ops.save(self.ops.path,cfg)
+            elif op=='archive-disable':
+                target['backup_enabled']=False
+                self.ops.save(self.ops.path,cfg)
+                with self.ops.db() as db:
+                    for row in db.execute("SELECT id FROM jobs WHERE kind IN ('archive','archive-check','archive-delete') AND dest=? AND state='running'",(name,)).fetchall():
+                        self.ops.upload_progress.pop(row['id'],None)
+                    db.execute("UPDATE jobs SET state='cancelled',error='DestinationDisabled',history_hidden=1 WHERE kind IN ('archive','archive-check','archive-delete') AND dest=? AND state IN ('queued','running','failed','paused')",(name,))
+                    db.execute("UPDATE jobs SET history_hidden=1 WHERE kind IN ('archive','archive-check','archive-delete') AND dest=?",(name,))
+                    db.execute("DELETE FROM observed WHERE name IN (?,?)",('delivery/archive/'+name+'/success','delivery/archive/'+name+'/error'))
             else:
                 target['backup_enabled']=op=='archive-resume'
                 self.ops.save(self.ops.path,cfg)
@@ -616,7 +625,7 @@ class ArchiveManager:
             return self.save_target(name,data['config'])
         if op=='archive-oauth':
             return self.oauth_start(name,session)
-        if op in ('archive-disconnect','archive-remove','archive-pause','archive-resume'):
+        if op in ('archive-disconnect','archive-remove','archive-pause','archive-resume','archive-disable'):
             if not name or data.get('confirm')!=op:
                 raise ValueError('Confirm destination action')
             return self.change_state(name,op)
