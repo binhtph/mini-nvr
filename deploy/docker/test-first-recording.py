@@ -98,7 +98,9 @@ def main(address, secrets_dir):
             audible = page.locator('#liveGrid .tile-flag.ok:text-is("AUD")')
             for quality in ("SD", "HD"):
                 stage = f"Live {quality}"
-                page.locator(f"#live{quality}").click()
+                q_btn = page.locator("#liveQuality")
+                if q_btn.get_attribute("data-quality") != quality.lower():
+                    q_btn.click()
                 frame = page.frame_locator(f'#liveGrid iframe[data-quality="{quality.lower()}"]')
                 video = frame.locator("video")
                 try:
