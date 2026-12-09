@@ -171,7 +171,7 @@ def check_playback(root, container, hls, origin):
 
         page.locator('[data-tab=live]').click()
         page.locator('#liveProtocol').select_option('hls')
-        page.locator('#liveHD').click()
+        page.locator('#liveQuality').click()
         page.locator('#live-cam01').click()
         live = page.frame_locator('iframe[src*="/live/cam01hd/"]')
         video = live.locator('video')

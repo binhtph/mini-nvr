@@ -975,6 +975,16 @@ td button { height: 28px; padding: 0 10px; font-size: 12px; }
 /* Live View */
 .live-toolbar { margin-bottom: 12px; }
 .live-toolbar .seg button { height: 26px; font-size: 12px; }
+.live-toolbar #liveQuality {
+  height: 32px;
+  min-width: 44px;
+  padding: 0 10px;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 6px;
+}
+.live-toolbar #liveQuality[data-quality="hd"] { background: var(--accent); color: var(--accent-fg); }
 .live-toolbar #stopLive,
 .live-toolbar #liveAudio {
   width: 32px;
