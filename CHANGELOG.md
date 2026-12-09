@@ -2,6 +2,13 @@
 
 Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiểm thử và phạm vi nghiệm thu được ghi riêng theo môi trường. [TEST-RESULTS.md](TEST-RESULTS.md)
 
+## v3.0.0
+
+- Thiết kế lại toàn bộ Web UI theo phong cách **Soft Flat** trên cả 3 nền tảng (Standalone, Docker Compose, Home Assistant OS App): bề mặt phẳng gọn, bo góc nhẹ, không đổ bóng/gradient nặng, thanh điều hướng chia 2 nhóm (**GIÁM SÁT / MONITORING** và **QUẢN LÝ / MANAGEMENT**) trên desktop và lưới 6 nút trên mobile; giữ nguyên toàn bộ 100% tính năng, 6 mục chính và 6 nhóm cấu hình. / Redesigned the entire Web UI in a **Soft Flat** style across all three platforms (Standalone, Docker Compose, Home Assistant OS App): clean flat surfaces, soft rounded corners without heavy shadows or gradients, two-group sidebar (**MONITORING** and **MANAGEMENT**) on desktop and 6-tab grid on mobile, preserving 100% of existing features, views and 6 configuration groups.
+- Bổ sung bộ chọn **3 màu nhấn** (**Đơn sắc / Xanh / Hổ phách**) trên thanh đầu trang cùng chế độ **Sáng / Tối / Hệ thống**, chuyển đổi tức thì không làm tải lại luồng live. / Added a **3-accent selector** (**Monochrome / Blue / Amber**) alongside **Light / Dark / System** themes, switching live without reloading camera iframes.
+- Bổ sung bảng **TÀI NGUYÊN / RESOURCES** dưới chân sidebar và đồng bộ thanh **Xanh / Vàng / Đỏ** theo ngưỡng thật (CPU/RAM/Lưu trữ: xanh `< 70%`, vàng `≥ 70%`, đỏ `≥ 85%`; Nhiệt độ CPU/SoC: xanh `< 70°C`, vàng `≥ 70°C`, đỏ `≥ 80°C`) ở cả sidebar lẫn dải tổng quan. / Added a sidebar **RESOURCES** monitor with synchronized **Green / Amber / Red** threshold meters (CPU/RAM/Storage: `< 70%` green, `≥ 70%` amber, `≥ 85%` red; CPU/SoC Temp: `< 70°C` green, `≥ 70°C` amber, `≥ 80°C` red) in both the sidebar and summary strip.
+- Bổ sung phản hồi nhấn nút **Soft Flat tactile press** (lún nhẹ + gợn phẳng tại điểm chạm, hỗ trợ bàn phím `Space`/`Enter` và tôn trọng `prefers-reduced-motion`). / Added tactile button press feedback (subtle press compression and flat tap pulse at pointer/keyboard focus, respecting `prefers-reduced-motion`).
+
 ## v2.9.12
 
 - Tự phát hiện bản phát hành ổn định mới hơn trên `binhtph/mini-nvr` từ một kiểm tra nền có cache và backoff, hiển thị banner VI/EN theo nền tảng (Standalone, Docker, HAOS kèm trạng thái catalog) và nút mở GitHub Release; không tự cài hoặc restart. / Cached background GitHub Release check shows a VI/EN banner with platform-specific upgrade guidance (including HAOS catalog status) without auto-installing or restarting.

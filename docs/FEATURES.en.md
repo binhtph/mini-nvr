@@ -1,8 +1,8 @@
-# Mini NVR 2.9.8 · Feature guide
+# Mini NVR 3.0.0 · Feature guide
 
 [Installation and first recording](USER-GUIDE.en.md) · [Tiếng Việt](FEATURES.vi.md)
 
-These instructions apply to Standalone, Docker Compose and the Home Assistant App. Viewers can use Live, Playback and Event Gallery. Sign in as **Mini NVR Admin** to change server settings, inspect jobs, run Diagnostics or manage backups. On a phone, open **Configuration** and choose a **Settings group**. The browser remembers the group. Switching groups preserves edits in the open page. Save before reloading.
+These instructions apply to Standalone, Docker Compose and the Home Assistant App. The v3.0.0 Soft Flat UI organizes navigation into **MONITORING** (Live View, Playback) and **MANAGEMENT** (Storage, Recording, Configuration, System), adds a sidebar **RESOURCES** monitor with **Green / Amber / Red** threshold meters (`<70%` / `≥70%` / `≥85%`; temperature `<70°C` / `≥70°C` / `≥80°C`), a **3-accent selector** (**Monochrome / Blue / Amber**) and tactile button press feedback without reloading live streams. Viewers can use Live, Playback and Event Gallery. Sign in as **Mini NVR Admin** to change server settings, inspect jobs, run Diagnostics or manage backups. On a phone, open **Configuration** and choose a **Settings group**. The browser remembers the group. Switching groups preserves edits in the open page. Save before reloading.
 
 ## Cameras, ONVIF and the wizard
 

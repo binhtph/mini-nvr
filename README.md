@@ -1,8 +1,8 @@
-# Mini NVR v2.9.12
+# Mini NVR v3.0.0
 
-Sao lưu video ra nhiều đích NAS, SMB 3, S3-compatible và Google Drive. Phát lại bản sao từ xa ngay trong Mini NVR. Đích bắt buộc giữ clip cục bộ đến khi các bản sao cần thiết đã được xác minh.
+Giao diện **Soft Flat** gọn nhẹ cho cả 3 nền tảng (Standalone, Docker Compose, Home Assistant OS App) với thanh điều hướng 2 nhóm (**GIÁM SÁT / QUẢN LÝ**), 3 màu nhấn (**Đơn sắc / Xanh / Hổ phách**), Sáng/Tối/Hệ thống, thanh tài nguyên **Xanh/Vàng/Đỏ** theo ngưỡng và hiệu ứng phản hồi nhấn nút; giữ nguyên 100% tính năng ghi hình, phát lại, sự kiện và sao lưu nhiều đích.
 
-Back up video to multiple NAS, SMB 3, S3-compatible and Google Drive destinations and play verified remote copies in Mini NVR. Required destinations protect local clips until their copies are verified. [Hướng dẫn sao lưu](docs/ARCHIVE-STORAGE.vi.md) · [English](docs/ARCHIVE-STORAGE.en.md)
+Clean **Soft Flat** Web UI across all three platforms (Standalone, Docker Compose, Home Assistant OS App) featuring a two-group sidebar (**MONITORING / MANAGEMENT**), three accent presets (**Monochrome / Blue / Amber**), Light/Dark/System themes, **Green/Amber/Red** resource threshold meters and tactile button press feedback while preserving 100% of recording, playback, event and multi-destination backup features. [Hướng dẫn sao lưu](docs/ARCHIVE-STORAGE.vi.md) · [English](docs/ARCHIVE-STORAGE.en.md)
 
 **Cài đặt và bản ghi đầu tiên / Install and play your first recording** · [Tiếng Việt](docs/USER-GUIDE.vi.md) · [English](docs/USER-GUIDE.en.md)
 
