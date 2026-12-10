@@ -61,7 +61,7 @@ def main(address, secrets_dir):
             page.locator('#mqttTls').uncheck()
             page.locator('#mqttUser').fill('lab-view')
             page.locator('#mqttPass').fill(os.urandom(12).hex())
-            page.locator('#mqttEnable').click()
+            page.locator('#mqttEnabled').check()
             expect(page.locator('#mqttPass')).to_have_attribute('placeholder', re.compile(r'Đã lưu mật khẩu|Password saved'))
             page.reload()
             expect(page.locator('#mqttHost')).to_have_value('broker.example.invalid')
@@ -82,7 +82,7 @@ def main(address, secrets_dir):
             expect(page.locator('#mqttUser')).to_have_value('lab-view')
             expect(page.locator('#mqttPass')).to_have_attribute('placeholder', re.compile(r'Đã lưu mật khẩu|Password saved'))
             expect(page.locator('#mqttPass')).to_have_value('')
-            page.locator('#mqttDisable').click()
+            page.locator('#mqttEnabled').uncheck()
             page.locator('[data-tab="cameras"]').click()
             stage = "Camera registration"
             page.locator("#openAddCamModal").click()

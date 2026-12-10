@@ -82,6 +82,11 @@ def run(root):
     g.tick()
     row=g.rows('cam01',now-4,now+1,'manual')[0]
     assert row['clip']=='hd' and g.image(row['image'])==b'jpeg fixture'
+    absent={**event,'start':event['start']-2}
+    assert g.with_thumbnails('cam01',[event,absent])==[{**event,'image':row['image']},absent]
+    atomic_json(g.config,{'enabled':False,'days':1,'mib':1})
+    assert g.with_thumbnails('cam01',[event])==[event]
+    atomic_json(g.config,{'enabled':True,'days':1,'mib':1})
     records.pop()
     assert g.rows('cam01',now-4,now+1,'manual')[0]['quality']=='SD fallback'
     records.clear()

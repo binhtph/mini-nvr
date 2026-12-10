@@ -146,6 +146,20 @@ class Gallery:
                     raise FileNotFoundError()
                 return src.read(524288)
 
+    def with_thumbnails(self,cam,events):
+        if not events or not self.settings()['enabled']:
+            return events
+        try:
+            with media_folder(self.nvr,'.nvr-event-stills') as folder:
+                names=set(os.listdir(folder))
+        except (OSError, ValueError):
+            return events
+        rows=[]
+        for event in events:
+            name=image_id(cam,event)
+            rows.append({**event,'image':name} if name in names else event)
+        return rows
+
     def rows(self,cam,start,end,provider):
         if cam not in self.nvr.cams or not 0<end-start<=86400:
             raise ValueError('Select a camera and a time range up to 24 hours')

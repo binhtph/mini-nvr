@@ -55,6 +55,7 @@ def check_version():
     assert f'id="releaseVersion">{version}<'.encode() in html
     assert f'id="footerVersion">{version}<'.encode() in html
     assert request("/nvr.css")[1] and request("/nvr.js")[1]
+    assert request("/fonts/nvr-sans.woff2")[1][:4] == b"wOF2"
     until(lambda: api("/nvr/ready")["storageOK"])
     password = (work / "admin").read_text().strip()
     assert api("/nvr/auth/login", {"adminPassword": password})["ok"]

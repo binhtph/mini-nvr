@@ -9,7 +9,7 @@ mapfile -t paths < "$BACKUP/paths"
 for i in "${!paths[@]}"; do
   f=${paths[$i]}
   case "$f" in
-    "$BASE/README.md"|"$BASE/TEST-RESULTS.md"|"$BASE/backup-project.sh"|"$BASE/resume-install.sh"|"$BASE/uninstall.sh"|"$BASE/VERSION"|"$BASE/system"|"$WEB/nginx.conf"|"$WEB/html/index.html"|"$WEB/html/nvr.css"|"$WEB/html/nvr.js"|"$DEST/server.py"|"$DEST/cleanup.py"|"$DEST/nvr_features"|"$CONFIG"|"$BASE/status.sh"|"$BASE/cleanup.py"|/etc/cron.d/camera-backup|/etc/systemd/system/mini-nvr.service|/etc/tmpfiles.d/mini-nvr.conf) ;;
+    "$BASE/README.md"|"$BASE/TEST-RESULTS.md"|"$BASE/backup-project.sh"|"$BASE/resume-install.sh"|"$BASE/uninstall.sh"|"$BASE/VERSION"|"$BASE/system"|"$WEB/nginx.conf"|"$WEB/html/index.html"|"$WEB/html/nvr.css"|"$WEB/html/nvr.js"|"$WEB/html/fonts"|"$DEST/server.py"|"$DEST/cleanup.py"|"$DEST/nvr_features"|"$CONFIG"|"$BASE/status.sh"|"$BASE/cleanup.py"|/etc/cron.d/camera-backup|/etc/systemd/system/mini-nvr.service|/etc/tmpfiles.d/mini-nvr.conf) ;;
     *) echo 'Unexpected backup path'; exit 1;;
   esac
 done
