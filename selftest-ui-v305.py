@@ -48,7 +48,17 @@ def mock(route):
                            '<span>RTSP fixture ' + path.split('/')[2] + '</span>',content_type='text/html')
     elif path == "/nvr/status":
         route.fulfill(json={**status, "mqttDiscovery": {key: mqtt[key] for key in ("enabled", "status")}})
+    elif path == "/nvr/events/details":
+        data = route.request.post_data_json
+        route.fulfill(json=next(src for src in status["events"]["sources"] if src["id"] == data["id"]))
     elif path == "/nvr/events/config":
+        data = route.request.post_data_json
+        sources = status["events"]["sources"]
+        source = next(src for src in sources if src["id"] == data["id"])
+        if data["action"] == "delete":
+            sources.remove(source)
+        elif data["action"] in ("disable", "enable"):
+            source["enabled"] = data["action"] == "enable"
         route.fulfill(json={"ok": True})
     elif path == "/nvr/events/history":
         assert parse_qs(url.query)["thumbnails"] == ["1"]
@@ -215,42 +225,58 @@ with sync_playwright() as pw:
     expect(actions).to_be_hidden()
     expect(camera_status).to_be_hidden()
     expect(page.locator("#eventNew")).to_be_visible()
-    source_test = page.locator("#eventTest")
-    source_select = page.get_by_role("combobox", name="Nguồn cần kiểm tra")
-    expect(source_test).to_be_enabled()
-    expect(source_select).to_have_value("legacy")
-    source_select.select_option("abcd12345678")
-    page.evaluate("refreshStatus()")
-    expect(source_select).to_have_value("abcd12345678")
+    expect(page.locator("#eventTest, #eventTestSource")).to_have_count(0)
+    expect(page.locator("#eventCheck")).to_be_visible()
+    expect(page.locator("#eventNew")).to_have_text("Thêm")
+    expect(page.locator("#openAddCamModal")).to_have_text("Thêm")
     page.locator("#eventNew").click()
     expect(page.locator("#eventDialog")).to_be_visible()
     page.keyboard.press("Escape")
-    expect(source_test).to_be_enabled()
-    with page.expect_request(lambda request: request.url.endswith("/nvr/events/config")) as sent:
-        source_test.press("Enter")
-    assert sent.value.post_data_json == {
-        "id": "abcd12345678", "action": "test", "confirm": "SAVE EVENT", "adminPassword": True,
-    }
-    expect(source_test).to_be_enabled()
+    source_id = "abcd12345678"
+    row = page.locator(".event-source-row").filter(has=page.locator(f'[data-event-menu="{source_id}"]'))
+    menu = row.locator(".cam-menu-panel")
+    trigger = row.locator(".cam-menu-btn")
+    trigger.press("Enter")
+    expect(menu.get_by_role("button")).to_have_text(["Sửa", "Tắt nguồn", "Kiểm tra", "Xóa"])
+    page.evaluate("refreshStatus()")
+    expect(menu).to_be_visible()
+    page.locator("#uiLanguage").click()
+    expect(menu).to_be_hidden()
+    trigger.press("Space")
+    expect(menu.get_by_role("button")).to_have_text(["Edit", "Disable source", "Check", "Delete"])
+    page.locator("#uiLanguage").click()
+    trigger.press("Enter")
+    menu.get_by_role("button",name="Sửa",exact=True).press("Enter")
+    dialog = page.locator("#eventDialog")
+    expect(dialog).to_be_visible()
+    expect(dialog.locator(".controls").last.get_by_role("button")).to_have_text(["Lưu nguồn sự kiện"])
+    page.keyboard.press("Escape")
+
+    def send_source(label, action, confirm=False):
+        trigger.press("Enter")
+        if confirm:
+            page.once("dialog", lambda dialog: dialog.accept())
+        with page.expect_request(lambda request: request.url.endswith("/nvr/events/config")) as sent:
+            menu.get_by_role("button", name=label, exact=True).press("Enter")
+        assert sent.value.post_data_json == {
+            "id": source_id, "action": action, "confirm": "SAVE EVENT", "adminPassword": True,
+        }
+
+    send_source("Kiểm tra", "test")
+    expect(menu).to_be_hidden()
     page.set_viewport_size({"width": 360, "height": 800})
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1")
-    page.set_viewport_size({"width": 1440, "height": 940})
+    send_source("Tắt nguồn", "disable", confirm=True)
+    expect(row).to_contain_text("Đã tắt")
+    trigger.press("Space")
+    expect(menu.get_by_role("button")).to_have_text(["Khôi phục", "Xóa"])
     screenshot(page, "05-event-providers")
-    sources = status["events"]["sources"]
-    try:
-        sources[1]["enabled"] = False
-        page.evaluate("refreshStatus()")
-        expect(source_select).to_have_value("legacy")
-        expect(source_select.locator("option")).to_have_count(1)
-        sources[0]["enabled"] = False
-        page.evaluate("refreshStatus()")
-        expect(source_test).to_be_disabled()
-        expect(source_select).to_be_disabled()
-    finally:
-        for source in sources:
-            source["enabled"] = True
-    page.evaluate("refreshStatus()")
-    expect(source_test).to_be_enabled()
+    page.keyboard.press("Escape")
+    send_source("Khôi phục", "enable")
+    expect(row).not_to_contain_text("Đã tắt")
+    page.set_viewport_size({"width": 1440, "height": 940})
+    send_source("Xóa", "delete", confirm=True)
+    expect(row).to_have_count(0)
     page.locator('[data-tab="system"]').click()
     expect(page.locator("#systemLocalStorage .storage-guard-state")).to_have_text("OK")
     screenshot(page, "06-system-overview")

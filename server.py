@@ -628,7 +628,8 @@ import selectors, ssl, urllib.parse, xml.etree.ElementTree as ET
 from xml.sax.saxutils import escape as xml_escape
 
 EXTERNAL_PROVIDERS={'software','onvif','webhook','mqtt','homeassistant','manual'}
-SOFTWARE_SLOTS=threading.BoundedSemaphore(1)
+SOFTWARE_WORKER_LIMIT=2
+SOFTWARE_SLOTS=threading.BoundedSemaphore(SOFTWARE_WORKER_LIMIT)
 ONVIF_RENEW_INTERVAL=45
 
 def safe_endpoint(value,schemes):
@@ -755,7 +756,7 @@ class ExternalFeed(EventFeed):
         c=next(iter(cfg['mapping']))
         if not self.mapped(c) or self.n.settings['modes'].get(c) not in EVENT_MODES:raise Problem('Waiting for Event Mode')
         if int(next(l.split()[1] for l in Path('/proc/meminfo').read_text().splitlines() if l.startswith('MemAvailable:')))<160*1024:raise Problem('Low available memory')
-        if not SOFTWARE_SLOTS.acquire(False):raise Problem('Software worker limit: 1')
+        if not SOFTWARE_SLOTS.acquire(False):raise Problem(f'Software worker limit: {SOFTWARE_WORKER_LIMIT}')
         p=None
         try:
             p=subprocess.Popen(['nice','-n','10','ffmpeg','-nostdin','-hide_banner','-loglevel','error','-rtsp_transport','tcp','-threads','1','-filter_threads','1','-i','rtsp://127.0.0.1:8554/'+c,'-an','-sn','-dn','-vf',f"fps={cfg['fps']},scale=320:180,format=gray",'-threads','1','-c:v','rawvideo','-f','rawvideo','pipe:1'],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
@@ -1031,10 +1032,13 @@ class EventManager:
                 with f.lock:
                     f.path.unlink(missing_ok=True); f.retired=True; f.generation+=1; f.cfg=None; f.history_path.unlink(missing_ok=True); f.active.clear(); f.history.clear()
                 self.feeds.pop(i); return {'ok':True}
-            if action=='disable' or data.get('enabled') is False:
+            if action in ('enable','disable') or (action=='save' and data.get('enabled') is False):
                 if not f or not f.cfg:raise Problem('Chọn nguồn.')
                 with f.lock:
-                    cfg={**f.cfg,'enabled':False}; atomic_json(f.path,cfg); f.finish_all(); f.cfg=cfg; f.generation+=1; f.last=0.; f.error='Disabled'
+                    enabled=action=='enable'
+                    if bool(f.cfg.get('enabled',True))==enabled:return {'ok':True}
+                    cfg={**f.cfg,'enabled':enabled}; atomic_json(f.path,cfg); f.finish_all(); f.cfg=cfg
+                    f.generation+=1; f.last=0.; f.last_wall=None; f.error='Connecting' if enabled else 'Disabled'
                     if isinstance(f,ExternalFeed):f.reset()
                 return {'ok':True}
             if action!='save':raise Problem('Action không hợp lệ.')

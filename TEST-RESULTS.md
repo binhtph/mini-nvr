@@ -1,5 +1,18 @@
 # Kiểm thử Mini NVR
 
+## Nguồn sự kiện và giao diện Sao lưu · v3.1.0
+
+Baseline v3.0.5.2. Kiểm thử cục bộ trên WSL2 AMD64 bằng API giả lập hoặc video tổng hợp.
+
+| Hạng mục | Kết quả |
+|---|---|
+| Chromium và Edge · Camera, Nguồn sự kiện, Live | **PASS.** Menu ba chấm chọn đúng ID qua bàn phím. Nguồn đã tắt chỉ có Khôi phục và Xóa. Form chỉnh sửa chỉ có thao tác lưu. Luồng Live, MQTT Viewer/Admin và tài nguyên qua tiền tố Ingress qua hồi quy. |
+| Chromium · Đích sao lưu và lịch sử | **PASS.** Khung 360, 390 và 1440 px, VI/EN. Kiểm tra lên/xuống ngăn cài đặt, hủy bản nháp, ba tab, lưu cấu hình, tạm dừng/tiếp tục tải, chọn đích và dọn lịch sử. Bài OAuth dùng callback và tài khoản giả lập. |
+| Chromium · Ổ ghi | **PASS.** Làm mới và Xóa bản ghi nằm giữa thanh tab và dải số liệu. Cả hai ẩn khi mở Sao lưu. Cảnh báo mount và Storage Guard vẫn hiển thị. |
+| Event Engine · hai nguồn Software Motion | **PASS.** Hai tiến trình FFmpeg cùng xử lý video tổng hợp. Lấy đủ hai slot, trả slot khi tắt một nguồn, giữ cấu hình khi khôi phục, và kiểm tra fallback SD. Nguồn RTSP được thay bằng video tổng hợp trong bài này. |
+| Kho tác vụ SQLite | **PASS.** Kiểm tra lọc theo đích, phân trang, giữ tác vụ đang chạy hoặc có thể thử lại, SHA-256 và trạng thái sau khi dọn lịch sử. |
+| Phạm vi môi trường | **NOT RUN cục bộ** HAOS Supervisor, camera thật, Safari và HA1 production. CI kiểm tra Standalone, Docker Compose và image App riêng. Nghiệm thu Supervisor AMD64 phải qua workflow của tag. |
+
 ## Kiểm tra nguồn và giao diện lưu trữ · v3.0.5.2
 
 - **PASS** WSL2 AMD64, Chromium và Edge với API giả lập. Chọn được nguồn đang bật mà không cần mở form sửa và gửi lệnh kiểm tra đúng ID, kể cả nguồn đang offline. Nút bị khóa khi không còn nguồn đang bật.

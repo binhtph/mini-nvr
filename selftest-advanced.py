@@ -44,6 +44,14 @@ def test_archive_history(root):
     assert history['archiveDestinations']==[
         {'id':'nas','kind':'nas','label':'NAS fixture'}, {'id':'drive','kind':'drive','label':'Drive fixture'}]
 
+    drive_page=ops.action({'action':'history','kind':'archive','destination':'drive','limit':1})
+    assert drive_page['total']==1 and not drive_page['hasMore']
+    assert [row['id'] for row in drive_page['jobs']]==[jobs['done']]
+    nas_page=ops.action({'action':'history','kind':'archive','destination':'nas','limit':2})
+    assert nas_page['total']==6 and nas_page['hasMore']
+    assert {row['dest'] for row in nas_page['jobs']}=={'nas'}
+    assert nas_page['jobs'][0]['state']=='running'
+
     ops.upload_progress[jobs['running']]=43
     history=ops.action({'action':'clear-archive-history','kind':'archive','confirm':'CLEAR'})
     assert next(row for row in history['jobs'] if row['state']=='running')['progress']==43

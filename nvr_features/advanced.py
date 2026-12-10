@@ -603,6 +603,12 @@ class Advanced:
         kind = data.get('kind')
         if kind not in (None, 'archive', 'notify'):
             raise ValueError('Invalid job kind')
+        history_destination = data.get('destination')
+        if history_destination is not None and (
+            kind != 'archive' or not isinstance(history_destination, str)
+            or not 1 <= len(history_destination) <= 80
+        ):
+            raise ValueError('Invalid archive history destination')
         limit = data.get('limit', 50)
         offset = data.get('offset', 0)
         if type(limit) is not int or not 1 <= limit <= 200 or type(offset) is not int or not 0 <= offset <= 1000000:
@@ -655,6 +661,9 @@ class Advanced:
             else:
                 kind_clause=''
                 kind_params=()
+            if history_destination is not None:
+                kind_clause += ' AND dest=?'
+                kind_params += (history_destination,)
             total=db.execute(f'SELECT COUNT(*) FROM jobs WHERE history_hidden=0 {kind_clause}',kind_params).fetchone()[0]
             running_rows=db.execute(
                 f"SELECT id,kind,dest,payload,state,attempts,created,digest,error FROM jobs WHERE history_hidden=0 AND state='running' {kind_clause} ORDER BY id DESC LIMIT ?",
