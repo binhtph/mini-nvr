@@ -324,14 +324,21 @@ with sync_playwright() as playwright:
             for provider in kinds[:4]
         ]
         assert len(set(colors))==4
-        drawer=editor.locator('.archive-drawer')
+        settings_dialog=editor.locator('.archive-settings-dialog')
         nas_card.get_by_role('button',name='Tùy chọn đích').click()
         nas_card.get_by_role('button',name='Cài đặt').click()
-        expect(drawer).to_be_visible()
+        expect(settings_dialog).to_be_visible()
+        assert settings_dialog.evaluate("""dialog => {
+            const box = dialog.getBoundingClientRect();
+            return Math.abs(box.left + box.width / 2 - innerWidth / 2) <= 2
+                && Math.abs(box.top + box.height / 2 - innerHeight / 2) <= 2;
+        }""")
+        if output_dir := os.getenv('NVR_UI_SCREENSHOTS'):
+            page.screenshot(path=Path(output_dir) / f'backup-settings-{width}.png',animations='disabled')
         expect(editor.locator('input[name=label]')).to_have_value('NAS fixture')
         expect(editor.locator('input[name=mount]')).to_have_value('/mnt/fixture')
         expect(editor.locator('input[name=quota]')).to_be_hidden()
-        expect(drawer.get_by_role('button',name='Kiểm tra kết nối')).to_be_visible()
+        expect(settings_dialog.get_by_role('button',name='Kiểm tra kết nối')).to_be_visible()
         page.keyboard.press('Escape')
         expect(page.locator('[data-dest-editor]:visible')).to_have_count(0)
 
@@ -349,9 +356,9 @@ with sync_playwright() as playwright:
                 assert checked.value.post_data_json['name']==ids[index]
                 menu.click()
             target_row.get_by_role('button',name='Cài đặt',exact=True).click()
-            expect(drawer.get_by_role('switch',name='Log '+names[index],exact=True)).to_have_count(0)
-            expect(drawer.get_by_role('button',name='Kiểm tra kết nối',exact=True)).to_be_visible()
-            save=drawer.get_by_role('button',name='Lưu cấu hình',exact=True)
+            expect(settings_dialog.get_by_role('switch',name='Log '+names[index],exact=True)).to_have_count(0)
+            expect(settings_dialog.get_by_role('button',name='Kiểm tra kết nối',exact=True)).to_be_visible()
+            save=settings_dialog.get_by_role('button',name='Lưu cấu hình',exact=True)
             with page.expect_request(lambda req: req.url.endswith('/nvr/advanced') and
                                      req.post_data_json.get('action')=='archive-save') as saved:
                 save.press('Enter')
@@ -360,7 +367,7 @@ with sync_playwright() as playwright:
             expect(editor.locator('input[name=label]')).to_have_value(names[index])
             page.wait_for_function('!archiveLoadPending && !archiveFormHost.inert')
             page.keyboard.press('Escape')
-            expect(drawer).to_be_hidden()
+            expect(settings_dialog).to_be_hidden()
 
         rows.locator(':scope > summary').filter(has_text='Drive fixture').click()
         account=editor.locator('.archive-drive-account')
@@ -395,7 +402,7 @@ with sync_playwright() as playwright:
         editor.get_by_text('Cấu hình OAuth',exact=True).click()
         expect(editor.locator('input[name=clientSecret]')).to_have_attribute('type','password')
         expect(editor.locator('input[name=clientSecret]')).to_have_value('')
-        expect(drawer).to_be_visible()
+        expect(settings_dialog).to_be_visible()
         expect(editor.get_by_text('Bản ghi và bản sao hiện có',exact=True)).to_have_count(0)
         save=editor.get_by_role('button',name='Lưu cấu hình',exact=True)
         assert save.evaluate("""button => button.form.matches('.archive-form') &&
@@ -449,7 +456,7 @@ with sync_playwright() as playwright:
         page.keyboard.press('Escape')
 
         add_destination=editor.get_by_role('button',name='Thêm đích sao lưu',exact=True)
-        draft=editor.locator('.archive-drawer')
+        draft=editor.locator('.archive-settings-dialog')
         cancel_draft=draft.get_by_role('button',name='Hủy',exact=True)
         submitted_drafts=[]
         page.on('request',lambda req: submitted_drafts.append(req)
@@ -522,9 +529,9 @@ with sync_playwright() as playwright:
             && !Object.values(sessionStorage).some(value => value.includes('dummy-client-secret'))''')
 
         expect(editor.locator('input[name=quota]')).to_be_hidden()
-        drawer.get_by_role('button',name='Camera & loại clip').click()
-        expect(drawer.locator('select[name=cameras]')).to_be_visible()
-        drawer.get_by_role('button',name='Chính sách lưu',exact=True).click()
+        settings_dialog.get_by_role('button',name='Camera & loại clip').click()
+        expect(settings_dialog.locator('select[name=cameras]')).to_be_visible()
+        settings_dialog.get_by_role('button',name='Chính sách lưu',exact=True).click()
         expect(editor.locator('input[name=autoCleanup]')).to_be_disabled()
         editor.locator('select[name=deleteMode]').select_option('trash')
         expect(editor.locator('input[name=autoCleanup]')).to_be_enabled()

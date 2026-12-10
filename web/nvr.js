@@ -2863,21 +2863,21 @@ document.querySelector('[data-subpanel="st-backup"]').prepend(archiveEditor);
 const archiveOverviewList=document.createElement('div');archiveOverviewList.className='archive-overview-list';archiveOverviewList.hidden=true;
 const archiveItems=document.createElement('div');
 const archiveListStatus=archiveText('p','');archiveListStatus.setAttribute('role','status');
-const archiveDrawer=document.createElement('dialog');archiveDrawer.className='archive-drawer';
-const archiveDrawerTitle=archiveText('h3','');archiveDrawerTitle.id='archiveDrawerTitle';
-archiveDrawer.setAttribute('aria-labelledby',archiveDrawerTitle.id);
-const archiveDrawerHead=document.createElement('div');archiveDrawerHead.className='panel-head';
-const archiveDrawerClose=button('×',()=>dismissArchiveDrawer());
-archiveDrawerClose.className='icon-btn';archiveDrawerClose.title='Đóng';
-archiveDrawerClose.setAttribute('aria-label','Đóng');
-archiveDrawerHead.append(archiveDrawerTitle,archiveDrawerClose);
-const archiveDrawerBody=document.createElement('div');archiveDrawerBody.className='archive-drawer-body';
+const archiveSettingsDialog=document.createElement('dialog');archiveSettingsDialog.className='archive-settings-dialog';
+const archiveSettingsDialogTitle=archiveText('h3','');archiveSettingsDialogTitle.id='archiveSettingsDialogTitle';
+archiveSettingsDialog.setAttribute('aria-labelledby',archiveSettingsDialogTitle.id);
+const archiveSettingsDialogHead=document.createElement('div');archiveSettingsDialogHead.className='panel-head';
+const archiveSettingsDialogClose=button('×',()=>dismissArchiveSettings());
+archiveSettingsDialogClose.className='icon-btn';archiveSettingsDialogClose.title='Đóng';
+archiveSettingsDialogClose.setAttribute('aria-label','Đóng');
+archiveSettingsDialogHead.append(archiveSettingsDialogTitle,archiveSettingsDialogClose);
+const archiveSettingsDialogBody=document.createElement('div');archiveSettingsDialogBody.className='archive-settings-dialog-body';
 const archiveFormHost=document.createElement('div');
 const archiveResult=archiveText('p','');archiveResult.setAttribute('role','status');
-archiveDrawerBody.append(archiveFormHost,archiveResult);
-archiveDrawer.append(archiveDrawerHead,archiveDrawerBody);
-archiveEditor.append(archiveDrawer);
-archiveDrawer.addEventListener('cancel',e=>{e.preventDefault();dismissArchiveDrawer();});
+archiveSettingsDialogBody.append(archiveFormHost,archiveResult);
+archiveSettingsDialog.append(archiveSettingsDialogHead,archiveSettingsDialogBody);
+archiveEditor.append(archiveSettingsDialog);
+archiveSettingsDialog.addEventListener('cancel',e=>{e.preventDefault();dismissArchiveSettings();});
 const archiveAddBtn=button('+ Thêm đích',()=>{if(!archiveLoadPending&&canLeaveArchive())openArchiveRow('');});
 archiveAddBtn.className='btn-sm primary';
 archiveAddBtn.title='Thêm đích sao lưu';
@@ -2898,7 +2898,7 @@ let archiveLoadTarget=null;
 let archiveSummaryKey='';
 function clearArchiveDrafts(){
  archiveLoadSequence++;archiveLoadPending=false;archiveLoadTarget=null;archiveSettings=null;archiveSelection=null;
- archiveDrawer.close();archiveRows.clear();archiveItems.replaceChildren();archiveFormHost.replaceChildren();
+ archiveSettingsDialog.close();archiveRows.clear();archiveItems.replaceChildren();archiveFormHost.replaceChildren();
  archiveListStatus.textContent='';archiveResult.textContent='';archiveAddBtn.hidden=true;
  renderArchiveOverview(state.status?.archiveStorage||[]);
 }
@@ -3060,7 +3060,7 @@ function canLeaveArchive(){
  const dirty=legacy?._dirty||archiveFormHost.querySelector('form')?.dataset.dirty==='1';
  return !dirty||uiConfirm('Bỏ thay đổi chưa lưu?');
 }
-function dismissArchiveDrawer(){
+function dismissArchiveSettings(){
  if(!canLeaveArchive())return;
  if(archiveLoadTarget===archiveSelection)archiveLoadTarget=null;
  openArchiveRow(null);
@@ -3070,14 +3070,14 @@ function openArchiveRow(id){
  if(id!==null&&!row)return;
  archiveSelection=id;
  if(!row){
-  archiveDrawer.close();
+  archiveSettingsDialog.close();
   archiveFormHost.replaceChildren();archiveResult.textContent='';
   return;
  }
- archiveDrawerTitle.textContent=row.target?archiveDestinationName(row.target.kind,row.target.label||id):'Thêm đích sao lưu';
- archiveDrawerBody.scrollTop=0;
+ archiveSettingsDialogTitle.textContent=row.target?archiveDestinationName(row.target.kind,row.target.label||id):'Thêm đích sao lưu';
+ archiveSettingsDialogBody.scrollTop=0;
  renderArchiveEditor(row.target);
- if(!archiveDrawer.open)archiveDrawer.showModal();
+ if(!archiveSettingsDialog.open)archiveSettingsDialog.showModal();
 }
 async function archiveCheck(target){
  const id=target.id;
@@ -3101,7 +3101,7 @@ async function changeArchiveDestination(target,action){
   notice('Đã cập nhật đích sao lưu.');
   await loadArchives(action==='archive-remove'?null:archiveSelection);
   document.querySelector('[data-jobs="archive"]')?._autoLoadHistory?.();
- }catch(err){if(archiveDrawer.open)archiveResult.textContent=err.message;else notice(err.message,true);}
+ }catch(err){if(archiveSettingsDialog.open)archiveResult.textContent=err.message;else notice(err.message,true);}
  finally{archiveFormHost.inert=false;}
 }
 function renderArchiveDestinations(name){
@@ -3126,7 +3126,7 @@ function renderArchiveDestinations(name){
    const menu=rowMenu(actions,'archive',id);
    const edit=()=>{
     if(archiveSelection!==id&&canLeaveArchive())openArchiveRow(id);
-    if(archiveSelection===id)archiveDrawerClose.focus({preventScroll:true});
+    if(archiveSelection===id)archiveSettingsDialogClose.focus({preventScroll:true});
    };
    const check=menu.item('Kiểm tra kết nối',()=>archiveCheck(target),'archive-check:'+id);
    check.prepend(uiIcon('scan'));
@@ -3315,8 +3315,8 @@ function renderArchiveEditor(target){
    const response=await archiveRequest('archive-save',{name:target?.id||'',config:data});await loadArchives(response.id);
   }catch(e){archiveResult.textContent=e.message;}finally{save.disabled=false;archiveFormHost.inert=false;}
  };
- const footer=document.createElement('div');footer.className='archive-drawer-footer';
- const cancel=button(target?'Đóng':'Hủy',dismissArchiveDrawer);
+ const footer=document.createElement('div');footer.className='archive-settings-dialog-footer';
+ const cancel=button(target?'Đóng':'Hủy',dismissArchiveSettings);
  cancel.type='button';
  save.className='primary';save.setAttribute('form',form.id);
  footer.append(cancel,save);
