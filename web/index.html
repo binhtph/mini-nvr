@@ -107,8 +107,6 @@
               <div class="record-calendar" hidden="" id="pbCalendar"><div class="controls calendar-head"><button aria-label="Tháng trước" id="calPrev">←</button><strong id="calMonth"></strong><button aria-label="Tháng sau" id="calNext">→</button><button id="calToday">Tháng này</button></div><div class="calendar-grid" id="calGrid"></div><div class="legend"><span><i class="dot green"></i> SD</span><span><i class="dot blue"></i> HD</span><span><i class="dot amber"></i> Đang ghi</span><span><i class="dot event"></i> Sự kiện</span></div><p class="muted" id="calInfo" role="status"></p></div>
             </div>
             <select id="pbQuality" aria-label="Stream"><option selected="" value="auto">Auto</option><option value="sd">SD</option><option value="hd">HD</option></select>
-          </div>
-          <div class="toolbar-group">
             <button id="refreshTimeline" type="button" class="icon-btn btn-sm" aria-label="Làm mới" title="Làm mới"><svg aria-hidden="true" class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg></button>
           </div>
         </div>
@@ -174,6 +172,7 @@
               </div>
             </div>
             <div id="pbEventsPane">
+              <p id="pbEventsMessage" class="pb-events-message muted" role="status" hidden></p>
               <div class="ev-list" id="eventRows"></div>
             </div>
             <div id="pbSegmentsPane" hidden>

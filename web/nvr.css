@@ -1288,6 +1288,7 @@ td button { height: 28px; padding: 0 10px; font-size: 12px; }
 .pb-side-head .toolbar-group { flex-wrap: nowrap; gap: 4px; }
 .pb-side-head .toolbar-group { min-width: 0; max-width: 100%; }
 .pb-side-head select { height: 28px; font-size: var(--ui-size, 12px); padding: 0 28px 0 8px; max-width: 100%; }
+.pb-events-message { margin: 0; padding: 22px 12px; text-align: center; }
 .ev-list { display: flex; flex-direction: column; max-height: 460px; overflow-y: auto; }
 .ev-row {
   display: flex;

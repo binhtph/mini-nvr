@@ -694,6 +694,13 @@ class Advanced:
                     'orphanedQueued':orphaned_queued,
                     'notifications':list(targets),'archives':list(archives),'archiveDestinations':metadata,
                     'monitorError':self.last_error,'delivery':delivery}
+            if kind=='archive':
+                uploads=db.execute("SELECT id,dest,payload FROM jobs WHERE history_hidden=0 AND kind='archive' AND state='running' ORDER BY id DESC")
+                result['archiveUploads']=[
+                    {'dest':row['dest'],'file':json.loads(row['payload']).get('file',''),
+                     'progress':self.upload_progress.get(row['id'],0)}
+                    for row in uploads
+                ]
             if hidden_count is not None:
                 result['hidden']=hidden_count
             return result

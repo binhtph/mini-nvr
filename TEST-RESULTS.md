@@ -8,6 +8,7 @@ Baseline v3.0.5.2. Kiểm thử cục bộ trên WSL2 AMD64 bằng API giả l�
 |---|---|
 | Chromium và Edge · Camera, Nguồn sự kiện, Live | **PASS.** Menu ba chấm chọn đúng ID qua bàn phím. Nguồn đã tắt chỉ có Khôi phục và Xóa. Form chỉnh sửa chỉ có thao tác lưu. Luồng Live, MQTT Viewer/Admin và tài nguyên qua tiền tố Ingress qua hồi quy. |
 | Chromium · Đích sao lưu và lịch sử | **PASS.** Khung 360, 390 và 1440 px, VI/EN. Kiểm tra lên/xuống ngăn cài đặt, hủy bản nháp, ba tab, lưu cấu hình, tạm dừng/tiếp tục tải, chọn đích và dọn lịch sử. Bài OAuth dùng callback và tài khoản giả lập. |
+| Chromium và Edge · Xem lại | **PASS.** Nút Làm mới nằm trong nhóm chọn nguồn. Khoảng thời gian trống hiện thông báo VI/EN. Lỗi truy vấn sự kiện có thông báo riêng và danh sách hiện lại khi tải thành công. |
 | Chromium · Ổ ghi | **PASS.** Làm mới và Xóa bản ghi nằm giữa thanh tab và dải số liệu. Cả hai ẩn khi mở Sao lưu. Cảnh báo mount và Storage Guard vẫn hiển thị. |
 | Event Engine · hai nguồn Software Motion | **PASS.** Hai tiến trình FFmpeg cùng xử lý video tổng hợp. Lấy đủ hai slot, trả slot khi tắt một nguồn, giữ cấu hình khi khôi phục, và kiểm tra fallback SD. Nguồn RTSP được thay bằng video tổng hợp trong bài này. |
 | Kho tác vụ SQLite | **PASS.** Kiểm tra lọc theo đích, phân trang, giữ tác vụ đang chạy hoặc có thể thử lại, SHA-256 và trạng thái sau khi dọn lịch sử. |

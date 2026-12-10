@@ -26,6 +26,7 @@ fail_mqtt = False
 asset_requests = []
 errors = []
 snapshots_enabled = True
+event_fixture = "populated"
 
 
 def mock(route):
@@ -66,6 +67,12 @@ def mock(route):
         start = datetime.fromisoformat(parse_qs(url.query)["start"][0]).timestamp()
         rows = [{"start": start + 30 + i * 45, "end": start + 39 + i * 45, "provider": "isapi"}
                 for i in range(180)]
+        if event_fixture == "error":
+            route.fulfill(status=503, json={"error":"Event log fixture unavailable"})
+            return
+        if event_fixture == "empty":
+            route.fulfill(json=[])
+            return
         if snapshots_enabled:
             rows[0]["image"] = photo
             rows[1]["image"] = missing
@@ -164,6 +171,22 @@ with sync_playwright() as pw:
     snapshots_enabled = False
     page.locator("#refreshTimeline").click()
     expect(page.locator(".ev-thumbnail")).to_have_count(0)
+    hint = page.locator("#pbEventsMessage")
+    expect(hint).to_be_hidden()
+    event_fixture = "empty"
+    page.locator("#refreshTimeline").press("Enter")
+    expect(hint).to_have_text("Không có sự kiện trong khoảng thời gian này.")
+    screenshot(page, "16-playback-empty")
+    page.locator("#uiLanguage").click()
+    expect(hint).to_have_text("No events in this time range.")
+    page.locator("#uiLanguage").click()
+    event_fixture = "error"
+    page.locator("#refreshTimeline").click()
+    expect(hint).to_have_text("Không tải được danh sách sự kiện.")
+    event_fixture = "populated"
+    page.locator("#refreshTimeline").click()
+    expect(page.locator("#eventRows .ev-row")).to_have_count(180)
+    expect(hint).to_be_hidden()
     page.locator("#pbTabSegments").click()
     local = page.locator('#segmentRows tr').filter(has=page.locator('a[href$="/compatible"]'))
     expect(local.first.get_by_role("link", name="Tải file gốc")).to_be_visible()
@@ -253,7 +276,10 @@ with sync_playwright() as pw:
     page.keyboard.press("Escape")
 
     def send_source(label, action, confirm=False):
+        expect(trigger).to_have_attribute("aria-expanded", "false")
+        trigger.scroll_into_view_if_needed()
         trigger.press("Enter")
+        expect(trigger).to_have_attribute("aria-expanded", "true")
         if confirm:
             page.once("dialog", lambda dialog: dialog.accept())
         with page.expect_request(lambda request: request.url.endswith("/nvr/events/config")) as sent:

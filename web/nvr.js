@@ -40,6 +40,10 @@ Gỡ cấu hình|Remove configuration
 Tải lên|Upload
 Lọc theo đích|Filter by destination
 Lọc trạng thái|Filter by status
+Không có sự kiện trong khoảng thời gian này.|No events in this time range.
+Không có sự kiện phù hợp với bộ lọc.|No events match the filter.
+Không tải được danh sách sự kiện.|Could not load events.
+Đang tải sự kiện…|Loading events…
 Làm mới|Refresh
 Rảnh|Idle
 Rảnh · bản sao cuối {0}|Idle · last backup {0}
@@ -1798,13 +1802,10 @@ function historyPanel(panel,r){
  }
  if(archive){
    archiveDelivery=r.delivery||{};
-   if(panel._archiveDestination)archiveActiveJobs.delete(panel._archiveDestination);
-   else archiveActiveJobs.clear();
+   archiveActiveJobs.clear();
    panel._syncDestinations(r.archiveDestinations||[...destinations.values()]);
-   for(const job of r.jobs){
-     if((job.state==='running'||Number.isInteger(job.progress))&&job.dest&&!archiveActiveJobs.has(job.dest)){
-       archiveActiveJobs.set(job.dest,{progress:Number.isInteger(job.progress)?job.progress:0,file:job.payload?.file||'',camera:job.payload?.camera||''});
-     }
+   for(const job of r.archiveUploads||[]){
+     if(job.dest&&!archiveActiveJobs.has(job.dest))archiveActiveJobs.set(job.dest,job);
    }
    syncArchiveRowMetrics();
  }
@@ -3442,7 +3443,60 @@ $('pbDate').addEventListener('click',e=>{e.preventDefault();e.stopPropagation();
 document.addEventListener('click',e=>{if(!$('pbCalendar').hidden&&!$('pbDateWrap')?.contains(e.target))closeCalendar();});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('pbCalendar').hidden)closeCalendar();});
 $('calPrev').onclick=()=>shiftMonth(-1);$('calNext').onclick=()=>shiftMonth(1);$('calToday').onclick=()=>{calMonth=vnParts(Date.now()/1000).date.slice(0,7);loadCalendar();};
-async function loadTimeline(){if(state.tab!=='playback')return;if(!CAMS.length){timelineReq++;timelineKey='';state.rows=[];state.eventRows=[];renderTimeline();$('timelineInfo').textContent='Chưa có camera';closeCalendar();return;}if(!state.windowEnd){calcWindow();return;}const id=++timelineReq;const c=cameraInfo($('pbCam').value);if($('pbPageMeta'))$('pbPageMeta').textContent=`${c?.label||$('pbCam').value||'—'} · ${$('pbDate').value||vnParts(state.selected).date}`;$('pbQuality').querySelector('[value=hd]').disabled=!c?.hasHD;if(!c?.hasHD&&$('pbQuality').value==='hd')$('pbQuality').value='auto';applyPlaybackAspect();loadCalendar();const paths=pbPaths(),a=state.windowStart,b=state.windowEnd,key=paths.join(',')+'|'+a+'|'+b+'|'+archiveSource.value;if(timelineKey!==key){timelineKey=key;state.rows=[];state.eventRows=[];renderTimeline();$('timelineInfo').textContent='Đang tải timeline…';}try{const query=path=>new URLSearchParams({path,start:iso(a),end:iso(b),source:archiveSource.value});const [groups,events]=await Promise.all([Promise.all(paths.map(path=>api('timeline?'+query(path)))),api('events/history?'+query(paths[0])+'&thumbnails=1').catch(()=>[])]);if(id!==timelineReq||state.tab!=='playback')return;state.rows=sortRows(groups.flatMap((rows,i)=>rows.map(r=>({...r,path:paths[i],quality:rowQuality(paths[i])}))));state.eventRows=events;const old=$('pbProvider').value;$('pbProvider').replaceChildren();addOptions($('pbProvider'),[['all','All providers'],...[...new Set(events.map(e=>e.provider||'isapi'))].sort().map(p=>[p,p.toUpperCase()])]);if([...$('pbProvider').options].some(o=>o.value===old))$('pbProvider').value=old;renderTimeline();if(!state.playlist)applyPlaybackAspect();}catch(e){if(id!==timelineReq)return;state.rows=[];state.eventRows=[];renderTimeline();$('timelineInfo').textContent=e.message;}}
+let playbackEventsState='idle';
+function renderPlaybackEventsMessage(events){
+ const message=$('pbEventsMessage');
+ let text='';
+ if(!events.length){
+  if(playbackEventsState==='loading')text='Đang tải sự kiện…';
+  if(playbackEventsState==='error')text='Không tải được danh sách sự kiện.';
+  if(playbackEventsState==='ready')text=state.eventRows.length?'Không có sự kiện phù hợp với bộ lọc.':'Không có sự kiện trong khoảng thời gian này.';
+ }
+ if(message.textContent!==uiTranslate(text))message.textContent=text;
+ message.hidden=!text;
+}
+async function loadTimeline(){
+ if(state.tab!=='playback')return;
+ if(!CAMS.length){
+  timelineReq++;timelineKey='';state.rows=[];state.eventRows=[];playbackEventsState='idle';
+  renderTimeline();$('timelineInfo').textContent='Chưa có camera';closeCalendar();
+  return;
+ }
+ if(!state.windowEnd){calcWindow();return;}
+ const id=++timelineReq;
+ const c=cameraInfo($('pbCam').value);
+ if($('pbPageMeta'))$('pbPageMeta').textContent=`${c?.label||$('pbCam').value||'—'} · ${$('pbDate').value||vnParts(state.selected).date}`;
+ $('pbQuality').querySelector('[value=hd]').disabled=!c?.hasHD;
+ if(!c?.hasHD&&$('pbQuality').value==='hd')$('pbQuality').value='auto';
+ applyPlaybackAspect();loadCalendar();
+ const paths=pbPaths(),a=state.windowStart,b=state.windowEnd,key=paths.join(',')+'|'+a+'|'+b+'|'+archiveSource.value;
+ playbackEventsState='loading';
+ if(timelineKey!==key){
+  timelineKey=key;state.rows=[];state.eventRows=[];
+  renderTimeline();$('timelineInfo').textContent='Đang tải timeline…';
+ }else renderPlaybackEventsMessage(filteredEvents());
+ try{
+  const query=path=>new URLSearchParams({path,start:iso(a),end:iso(b),source:archiveSource.value});
+  const [groups,events]=await Promise.all([
+   Promise.all(paths.map(path=>api('timeline?'+query(path)))),
+   api('events/history?'+query(paths[0])+'&thumbnails=1').catch(()=>null)
+  ]);
+  if(id!==timelineReq||state.tab!=='playback')return;
+  state.rows=sortRows(groups.flatMap((rows,i)=>rows.map(r=>({...r,path:paths[i],quality:rowQuality(paths[i])}))));
+  playbackEventsState=Array.isArray(events)?'ready':'error';
+  state.eventRows=Array.isArray(events)?events:[];
+  const old=$('pbProvider').value;
+  $('pbProvider').replaceChildren();
+  addOptions($('pbProvider'),[['all','All providers'],...[...new Set(state.eventRows.map(e=>e.provider||'isapi'))].sort().map(p=>[p,p.toUpperCase()])]);
+  if([...$('pbProvider').options].some(o=>o.value===old))$('pbProvider').value=old;
+  renderTimeline();
+  if(!state.playlist)applyPlaybackAspect();
+ }catch(e){
+  if(id!==timelineReq||state.tab!=='playback')return;
+  state.rows=[];state.eventRows=[];playbackEventsState='error';
+  renderTimeline();$('timelineInfo').textContent=e.message;
+ }
+}
 function selectedRow(){return state.rows.filter(r=>r.playable&&r.start<=state.selected&&r.start+Math.max(r.duration,1)>state.selected).sort((a,b)=>Number(b.quality==='hd')-Number(a.quality==='hd')||b.start-a.start)[0]||null;}
 function nextRow(){return state.rows.find(r=>r.playable&&r.start>=state.selected)||null;}
 function segStatusIcon(kind,title,cls){
@@ -3456,6 +3510,7 @@ function segStatusIcon(kind,title,cls){
 }
 let eventListSignature='';
 function renderEventRows(events,windowStart){
+ renderPlaybackEventsMessage(events);
  const list=$('eventRows'),camera=$('pbCam').value,label=cameraLabel(camera);
  const shown=events.slice(0,180);
  const signature=JSON.stringify([camera,label,windowStart,shown]);
@@ -3505,7 +3560,7 @@ function renderTimeline(){const a=state.windowStart,b=state.windowEnd,span=b-a;i
  dlTd.append(actions);
  }else{dlTd.textContent='—';dlTd.className='muted';}$('segmentRows').append(tr);}}
 $('timeline').onclick=e=>{const rect=$('track').getBoundingClientRect();const x=Math.max(0,Math.min(.999999,(e.clientX-rect.left)/rect.width));setSelected(state.windowStart+x*(state.windowEnd-state.windowStart));};$('timeline').onkeydown=e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();setSelected(state.selected+(e.key==='ArrowLeft'?-60:60));}};
-for(const id of ['pbCam','pbQuality'])$(id).onchange=()=>{stopPlayback();if(id==='pbQuality')pbPref('quality',$('pbQuality').value);$('pbAspect').value='inherit';applyPlaybackAspect();state.rows=[];state.eventRows=[];renderTimeline();loadTimeline();};for(const id of ['pbDate','pbTime'])$(id).onchange=()=>{try{setSelected(localEpoch($('pbDate').value,$('pbTime').value),true);}catch(e){notice(e.message,true);}};$('zoom').onchange=()=>{stopPlayback();calcWindow();};$('refreshTimeline').onclick=loadTimeline;$('latest').onclick=()=>setSelected(Date.now()/1000-120,true);$('prevWindow').onclick=()=>setSelected(state.selected-(state.windowEnd-state.windowStart),true);$('nextWindow').onclick=()=>setSelected(state.selected+(state.windowEnd-state.windowStart),true);
+for(const id of ['pbCam','pbQuality'])$(id).onchange=()=>{stopPlayback();if(id==='pbQuality')pbPref('quality',$('pbQuality').value);$('pbAspect').value='inherit';applyPlaybackAspect();state.rows=[];state.eventRows=[];playbackEventsState='loading';renderTimeline();loadTimeline();};for(const id of ['pbDate','pbTime'])$(id).onchange=()=>{try{setSelected(localEpoch($('pbDate').value,$('pbTime').value),true);}catch(e){notice(e.message,true);}};$('zoom').onchange=()=>{stopPlayback();calcWindow();};$('refreshTimeline').onclick=loadTimeline;$('latest').onclick=()=>setSelected(Date.now()/1000-120,true);$('prevWindow').onclick=()=>setSelected(state.selected-(state.windowEnd-state.windowStart),true);$('nextWindow').onclick=()=>setSelected(state.selected+(state.windowEnd-state.windowStart),true);
 function stopPlayback(reset=true){if(reset)state.smart=null;state.playingQuality=null;$('playingQuality').textContent='—';state.generation++;if(state.abort){state.abort.abort();state.abort=null;}if(state.hls){state.hls.destroy();state.hls=null;}const v=$('player');v.pause();v.removeAttribute('src');v.load();if(state.blob){URL.revokeObjectURL(state.blob);state.blob=null;}state.playlist=null;$('playingTime').textContent='—';$('pbMessage').textContent='';}
 function startPlayback(){stopPlayback();applyPlaybackAspect();state.abort=new AbortController();return {id:state.generation,signal:state.abort.signal};}
 function message(txt){$('pbMessage').textContent=txt;}
@@ -3576,11 +3631,9 @@ if(!window._camMenuWired){
  window._camMenuWired=true;
  document.addEventListener('click',e=>{if(!e.target.closest('.cam-menu-btn,.cam-menu-panel'))closeRowMenus();});
  document.addEventListener('keydown',e=>{if(e.key==='Escape')closeRowMenus();});
- window.addEventListener('resize',closeRowMenus);
- window.addEventListener('scroll',()=>{
-  if(openRowMenuId?.startsWith('archive:')||openRowMenuId?.startsWith('history:'))positionOpenRowMenu?.();
-  else closeRowMenus();
- },true);
+ const position=()=>positionOpenRowMenu?.();
+ window.addEventListener('resize',position);
+ window.addEventListener('scroll',position,true);
 }
 function rowMenu(parent,kind,id){
  const key=kind+':'+id;

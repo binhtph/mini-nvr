@@ -53,6 +53,8 @@ def test_archive_history(root):
     assert nas_page['jobs'][0]['state']=='running'
 
     ops.upload_progress[jobs['running']]=43
+    drive_page=ops.action({'action':'history','kind':'archive','destination':'drive'})
+    assert drive_page['archiveUploads']==[{'dest':'nas','file':'','progress':43}]
     history=ops.action({'action':'clear-archive-history','kind':'archive','confirm':'CLEAR'})
     assert next(row for row in history['jobs'] if row['state']=='running')['progress']==43
     ops.action({'action':'retry','kind':'archive','id':jobs['failed']})

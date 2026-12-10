@@ -86,6 +86,8 @@ def mock(route):
             assert request['confirm']=='CLEAR'
             hidden_jobs.update(job['id'] for job in history_jobs if job['state'] in ('done','cancelled','expired'))
         route.fulfill(json={'archives':ids,'archiveDestinations':destinations,
+                            'archiveUploads':[{'dest':job['dest'],'progress':job['progress'],'file':job['payload']['file']}
+                                              for job in history_jobs if job['state']=='running'],
                             'jobs':[job for job in history_jobs if job['id'] not in hidden_jobs
                                     and (not request.get('destination') or job['dest']==request['destination'])]})
     elif path=='/nvr/advanced' and route.request.post_data_json.get('action') in ('section','save-section'):
@@ -140,6 +142,8 @@ with sync_playwright() as playwright:
         expect(local).to_contain_text(namespace['fixture']['storagePath'])
         expect(page.locator('#archiveSystem')).to_have_count(0)
         expect(page.locator('#pbArchiveSource option').filter(has_text='S3 fixture')).to_have_count(1)
+        assert page.locator('#pbArchiveSource').evaluate(
+            "select => select.parentElement.nextElementSibling.id === 'refreshTimeline'")
         page.locator('#systemLogsView').click()
         refresh_status(page)
         expect(local).to_be_hidden()
@@ -271,6 +275,13 @@ with sync_playwright() as playwright:
         expect(selector).to_have_value(ids[1])
         expect(paused).to_be_hidden()
         expect(drive_card.locator('.dest-view-jobs')).to_have_attribute('aria-pressed','true')
+        selector.select_option(ids[0])
+        expect(running).to_be_hidden()
+        history_jobs[-1]['progress']=39
+        page.wait_for_timeout(300)
+        history.get_by_role('button',name='Làm mới',exact=True).click()
+        expect(drive_card.locator('.prog-line')).to_have_attribute('aria-valuenow','39')
+        history_jobs[-1]['progress']=28
         history.get_by_role('button',name='Bỏ lọc theo đích',exact=True).click()
         expect(selector).to_have_value('')
         expect(paused).to_be_visible()
