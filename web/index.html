@@ -5,7 +5,7 @@
     <button aria-controls="nav" aria-expanded="true" aria-label="Thu gọn / mở menu" class="icon-btn" id="uiNavToggle" title="Thu gọn menu" type="button"><svg aria-hidden="true" class="ui-icon" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" viewbox="0 0 24 24"><rect height="16" rx="2" width="18" x="3" y="4"></rect><path d="M9 4v16"></path></svg></button>
     <span class="wordmark">mini nvr</span>
     <span class="host-pill" id="host">—</span>
-    <span class="ver-tag" id="releaseVersion">3.0.3</span>
+    <span class="ver-tag" id="releaseVersion">3.0.4</span>
   </div>
   <div class="headstatus">
     <div class="ui-swatches" id="uiSwatches" role="group" aria-label="Màu nhấn"><button type="button" class="swatch-btn" data-accent-choice="mono" aria-pressed="true" aria-label="Đơn sắc" title="Đơn sắc"><span class="swatch-dot" data-dot="mono"></span></button><button type="button" class="swatch-btn" data-accent-choice="blue" aria-pressed="false" aria-label="Xanh" title="Xanh"><span class="swatch-dot" data-dot="blue"></span></button><button type="button" class="swatch-btn" data-accent-choice="amber" aria-pressed="false" aria-label="Hổ phách" title="Hổ phách"><span class="swatch-dot" data-dot="amber"></span></button></div>
@@ -159,11 +159,6 @@
                 </div>
               </div>
               <div class="selected"><strong id="chosenTime" class="mono num">—</strong><small id="chosenHint">—</small><span id="timelineInfo" class="muted"></span><span class="muted" id="pbMessage" role="status"></span></div>
-              <div class="tl-downloads" id="tlDownloads" hidden>
-                <a class="btn btn-sm" hidden="" id="downloadSegment"><svg aria-hidden="true" class="ui-icon i-sm" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>Tải file gốc</a>
-                <a class="btn btn-sm" hidden="" id="downloadCompatible">MP4 + AAC</a>
-                <div class="controls pb-event-files" id="eventFiles" hidden></div>
-              </div>
             </div>
           </div>
           <div class="panel pb-side">
@@ -182,7 +177,7 @@
               <div class="ev-list" id="eventRows"></div>
             </div>
             <div id="pbSegmentsPane" hidden>
-              <div class="seg-table-wrap"><table class="seg-table"><thead><tr><th>Luồng</th><th>Giờ</th><th>Thời lượng</th><th>Trạng thái</th></tr></thead><tbody id="segmentRows"></tbody></table></div>
+              <div class="seg-table-wrap"><table class="seg-table"><thead><tr><th>Luồng</th><th>Giờ</th><th>Thời lượng</th><th>Trạng thái</th><th>Tải</th></tr></thead><tbody id="segmentRows"></tbody></table></div>
             </div>
           </div>
         </div>
@@ -204,18 +199,11 @@
       </div>
       <div class="subtabs" data-subtab="cameras" role="group" aria-label="Camera &amp; Ghi hình">
         <button type="button" class="active" data-sub="cam-list" aria-pressed="true">Camera</button>
-        <button type="button" data-sub="cam-streams" aria-pressed="false">Chi tiết luồng</button>
         <button type="button" data-sub="cam-events" aria-pressed="false">Nguồn sự kiện</button>
       </div>
       <div data-subpanel="cam-list">
-        <div class="tablewrap"><table><thead><tr><th>ID</th><th>Tên</th><th>Kênh</th><th>SD / HD</th><th>Chế độ</th><th>Giữ kết nối HD</th><th></th></tr></thead><tbody id="configRows"></tbody></table></div>
+        <div class="tablewrap"><table><thead><tr><th>ID</th><th>Tên</th><th>Kênh</th><th>Codec</th><th>Ghi hình</th><th>Sự kiện / Nguồn</th><th>Giữ kết nối HD</th><th style="text-align:right">Thao tác</th></tr></thead><tbody id="configRows"></tbody></table></div>
         <span class="sr-only" id="keepHdNote">Chỉ áp dụng cho SD + Event HD.</span>
-      </div>
-      <div data-subpanel="cam-streams" hidden>
-        <div class="panel">
-          <div class="panel-head"><h3 class="panel-title">Chi tiết luồng</h3></div>
-          <div class="tablewrap"><table><thead><tr><th>Path</th><th>Kênh</th><th>Stream</th><th>Recording</th><th>Codec</th><th>Event / Source</th><th>Files</th><th>Dung lượng</th><th>File cập nhật</th><th>Actions</th></tr></thead><tbody id="statusRows"></tbody></table></div>
-        </div>
       </div>
       <div data-subpanel="cam-events" hidden>
         <div class="toolbar">
@@ -277,7 +265,7 @@
             <div class="stat-cell"><div class="stat-k">Đến ngưỡng dung lượng</div><div class="stat-v" id="forecastFull">—</div><div class="stat-sub">nếu không xóa</div></div>
             <div class="stat-cell"><div class="stat-k">Tuổi bản ghi cũ nhất</div><div class="stat-v" id="forecastActual">—</div></div>
           </div>
-          <div class="tablewrap"><table><thead><tr><th>Camera</th><th>Bitrate</th><th>File gần nhất</th><th>Tuổi video cũ nhất</th><th>Retention dự kiến</th><th>Đến quota riêng</th></tr></thead><tbody id="forecastRows"></tbody></table></div>
+          <div class="tablewrap"><table><thead><tr><th>Camera</th><th>Bitrate</th><th>Tệp</th><th>Dung lượng</th><th>File cập nhật</th><th>Tuổi video cũ nhất</th><th>Retention dự kiến</th><th>Đến quota riêng</th></tr></thead><tbody id="forecastRows"></tbody></table></div>
         </div>
         <div class="panel">
           <div class="panel-head"><h3 class="panel-title">Quota ghi hình</h3><span class="muted" id="hardCap"></span></div>
@@ -373,7 +361,7 @@
       <div class="m-stat" data-m-metric="storage" data-tone="unknown"><div class="m-stat-top"><span>Lưu trữ</span><strong id="mStoreVal">—</strong></div><div class="sb-meter"><i id="mStoreBar"></i></div></div>
     </section>
 
-    <footer class="sr-only"><span class="pill" id="apiState">Đang kết nối</span> · Mini NVR <span id="footerVersion">3.0.3</span> · Recording Engine 2.7.3.1 · GMT+7 · LAN/VPN only</footer>
+    <footer class="sr-only"><span class="pill" id="apiState">Đang kết nối</span> · Mini NVR <span id="footerVersion">3.0.4</span> · Recording Engine 2.7.3.1 · GMT+7 · LAN/VPN only</footer>
   </main>
 </div>
 

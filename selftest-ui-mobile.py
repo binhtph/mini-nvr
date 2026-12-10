@@ -114,7 +114,7 @@ with sync_playwright() as pw:
             expect(page.locator('#playback')).to_be_visible()
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1"), ("playback", None)
             for tab, subs in (
-                ("cameras", ("cam-list", "cam-streams", "cam-events")),
+                ("cameras", ("cam-list", "cam-events")),
                 ("storage", ("st-overview", "st-backup")),
             ):
                 page.locator(f'[data-tab={tab}]').click()

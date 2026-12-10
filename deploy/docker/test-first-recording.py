@@ -245,9 +245,8 @@ def main(address, secrets_dir):
             started = datetime.now(timezone.utc)
             page.once("dialog", lambda dialog: dialog.accept())
             page.locator("#saveEdit").click()
-            page.locator('[data-subtab="cameras"] [data-sub="cam-streams"]').click()
             # A one-minute segment and the next inventory sample can both be pending.
-            expect(page.locator("#statusRows tr").filter(has_text="cam01").first).to_contain_text("REC", timeout=105_000)
+            expect(page.locator("#configRows tr.stream-child").filter(has_text="cam01").first).to_contain_text("REC", timeout=105_000)
 
             stage = "Playback of a closed segment"
             page.locator('[data-tab="playback"]').click()
@@ -256,7 +255,7 @@ def main(address, secrets_dir):
             page.locator("#pbDate").fill(started.strftime("%Y-%m-%d"))
             page.locator("#pbTime").fill(started.strftime("%H:%M:%S"))
             page.locator("#pbTabSegments").click()
-            ready = page.locator("#segmentRows tr").filter(has_text="Ready").first
+            ready = page.locator('#segmentRows tr[data-playable="1"]').first
             deadline = time.monotonic() + 115
             while not ready.is_visible() and time.monotonic() < deadline:
                 page.locator("#refreshTimeline").click()
@@ -271,7 +270,7 @@ def main(address, secrets_dir):
 
             stage = "Download the original recording"
             with page.expect_download() as event:
-                page.locator("#downloadSegment").click()
+                ready.locator(".seg-dl-btn").click()
             recording = event.value.path()
             assert recording.stat().st_size > 1024
             with recording.open("rb") as clip:
