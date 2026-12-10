@@ -2,6 +2,11 @@
 
 Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiểm thử và phạm vi nghiệm thu được ghi riêng theo môi trường. [TEST-RESULTS.md](TEST-RESULTS.md)
 
+## v3.0.5.1
+
+- Đưa ba nút thêm camera vào thanh dưới tab Camera. Bên trái hiển thị tổng số camera, số trực tuyến và số đang ghi.
+- Viewer thấy đúng trạng thái MQTT Discovery và có thể làm mới trạng thái. Phiên Admin vẫn cần thiết để đọc hoặc sửa cấu hình broker.
+
 ## v3.0.5
 
 - Sửa chồng chữ trong danh sách sự kiện, thêm thumbnail từ ảnh đã lưu và hai nút tải bản gốc/MP4 + AAC.

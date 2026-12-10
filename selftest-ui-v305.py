@@ -47,7 +47,7 @@ def mock(route):
                            'height:100vh;font:16px system-ui}</style><video muted hidden></video>'
                            '<span>RTSP fixture ' + path.split('/')[2] + '</span>',content_type='text/html')
     elif path == "/nvr/status":
-        route.fulfill(json=status)
+        route.fulfill(json={**status, "mqttDiscovery": {key: mqtt[key] for key in ("enabled", "status")}})
     elif path == "/nvr/events/history":
         assert parse_qs(url.query)["thumbnails"] == ["1"]
         from datetime import datetime
@@ -161,10 +161,58 @@ with sync_playwright() as pw:
     screenshot(page, "03-playback-files")
 
     page.locator('[data-tab="cameras"]').click()
-    expect(page.locator("#cameraPageActions")).to_be_visible()
-    screenshot(page, "04-camera")
+    camera_panel = page.locator('[data-subpanel="cam-list"]')
+    camera_status = camera_panel.locator("#cameraStatus")
+    actions = camera_panel.locator("#cameraPageActions")
+    expect(actions.get_by_role("button")).to_have_count(3)
+    expect(camera_status).to_have_text("Camera 12 · Trực tuyến 12 · Đang ghi 12")
+    assert camera_status.bounding_box()["x"] < actions.bounding_box()["x"]
+    for trigger, dialog in (("openBulkModal", "bulkDialog"),
+                            ("openOnvifModal", "onvifDialog"),
+                            ("openAddCamModal", "addCamDialog")):
+        actions.locator(f"#{trigger}").press("Enter")
+        expect(page.locator(f"#{dialog}")).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(page.locator(f"#{dialog}")).to_be_hidden()
+
+    offline = status["cameras"][1]["streams"][0]
+    stale = status["cameras"][2]["streams"][0]
+    archived = status["cameras"][-1]
+    offline.update(online=False, state="OFFLINE")
+    stale["recent"] = False
+    archived["archived"] = True
+    try:
+        page.evaluate("refreshStatus()")
+        expect(camera_status).to_have_text("Camera 11 · Trực tuyến 10 · Đang ghi 9")
+        screenshot(page, "04-camera")
+        page.set_viewport_size({"width": 360, "height": 800})
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1")
+        assert actions.bounding_box()["y"] >= camera_status.bounding_box()["y"]
+        button_boxes = [button.bounding_box() for button in actions.get_by_role("button").all()]
+        centers = [box["y"] + box["height"] / 2 for box in button_boxes]
+        assert max(centers) - min(centers) <= 1, button_boxes
+        screenshot(page, "15-camera-mobile")
+        page.set_viewport_size({"width": 1440, "height": 940})
+        page.locator("#uiLanguage").click()
+        expect(camera_status).to_have_text("Cameras 11 · Online 10 · Recording 9")
+        status["api"] = False
+        page.evaluate("refreshStatus()")
+        expect(camera_status).to_have_text("Cameras 11 · Online — · Recording —")
+        status["api"] = True
+        status["storageOK"] = False
+        page.evaluate("refreshStatus()")
+        expect(camera_status).to_have_text("Cameras 11 · Online 10 · Recording 0")
+    finally:
+        offline.update(online=True, state="ONLINE")
+        status["api"] = status["storageOK"] = stale["recent"] = True
+        archived["archived"] = False
+    page.locator("#uiLanguage").click()
+    page.evaluate("refreshStatus()")
+    expect(camera_status).to_have_text("Camera 12 · Trực tuyến 12 · Đang ghi 12")
     page.locator('[data-sub="cam-events"]').click()
-    expect(page.locator("#cameraPageActions")).to_be_hidden()
+    expect(actions).to_be_hidden()
+    expect(camera_status).to_be_hidden()
+    expect(page.locator("#eventNew")).to_be_visible()
     screenshot(page, "05-event-providers")
     page.locator('[data-tab="system"]').click()
     expect(page.locator("#systemLocalStorage .storage-guard-state")).to_have_text("OK")
@@ -242,4 +290,49 @@ with sync_playwright() as pw:
     assert ingress.evaluate("() => document.fonts.load('13px NVR Sans','Việt').then(fonts => fonts.length === 1)")
     assert any(path.startswith("/api/hassio_ingress/fixture/fonts/") and host == "ha.test"
                for path, host in asset_requests)
-    print("PASS v3.0.5 Chromium layout, thumbnails, downloads, offline fonts, theme settings, MQTT and Ingress asset paths")
+
+    mqtt.update(enabled=True, status="online", host="broker.example.invalid", username="fixture", passwordSet=True)
+    viewer_is_admin = False
+
+    def mock_auth(route):
+        global viewer_is_admin
+        action = urlsplit(route.request.url).path.rsplit("/", 1)[1]
+        if action == "login":
+            viewer_is_admin = True
+        elif action == "logout":
+            viewer_is_admin = False
+        route.fulfill(json={"active": viewer_is_admin, "ok": True})
+
+    viewer = browser.new_page(viewport={"width": 390, "height": 844})
+    viewer.route("**/*", mock)
+    viewer.route("**/nvr/auth/*", mock_auth)
+    viewer_mqtt_requests = []
+    viewer.on("request", lambda request: viewer_mqtt_requests.append(request.url)
+              if request.url.endswith("/integration/mqtt") and not viewer_is_admin else None)
+    viewer.goto("http://nvr.test/")
+    viewer.locator('[data-tab="integrations"]').click()
+    viewer_switch = viewer.locator("#mqttEnabled")
+    expect(viewer_switch).to_be_checked()
+    expect(viewer_switch).to_be_disabled()
+    expect(viewer.locator("#mqttState")).to_have_text("Đã kết nối")
+    expect(viewer.locator("#mqttSettings")).to_be_hidden()
+    expect(viewer.locator("#mqttHost")).to_have_value("")
+    viewer.locator("#mqttRefresh").click()
+    expect(viewer.locator("#adminDialog")).to_be_hidden()
+    screenshot(viewer, "16-mqtt-viewer")
+    viewer.locator("#adminSession").click()
+    viewer.locator("#adminInput").fill("fixture-only")
+    viewer.locator("#adminInput").press("Enter")
+    expect(viewer.locator("#mqttHost")).to_have_value("broker.example.invalid")
+    expect(viewer_switch).to_be_enabled()
+    viewer.locator("#adminSession").click()
+    expect(viewer.locator("#mqttHost")).to_have_value("")
+    expect(viewer.locator("#mqttSettings")).to_be_hidden()
+    expect(viewer_switch).to_be_checked()
+    expect(viewer_switch).to_be_disabled()
+    mqtt.update(enabled=False, status="disabled")
+    viewer.locator("#mqttRefresh").click()
+    expect(viewer.locator("#mqttState")).to_have_text("Đã tắt")
+    expect(viewer_switch).not_to_be_checked()
+    assert not viewer_mqtt_requests, viewer_mqtt_requests
+    print("PASS browser layout, thumbnails, offline fonts, MQTT Admin/Viewer and Ingress asset paths")

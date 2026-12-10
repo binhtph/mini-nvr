@@ -34,6 +34,14 @@ with tempfile.TemporaryDirectory() as tmp:
         _,h=post('auth/login',{'adminPassword':'test-password'}); raw=h['Set-Cookie'];assert 'HttpOnly' in raw and 'SameSite=Strict' in raw and 'Path=/nvr/' in raw
         cookie=raw.split(';',1)[0];token=cookie.split('=',1)[1]
         assert token not in app.admin_sessions and post('auth/status',cookie=cookie)[0]['active']
+        assert post('integration/mqtt', {'enabled': True, 'host': 'broker.example.invalid',
+                    'username': 'fixture', 'password': 'fixture-only'}, cookie)[0]['passwordSet']
+        app.discovery.message = 'online'
+        with urllib.request.urlopen(url+'status', timeout=15) as response:
+            assert json.load(response)['mqttDiscovery'] == {'enabled': True, 'status': 'online'}
+        reject('integration/mqtt', {}, 403)
+        reject('integration/mqtt', {'enabled': False}, 403)
+        assert app.discovery.config()['enabled']
         c=post('cameras/add',add,cookie)[0]['name']; assert c=='cam01'
         post('config/display',{'confirm':'DISPLAY','defaultAspectRatio':'16:9'},cookie)
         reject('config/display',{'confirm':'DISPLAY','defaultAspectRatio':'auto'},403,cookie,'http://other.example')

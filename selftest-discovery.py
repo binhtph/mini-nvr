@@ -35,11 +35,13 @@ def test(folder, tls):
     assert telemetry(nvr, media, None)[1]['cam01_rec_sd'] is True
     d = Discovery(nvr, media, atomic_json)
     assert not d.config()
+    assert d.viewer_status() == {'enabled': False, 'status': 'unconfigured'}
     d.configure({'enabled':True,'host':'localhost','tls':tls})
     assert d.config()['port'] == (8883 if tls else 1883)
     d.configure({'enabled': True, 'username': 'fixture', 'password': 'fixture-only'})
     restarted = Discovery(nvr, media, atomic_json)
     assert restarted.public_settings()['passwordSet'] and 'password' not in restarted.public_settings()
+    assert restarted.viewer_status() == {'enabled': True, 'status': 'connecting'}
     restarted.configure({'enabled': True, 'password': ''})
     assert restarted.config()['username'] == 'fixture' and restarted.config()['password'] == 'fixture-only'
     restarted.configure({'enabled': True, 'password': 'replacement'})
@@ -98,6 +100,7 @@ def test(folder, tls):
             t = threading.Thread(target=d.session, args=(d.config(),),daemon=True)
             t.start()
             wait(lambda:d.message=='online')
+            assert d.viewer_status() == {'enabled': True, 'status': 'online'}
             for attempted in (not tls, 'false'):
                 try:
                     d.configure({'enabled':True,'host':'localhost','port':port,'tls':attempted})
@@ -116,8 +119,10 @@ def test(folder, tls):
             d.configure({'enabled':False})
             t.join(8)
             assert not t.is_alive()
+            assert d.viewer_status() == {'enabled': False, 'status': 'cleaning'}
             d.session(d.config())
             assert not d.ledger.exists()
+            assert d.viewer_status() == {'enabled': False, 'status': 'disabled'}
             assert Discovery(nvr,media,atomic_json).config()['id']==discovery_id
             for topic in [base+'/state', base+'/availability', config_topic]:
                 try:

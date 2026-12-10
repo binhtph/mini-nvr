@@ -170,7 +170,7 @@ def exercise_snapshots(runtime):
 if __name__ == "__main__":
     candidate = Path(__file__).resolve().parents[2]
     mode = sys.argv[1]
-    if os.geteuid() != 0 or mode not in {"candidate", "baseline", "beta3", "v291", "v294", "v295", "v296", "v297", "v298", "v299", "v2910", "v29101", "v29102", "v2911", "v2912", "v300", "v301", "v302", "v303", "v304"}:
+    if os.geteuid() != 0 or mode not in {"candidate", "baseline", "beta3", "v291", "v294", "v295", "v296", "v297", "v298", "v299", "v2910", "v29101", "v29102", "v2911", "v2912", "v300", "v301", "v302", "v303", "v304", "v305"}:
         sys.exit("Requires root on a disposable VM and a candidate or configured baseline argument")
     initial = candidate if mode == "candidate" else candidate / "baseline"
     runtime = Path(tempfile.mkdtemp(prefix="mini-nvr-install-", dir="/opt")) / "runtime"
@@ -219,7 +219,7 @@ if __name__ == "__main__":
         (runtime / "recordings/preservation.fixture").write_bytes(secrets.token_bytes(128))
         expected = persisted(runtime)
         discovery = runtime / "config/mqtt-discovery.json"
-        mqtt_baselines = {"v294", "v295", "v296", "v297", "v298", "v299", "v2910", "v29101", "v29102", "v2911", "v2912", "v300", "v301", "v302", "v303", "v304"}
+        mqtt_baselines = {"v294", "v295", "v296", "v297", "v298", "v299", "v2910", "v29101", "v29102", "v2911", "v2912", "v300", "v301", "v302", "v303", "v304", "v305"}
         if mode in mqtt_baselines:
             discovery.write_text(json.dumps({"enabled":False, "host":"broker.example.invalid",
                                              "port":1883, "tls":False, "id":secrets.token_hex(16)}))

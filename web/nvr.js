@@ -163,6 +163,7 @@ QUẢN LÝ|MANAGEMENT
 TÀI NGUYÊN|RESOURCES
 Xem lại|Playback
 Camera & Ghi hình|Cameras & Recording
+Camera {0} · Trực tuyến {1} · Đang ghi {2}|Cameras {0} · Online {1} · Recording {2}
 Lưu trữ & Sao lưu|Storage & Backup
 Tích hợp|Integrations
 Hệ thống|System
@@ -1477,6 +1478,7 @@ function adminIndicator(active){
   $('diagnosticsOutput').textContent='Chưa chạy.';clearOperations();clearMqttForm();$('wizPass').value='';invalidatePreview();
   if(wasActive)clearArchiveDrafts();
  }
+ else if(!wasActive)syncMqttControls();
  if(wasActive!==active&&state.tab==='storage'&&state.subtabs?.storage==='st-backup')prepareArchiveSettings();
 }
 async function sessionStatus(){try{const r=await api('auth/status',{});adminIndicator(r.active);return r.active;}catch(e){adminIndicator(false);notice(e.message,true);return false;}}
@@ -1987,23 +1989,31 @@ if($('gallerySave'))$('gallerySave').onclick=async()=>{
 };
 let mqttLoaded=false, mqttDirty=false, mqttEpoch=0, mqttBusy=false, mqttEnabled=false;
 function syncMqttControls(){
- if(!mqttBusy)$('mqttEnabled').checked=mqttEnabled;
- $('mqttEnabled').disabled=mqttBusy||!mqttLoaded;
- $('mqttSave').hidden=!mqttEnabled||!mqttDirty;
+ const admin=$('adminSession').dataset.active==='1';
+ const summary=state.status?.mqttDiscovery;
+ $('mqttToggle').hidden=!admin&&typeof summary?.enabled!=='boolean';
+ $('mqttSettings').hidden=!admin;
+ if(!admin||!mqttBusy)$('mqttEnabled').checked=admin?mqttEnabled:summary?.enabled===true;
+ $('mqttEnabled').disabled=!admin||mqttBusy||!mqttLoaded;
+ $('mqttSave').hidden=!admin||!mqttEnabled||!mqttDirty;
  $('mqttSave').disabled=mqttBusy;$('mqttRefresh').disabled=mqttBusy;
+ if(!admin)mqttStatus(summary?.status||'unknown');
 }
 function clearMqttForm(){
- mqttEpoch++;mqttLoaded=false;mqttDirty=false;mqttEnabled=false;$('mqttEnabled').checked=false;syncMqttControls();
+ mqttEpoch++;mqttLoaded=false;mqttDirty=false;mqttEnabled=false;
  for(const id of ['mqttHost','mqttUser','mqttPass'])$(id).value='';
  $('mqttPass').placeholder='Password';
  $('mqttPort').value='8883';$('mqttTls').checked=true;$('mqttClear').checked=false;
- $('mqttState').textContent='';$('mqttState').className='';
+ if($('adminSession').dataset.active==='1')mqttStatus('unknown');
+ syncMqttControls();
 }
 function mqttStatus(value){
  const states={online:['Đã kết nối','ok'],disabled:['Đã tắt',''],unconfigured:['Chưa cấu hình',''],
-   connecting:['Đang kết nối',''],cleaning:['Đang dọn topic','']};
+   connecting:['Đang kết nối',''],cleaning:['Đang dọn topic',''],unknown:['Chưa xác định','']};
+ const badge=$('mqttState');
+ if(badge.dataset.state===value)return;
  const [label,tone]=states[value]||['Lỗi kết nối MQTT','bad'];
- $('mqttState').textContent=label;$('mqttState').className='pill '+tone;
+ badge.dataset.state=value;badge.textContent=label;badge.className='pill '+tone;
 }
 $('mqttPanel').addEventListener('input',e=>{
  if(fieldsToEnable().includes(e.target.id)){mqttDirty=true;syncMqttControls();}
@@ -2033,6 +2043,7 @@ async function mqttDiscovery(enabled, background=false) {
    if(epoch!==mqttEpoch || $('adminSession').dataset.active!=='1')return;
    mqttStatus(cfg.status);
    mqttEnabled=cfg.enabled===true;
+   if(state.status)state.status.mqttDiscovery={enabled:mqttEnabled,status:cfg.status};
    $('mqttPass').placeholder=cfg.passwordSet?'Đã lưu mật khẩu':'Password';
    if(!mqttDirty || enabled===true){
      $('mqttHost').value=cfg.host||'';$('mqttUser').value=cfg.username||'';
@@ -2044,7 +2055,7 @@ async function mqttDiscovery(enabled, background=false) {
  finally{mqttBusy=false;for(const field of fieldsToEnable())$(field).disabled=false;syncMqttControls();}
 }
 function fieldsToEnable(){return ['mqttHost','mqttPort','mqttTls','mqttUser','mqttPass','mqttClear'];}
-$('mqttRefresh').onclick=()=>mqttDiscovery();
+$('mqttRefresh').onclick=()=>$('adminSession').dataset.active==='1'?mqttDiscovery():refreshStatus();
 $('mqttEnabled').onchange=()=>mqttDiscovery($('mqttEnabled').checked);
 $('mqttSave').onclick=()=>mqttDiscovery(true);
 setInterval(()=>{if(!document.hidden && state.tab==='integrations' && $('mqttPanel').getClientRects().length)mqttDiscovery(undefined,true);},10000);
@@ -2352,7 +2363,6 @@ function selectSubtab(tab,value){
  const buttons=[...bar.querySelectorAll('[data-sub]')];
  const selected=buttons.some(b=>b.dataset.sub===value)?value:TAB_DEFAULTS[tab];
  state.subtabs[tab]=selected;
- if(tab==='cameras')$('cameraPageActions').hidden=selected!=='cam-list';
  uiPref('subtab-'+tab,selected);
  if(state.tab===tab){try{sessionStorage.setItem('nvr-active-subtab',selected);}catch{}}
  const section=$(tab);
@@ -2462,8 +2472,11 @@ function renderUpdateNotice(u){
  };
  uiAddAlert({key:alertKey,title:`Bản mới Mini NVR ${u.latest} (đang chạy ${u.current})`,detail:noteText,tone:'ok',url:u.releaseUrl});
 }
-async function refreshStatus(){if(refreshing)return;refreshing=true;try{const s=await api('status');const oldDisplay=state.status?.settings?.defaultAspectRatio;state.status=s;renderUpdateNotice(s.update);syncCameraList(s);archiveSummary(s.archiveStorage||[]);if(!displayDirty && oldDisplay!==s.settings.defaultAspectRatio)$('globalAspect').value=s.settings.defaultAspectRatio||'auto';$('displayCurrent').textContent='Đã lưu: '+aspectLabel(s.settings.defaultAspectRatio);for(const f of $('liveGrid').querySelectorAll('iframe')){const ratio=effectiveAspect(f.dataset.camera,f.dataset.quality);if(f.dataset.appliedAspect!==ratio){applyLiveAspect(f,ratio);f.dataset.appliedAspect=ratio;}}applyPlaybackAspect();$('host').textContent=s.host||'—';document.title='Mini NVR'+(s.host?' · '+s.host:'');if($('clock'))$('clock').textContent=wall(s.time)+' '+zoneLabel;$('apiState').textContent=s.api?'MediaMTX online':'Control API unavailable';$('apiState').className='pill '+(s.api?'ok':'bad');$('liveAlert').hidden=s.api&&s.storageOK;$('liveAlert').textContent=!s.storageOK?'Storage Guard · MOUNT ERROR':!s.api?'Control API unavailable':'';const activeCams=s.cameras.filter(c=>!c.archived),count=activeCams.filter(c=>c.streams.some(x=>x.online)).length,recCount=activeCams.filter(c=>c.streams.some(x=>x.record&&x.online&&x.recent&&s.storageOK)).length;$('summaryOnline').textContent=s.api?`${count}/${activeCams.length}`:'—';$('cpuBar').style.width=(s.cpu||0)+'%';$('ramBar').style.width=percent(s.ram.used,s.ram.total)+'%';$('storeBar').style.width=percent(s.totalBytes,s.settings.totalGiB*GIB)+'%';if($('liveMeta'))$('liveMeta').textContent=s.api?`${count}/${activeCams.length} camera online · ${recCount} REC`:'Control API unavailable';if($('camerasMeta'))$('camerasMeta').textContent=`${activeCams.length} camera · ${(s.events?.sources||[]).length} nguồn sự kiện`;if($('storageMeta')){const est=Number.isFinite(s.forecast?.estimatedRetentionSeconds)?` · ước tính ${durationText(s.forecast.estimatedRetentionSeconds)}`:'';$('storageMeta').textContent=s.storageOK?`${(s.totalBytes/GIB).toFixed(1)} / ${s.settings.totalGiB} GiB${est}`:'Storage Guard · MOUNT ERROR';}if($('integrationsMeta'))$('integrationsMeta').textContent=`MQTT Discovery · ${(s.archiveStorage||[]).length} kho sao lưu`;if($('systemMeta')){const up=Math.floor((s.uptime||0)/60);$('systemMeta').textContent=`Uptime ${Math.floor(up/1440)}d ${Math.floor(up%1440/60)}h ${up%60}m · ${s.api?'MediaMTX online':'API offline'}`;}if(!s.storageOK)uiAddAlert({key:'storage-mount',title:'Storage Guard · MOUNT ERROR',detail:s.storagePath||'',tone:'bad'});else uiClearAlertKey('storage-mount');if(!s.api)uiAddAlert({key:'api-offline',title:'Control API unavailable',tone:'bad'});else uiClearAlertKey('api-offline');if(s.cpu!=null&&s.cpu>=85)uiAddAlert({key:'cpu-high',title:`CPU ${Math.round(s.cpu)}%`,tone:'warn'});else uiClearAlertKey('cpu-high');const tVal=temperatureValue(s);if(tVal&&tVal.celsius>=80)uiAddAlert({key:'temp-high',title:`CPU ${tVal.celsius.toFixed(1)} °C`,tone:'warn'});else uiClearAlertKey('temp-high');uiClearAlertKey('backend-offline');metricTone('cpu',s.cpu);renderTemperature(s);metricTone('ram',s.ram.total?percent(s.ram.used,s.ram.total):null);metricTone('storage',s.storageOK?percent(s.totalBytes,s.settings.totalGiB*GIB):100);metricTone('camera',s.api?(count===activeCams.length?0:85):null);updateLiveNav(s);document.querySelectorAll('.tile-camera-label').forEach(e=>{const f=e.closest('.tile')?.querySelector('iframe');if(f)e.querySelector('.camera-dot')?.replaceWith(cameraDot(cameraInfo(f.dataset.camera),f.dataset.quality));});
-document.querySelectorAll('.tile-status').forEach(renderTileStatus);updateSidebarStats(s);renderStorage(s);renderSystem(s);renderEventStatus(s);renderForecast(s);renderConfig(s);}catch(e){$('liveAlert').hidden=false;$('liveAlert').textContent='Backend offline';$('apiState').textContent='Backend offline';$('apiState').className='pill bad';state.status=null;uiAddAlert({key:'backend-offline',title:'Backend offline',detail:e.message||'',tone:'bad'});renderTemperature(null);updateSidebarStats(null);const tempDetail=$('hostDetails').querySelector('.temperature-detail');if(tempDetail)tempDetail.replaceWith(temperatureMetric(null));document.querySelectorAll('[data-metric],[data-m-metric]').forEach(e=>e.dataset.tone='unknown');$('summaryOnline').textContent='—';$('summaryCpu').textContent='—';$('summaryRam').textContent='—';$('summaryStorage').textContent='—';for(const id of ['cpuBar','ramBar','tempBar','storeBar'])if($(id))$(id).style.width='0%';document.querySelectorAll('.camera-dot').forEach(e=>{e.className='camera-dot unknown';e.title='Backend offline · chưa xác định';e.setAttribute('aria-label',e.title);});$('liveSummary').textContent='Backend offline · trạng thái chưa xác định';document.querySelectorAll('.tile-status').forEach(renderTileStatus);notice(e.message,true);}finally{refreshing=false;}}
+function renderCameraStatus(total='—',online='—',recording='—'){
+ $('cameraStatus').textContent=`Camera ${total} · Trực tuyến ${online} · Đang ghi ${recording}`;
+}
+async function refreshStatus(){if(refreshing)return;refreshing=true;try{const s=await api('status');const oldDisplay=state.status?.settings?.defaultAspectRatio;state.status=s;if($('adminSession').dataset.active!=='1')syncMqttControls();renderUpdateNotice(s.update);syncCameraList(s);archiveSummary(s.archiveStorage||[]);if(!displayDirty && oldDisplay!==s.settings.defaultAspectRatio)$('globalAspect').value=s.settings.defaultAspectRatio||'auto';$('displayCurrent').textContent='Đã lưu: '+aspectLabel(s.settings.defaultAspectRatio);for(const f of $('liveGrid').querySelectorAll('iframe')){const ratio=effectiveAspect(f.dataset.camera,f.dataset.quality);if(f.dataset.appliedAspect!==ratio){applyLiveAspect(f,ratio);f.dataset.appliedAspect=ratio;}}applyPlaybackAspect();$('host').textContent=s.host||'—';document.title='Mini NVR'+(s.host?' · '+s.host:'');if($('clock'))$('clock').textContent=wall(s.time)+' '+zoneLabel;$('apiState').textContent=s.api?'MediaMTX online':'Control API unavailable';$('apiState').className='pill '+(s.api?'ok':'bad');$('liveAlert').hidden=s.api&&s.storageOK;$('liveAlert').textContent=!s.storageOK?'Storage Guard · MOUNT ERROR':!s.api?'Control API unavailable':'';const activeCams=s.cameras.filter(c=>!c.archived),count=activeCams.filter(c=>c.streams.some(x=>x.online)).length,recCount=activeCams.filter(c=>c.streams.some(x=>x.record&&x.online&&x.recent&&s.storageOK)).length;$('summaryOnline').textContent=s.api?`${count}/${activeCams.length}`:'—';$('cpuBar').style.width=(s.cpu||0)+'%';$('ramBar').style.width=percent(s.ram.used,s.ram.total)+'%';$('storeBar').style.width=percent(s.totalBytes,s.settings.totalGiB*GIB)+'%';if($('liveMeta'))$('liveMeta').textContent=s.api?`${count}/${activeCams.length} camera online · ${recCount} REC`:'Control API unavailable';renderCameraStatus(activeCams.length,s.api?count:undefined,s.api?recCount:undefined);if($('storageMeta')){const est=Number.isFinite(s.forecast?.estimatedRetentionSeconds)?` · ước tính ${durationText(s.forecast.estimatedRetentionSeconds)}`:'';$('storageMeta').textContent=s.storageOK?`${(s.totalBytes/GIB).toFixed(1)} / ${s.settings.totalGiB} GiB${est}`:'Storage Guard · MOUNT ERROR';}if($('integrationsMeta'))$('integrationsMeta').textContent=`MQTT Discovery · ${(s.archiveStorage||[]).length} kho sao lưu`;if($('systemMeta')){const up=Math.floor((s.uptime||0)/60);$('systemMeta').textContent=`Uptime ${Math.floor(up/1440)}d ${Math.floor(up%1440/60)}h ${up%60}m · ${s.api?'MediaMTX online':'API offline'}`;}if(!s.storageOK)uiAddAlert({key:'storage-mount',title:'Storage Guard · MOUNT ERROR',detail:s.storagePath||'',tone:'bad'});else uiClearAlertKey('storage-mount');if(!s.api)uiAddAlert({key:'api-offline',title:'Control API unavailable',tone:'bad'});else uiClearAlertKey('api-offline');if(s.cpu!=null&&s.cpu>=85)uiAddAlert({key:'cpu-high',title:`CPU ${Math.round(s.cpu)}%`,tone:'warn'});else uiClearAlertKey('cpu-high');const tVal=temperatureValue(s);if(tVal&&tVal.celsius>=80)uiAddAlert({key:'temp-high',title:`CPU ${tVal.celsius.toFixed(1)} °C`,tone:'warn'});else uiClearAlertKey('temp-high');uiClearAlertKey('backend-offline');metricTone('cpu',s.cpu);renderTemperature(s);metricTone('ram',s.ram.total?percent(s.ram.used,s.ram.total):null);metricTone('storage',s.storageOK?percent(s.totalBytes,s.settings.totalGiB*GIB):100);metricTone('camera',s.api?(count===activeCams.length?0:85):null);updateLiveNav(s);document.querySelectorAll('.tile-camera-label').forEach(e=>{const f=e.closest('.tile')?.querySelector('iframe');if(f)e.querySelector('.camera-dot')?.replaceWith(cameraDot(cameraInfo(f.dataset.camera),f.dataset.quality));});
+document.querySelectorAll('.tile-status').forEach(renderTileStatus);updateSidebarStats(s);renderStorage(s);renderSystem(s);renderEventStatus(s);renderForecast(s);renderConfig(s);}catch(e){$('liveAlert').hidden=false;$('liveAlert').textContent='Backend offline';$('apiState').textContent='Backend offline';$('apiState').className='pill bad';state.status=null;if($('adminSession').dataset.active!=='1')syncMqttControls();renderCameraStatus();uiAddAlert({key:'backend-offline',title:'Backend offline',detail:e.message||'',tone:'bad'});renderTemperature(null);updateSidebarStats(null);const tempDetail=$('hostDetails').querySelector('.temperature-detail');if(tempDetail)tempDetail.replaceWith(temperatureMetric(null));document.querySelectorAll('[data-metric],[data-m-metric]').forEach(e=>e.dataset.tone='unknown');$('summaryOnline').textContent='—';$('summaryCpu').textContent='—';$('summaryRam').textContent='—';$('summaryStorage').textContent='—';for(const id of ['cpuBar','ramBar','tempBar','storeBar'])if($(id))$(id).style.width='0%';document.querySelectorAll('.camera-dot').forEach(e=>{e.className='camera-dot unknown';e.title='Backend offline · chưa xác định';e.setAttribute('aria-label',e.title);});$('liveSummary').textContent='Backend offline · trạng thái chưa xác định';document.querySelectorAll('.tile-status').forEach(renderTileStatus);notice(e.message,true);}finally{refreshing=false;}}
 function renderStorage(s){if($('currentStore'))$('currentStore').textContent=s.storagePath+' · '+bytes(s.storageDisk?.free)+' · Storage Guard '+(s.storageOK?'OK':'UNSAFE');$('storagePath').textContent=s.storagePath+(s.storageOK?'':' · NOT MOUNTED');$('storageUsed').textContent=bytes(s.totalBytes);$('diskFree').textContent=bytes(s.storageDisk?.free);$('rootFree').textContent=bytes(s.rootDisk.free);$('protectedFiles').textContent=`${s.protectedCount}/${s.fileCount}`;$('hardCap').textContent=`Tối đa ${s.hardGiB} GiB (hard cap) · còn trống ${bytes(s.storageDisk?.free)}`;$('quotaStatus').textContent=s.lastQuota;$('storageBars').replaceChildren();const max=Math.max(1,...s.cameras.map(c=>c.bytes));for(const c of s.cameras){const d=document.createElement('div');d.className='storagebar';const a=document.createElement('span');a.textContent=c.label;const bar=document.createElement('div');for(let i=0;i<2;i++){const e=document.createElement('i');e.className=i?'hd':'sd';e.style.width=percent(c.streams?.[i]?.bytes||0,max)+'%';bar.append(e);}const v=document.createElement('span');v.textContent=bytes(c.bytes);d.append(a,bar,v);$('storageBars').append(d);}
 if(!quotaInitialized){$('totalQuota').value=quotaDrafts.get('totalQuota')??s.settings.totalGiB;$('totalQuota').max=s.hardGiB;for(const c of s.cameras){const tr=document.createElement('tr');cell(tr,c.label);cell(tr,'—').id='sdbytes-'+c.name;cell(tr,'—').id='hdbytes-'+c.name;cell(tr,'—').id='totalbytes-'+c.name;const input=document.createElement('input');input.type='number';input.min='0';input.max=s.hardGiB;input.step='0.01';input.id='quota-'+c.name;input.value=quotaDrafts.get(input.id)??c.quotaGiB;cell(tr,input);$('quotaRows').append(tr);}quotaInitialized=true;}for(const c of s.cameras){$('sdbytes-'+c.name).textContent=bytes(c.streams?.[0]?.bytes||0);$('hdbytes-'+c.name).textContent=bytes(c.streams?.[1]?.bytes||0);$('totalbytes-'+c.name).textContent=bytes(c.bytes);}}
 function localStorageMetric(s){
