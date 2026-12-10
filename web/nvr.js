@@ -229,7 +229,7 @@ Trang trước|Previous page
 Trang sau|Next page
 JPEG và HLS dùng tài khoản Viewer trên listener trực tiếp.|Use a viewer account on the direct listener for JPEG and HLS.
 MQTT Event Provider nhận sự kiện ở mục Ghi hình & sự kiện. Discovery xuất entity sang Home Assistant.|MQTT Event Provider receives events in Recording & Events. Discovery publishes entities to Home Assistant.
-Trạng thái MQTT|MQTT status
+Làm mới trạng thái MQTT|Refresh MQTT status
 Bật Discovery|Enable discovery
 Tắt Discovery|Disable discovery
 Máy chủ MQTT|MQTT broker
@@ -760,6 +760,8 @@ Thông báo quan trọng|Important notifications
 Xóa tất cả|Clear all
 Không có thông báo quan trọng.|No important notifications.
 Xóa thông báo|Remove notification
+Dừng Live|Stop Live
+Phát lại Live|Resume Live
 Dừng tất cả camera|Stop all cameras
 Kết nối lại luồng|Reconnect streams
 Kết nối lại|Reconnect
@@ -1988,7 +1990,7 @@ function syncMqttControls(){
  if(!mqttBusy)$('mqttEnabled').checked=mqttEnabled;
  $('mqttEnabled').disabled=mqttBusy||!mqttLoaded;
  $('mqttSave').hidden=!mqttEnabled||!mqttDirty;
- $('mqttSave').disabled=mqttBusy;
+ $('mqttSave').disabled=mqttBusy;$('mqttRefresh').disabled=mqttBusy;
 }
 function clearMqttForm(){
  mqttEpoch++;mqttLoaded=false;mqttDirty=false;mqttEnabled=false;$('mqttEnabled').checked=false;syncMqttControls();
@@ -2042,7 +2044,7 @@ async function mqttDiscovery(enabled, background=false) {
  finally{mqttBusy=false;for(const field of fieldsToEnable())$(field).disabled=false;syncMqttControls();}
 }
 function fieldsToEnable(){return ['mqttHost','mqttPort','mqttTls','mqttUser','mqttPass','mqttClear'];}
-$('mqttRead').onclick=()=>mqttDiscovery();
+$('mqttRefresh').onclick=()=>mqttDiscovery();
 $('mqttEnabled').onchange=()=>mqttDiscovery($('mqttEnabled').checked);
 $('mqttSave').onclick=()=>mqttDiscovery(true);
 setInterval(()=>{if(!document.hidden && state.tab==='integrations' && $('mqttPanel').getClientRects().length)mqttDiscovery(undefined,true);},10000);
@@ -2060,10 +2062,9 @@ function updateStopLiveButton(){
  const btn=$('stopLive'),fsBtn=$('liveFullscreen');if(!btn)return;
  const stopped=!state.live;
  btn.dataset.stopped=stopped?'1':'0';
- if($('stopLiveIconStop'))$('stopLiveIconStop').hidden=stopped;
- if($('stopLiveIconPlay'))$('stopLiveIconPlay').hidden=!stopped;
- if($('stopLiveText'))$('stopLiveText').textContent=stopped?'Kết nối lại':'Dừng';
- const tip=stopped?'Kết nối lại tất cả camera trên màn hình':'Dừng tất cả camera trên màn hình';
+ $('stopLiveIconStop').toggleAttribute('hidden',stopped);
+ $('stopLiveIconPlay').toggleAttribute('hidden',!stopped);
+ const tip=stopped?'Phát lại Live':'Dừng Live';
  btn.title=tip;btn.setAttribute('aria-label',tip);
  if(fsBtn)fsBtn.disabled=!state.live||!LIVE.length;
 }
@@ -2907,7 +2908,7 @@ function renderArchiveDestinations(name){
   summary.append(main);
   if(target){
    const acts=document.createElement('div');acts.className='dest-row-actions';
-   const logLbl=document.createElement('label');logLbl.className='dest-log-toggle';logLbl.title='Xem log lịch sử của đích này';
+   const logLbl=document.createElement('label');logLbl.className='dest-log-toggle switch-label';logLbl.title='Xem log lịch sử của đích này';
    const logSw=document.createElement('input');logSw.type='checkbox';logSw.checked=archiveSelectedDests.has(id);
    logSw.setAttribute('role','switch');logSw.setAttribute('aria-label','Log '+target.label);
    logLbl.onclick=e=>e.stopPropagation();

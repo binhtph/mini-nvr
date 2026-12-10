@@ -6,7 +6,9 @@ Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiể
 
 - Sửa chồng chữ trong danh sách sự kiện, thêm thumbnail từ ảnh đã lưu và hai nút tải bản gốc/MP4 + AAC.
 - Live có 1, 4, 9 và 12 ô. Font và cỡ chữ tùy chỉnh theo nhóm, dùng tài nguyên cục bộ.
-- Thu gọn nút làm mới, ẩn thao tác thêm Camera trong tab Nguồn sự kiện, tô trạng thái kho video và gộp điều khiển MQTT Discovery.
+- Live đổi icon vuông Dừng sang tam giác Phát theo trạng thái và giữ bố cục khi kết nối lại.
+- Thu gọn nút làm mới, ẩn thao tác thêm Camera trong tab Nguồn sự kiện, và tô trạng thái kho video.
+- MQTT Discovery có công tắc và icon làm mới ở dòng tiêu đề, nút lưu cạnh ô mật khẩu.
 
 ## v3.0.4
 

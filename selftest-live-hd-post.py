@@ -180,6 +180,7 @@ def check_playback(root, container, hls, origin):
         video.evaluate('v => { v.dataset.postTest = "same"; }')
         hd_state = server.mtx('/paths/get/cam01hd')
         muxer = server.mtx('/hlsmuxers/get/cam01hd')
+        wait_for(lambda: any(r['path'] == 'cam01' and r['size'] > 0 for r in app.scan(True)))
         session_start = time.time()
 
         # Drive the real event policy with synthetic, level-triggered provider signals.
@@ -230,7 +231,7 @@ def check_playback(root, container, hls, origin):
         hd_start = hd_rows[0]['start']
         hd_end = hd_rows[-1]['start'] + app.probe(hd_rows[-1])[0]
         assert session_start - 1 <= hd_start < post_start
-        assert hd_end >= post_start + 14
+        assert hd_end >= post_start + 14, f"HD ends {hd_end - post_start:.2f}s into POST"
         assert sd_rows[0]['start'] <= hd_start
 
         def sd_past_post():
@@ -277,6 +278,8 @@ hlsSegmentCount: 4
 hlsSegmentDuration: 1s
 pathDefaults:
   recordPath: /video/%path/%Y-%m-%d_%H-%M-%S-%f_%z
+  # Keep fixture part granularity smaller than the 1s POST timing tolerance.
+  recordPartDuration: 250ms
   recordSegmentDuration: 3s
   recordDeleteAfter: 0s
 paths:

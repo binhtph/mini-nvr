@@ -5,6 +5,8 @@
 - WSL2 AMD64, Chromium, dữ liệu tổng hợp. PASS danh sách 180 sự kiện, thumbnail có ảnh/mất ảnh/tắt chụp, focus và nhảy timeline, tải gốc và MP4 + AAC, cột Luồng/Trạng thái, lưới 1/4/9/12 và fullscreen, chuyển tab Camera, màu Storage Guard, biểu tượng Làm mới, tùy biến style không thay iframe và MQTT.
 - PASS hồi quy Playback H.264/HEVC, gallery, MediaMTX 1.21.4 với luồng tổng hợp, và UI tại 360/390/768/1440 px. Font local qua đường dẫn trực tiếp và tiền tố Ingress đã kiểm tra bằng fixture Chromium; smoke image kiểm tra WOFF2 qua listener Ingress của App.
 - PASS kiểm tra checksum UI và font, bash -n, Python compileall và selftest-paths.sh. Bài lịch sử selftest-ui-deploy.py gọi installer UI 2.8 cũ và bị từ chối đúng như chính sách full upgrade hiện hành. Workflow loại bài lịch sử này.
+- Nút Dừng/Phát lại Live có nhãn VI/EN, kiểm tra bàn phím và số iframe trên trang hiện tại bằng fixture Chromium/Edge. MQTT kiểm tra icon làm mới, lưu cạnh ô mật khẩu ở 360 px, kiểu công tắc dùng chung với Đích sao lưu và trở lại trạng thái cũ khi broker trả lỗi.
+- Rollback Standalone kiểm tra snapshot trước khi có font và snapshot chứa font, với dịch vụ giả lập ở WSL2.
 - Không dùng camera thật, HA1 hay Safari/iPhone thật.
 
 ## Hoàn thiện Soft Flat UI khớp 100% demo (3 nền tảng) · v3.0.2

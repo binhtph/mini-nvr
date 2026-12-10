@@ -67,7 +67,7 @@
           </div>
           <button id="liveQuality" type="button" data-quality="sd" title="Chuyển SD / HD" aria-label="Chuyển SD / HD">SD</button>
           <label class="live-protocol"><span class="sr-only">Smart Live</span><select id="liveProtocol"><option value="hls">HLS</option><option value="auto">Auto</option><option value="rtc">WebRTC</option></select></label>
-          <button id="stopLive" type="button" data-stopped="0" title="Dừng tất cả camera" aria-label="Dừng tất cả camera"><svg aria-hidden="true" class="ui-icon i-sm" id="stopLiveIconStop" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg><svg aria-hidden="true" class="ui-icon i-sm" id="stopLiveIconPlay" hidden fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg><span class="sr-only" id="stopLiveText">Dừng</span></button>
+          <button id="stopLive" type="button" data-stopped="0" title="Dừng Live" aria-label="Dừng Live"><svg aria-hidden="true" class="ui-icon i-sm" id="stopLiveIconStop" fill="currentColor" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12"/></svg><svg aria-hidden="true" class="ui-icon i-sm" id="stopLiveIconPlay" hidden fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l12-7z"/></svg></button>
           <button disabled="" id="liveAudio" type="button" title="Audio thông minh" aria-label="Audio thông minh"><svg aria-hidden="true" class="ui-icon i-sm" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg><span class="sr-only" id="liveAudioText">Audio thông minh</span></button>
           <button id="liveFullscreen" type="button" title="Toàn màn hình" aria-label="Toàn màn hình"><svg aria-hidden="true" class="ui-icon i-sm" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg><span class="sr-only" id="liveFullscreenText">Toàn màn hình</span></button>
         </div>
@@ -289,10 +289,16 @@
         </div>
       </div>
       <div id="mqttPanel" class="panel">
-        <div class="panel-head"><h3 class="panel-title">Home Assistant · MQTT Discovery</h3><output id="mqttState"></output></div>
-        <div class="form-row"><label for="mqttHost">Máy chủ MQTT</label><div class="toolbar-group"><input id="mqttHost" autocomplete="off"><label>Cổng <input id="mqttPort" type="number" value="8883" min="1" max="65535" style="width:88px"></label><label><input type="checkbox" id="mqttTls" checked> TLS</label></div></div>
-        <div class="form-row"><label for="mqttUser">Tài khoản MQTT</label><div class="toolbar-group"><input id="mqttUser" autocomplete="off" placeholder="Username"><input id="mqttPass" type="password" autocomplete="new-password" placeholder="Password"><label><input type="checkbox" id="mqttClear"> Xóa mật khẩu</label></div></div>
-        <div class="form-row"><span>Thao tác</span><div class="toolbar-group"><button id="mqttRead">Trạng thái MQTT</button><label class="inline-check"><input type="checkbox" id="mqttEnabled" role="switch" disabled> Bật Discovery</label><button id="mqttSave" hidden>Lưu</button></div></div>
+        <div class="panel-head">
+          <h3 class="panel-title">Home Assistant · MQTT Discovery</h3>
+          <div class="toolbar-group mqtt-actions">
+            <output id="mqttState"></output>
+            <label class="switch-label"><input type="checkbox" id="mqttEnabled" role="switch" disabled> Bật Discovery</label>
+            <button id="mqttRefresh" type="button" class="icon-btn btn-sm" aria-label="Làm mới trạng thái MQTT" title="Làm mới trạng thái MQTT"><svg aria-hidden="true" class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg></button>
+          </div>
+        </div>
+        <div class="form-row"><label for="mqttHost">Máy chủ MQTT</label><div class="toolbar-group"><input id="mqttHost" autocomplete="off"><label>Cổng <input id="mqttPort" type="number" value="8883" min="1" max="65535" style="width:88px"></label><label class="switch-label"><input type="checkbox" id="mqttTls" checked> TLS</label></div></div>
+        <div class="form-row"><label for="mqttUser">Tài khoản MQTT</label><div class="toolbar-group"><input id="mqttUser" autocomplete="off" placeholder="Username"><div class="mqtt-password-actions"><input id="mqttPass" type="password" autocomplete="new-password" aria-label="Mật khẩu" placeholder="Password"><button id="mqttSave" type="button" class="btn-sm" hidden>Lưu cấu hình</button></div><label class="switch-label"><input type="checkbox" id="mqttClear"> Xóa mật khẩu</label></div></div>
         <div class="int-urls">
           <div class="muted" style="font-size:12px;margin-bottom:6px">Generic Camera URLs</div>
           <div class="mono" style="font-size:12px;display:flex;flex-wrap:wrap;gap:16px">

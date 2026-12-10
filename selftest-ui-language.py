@@ -118,6 +118,8 @@ with sync_playwright() as p:
     language.click()
     expect(page.get_by_role("checkbox", name="TLS")).to_be_visible()
     expect(page.get_by_role("checkbox", name="Clear password")).to_be_visible()
+    expect(page.locator("#mqttRefresh")).to_have_accessible_name("Refresh MQTT status")
+    expect(page.locator("#mqttSave")).to_have_text("Save settings")
     expect(page.locator("#mqttUser")).to_have_value("edited-account")
     with page.expect_response(lambda r: r.url.endswith("/integration/mqtt") and r.request.post_data_json.get("enabled") is True):
         page.locator("#mqttSave").click()

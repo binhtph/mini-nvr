@@ -18,7 +18,7 @@ systemctl stop mini-nvr.service 2>/dev/null || true
 systemctl disable mini-nvr.service 2>/dev/null || true
 for i in "${!paths[@]}"; do
   f=${paths[$i]}
-  if [[ "$f" == "$CONFIG" || "$f" == "$BASE/system" || "$f" == "$DEST/nvr_features" ]]; then
+  if [[ "$f" == "$CONFIG" || "$f" == "$BASE/system" || "$f" == "$DEST/nvr_features" || "$f" == "$WEB/html/fonts" ]]; then
     # Preserve the post-upgrade configuration, never touch recordings.
     if [[ -d "$f" ]]; then mv "$f" "$(mktemp -d "$BASE/backups/rollback-config-XXXXXX")/$(basename "$f")"; fi
     if [[ -d "$BACKUP/$i" ]]; then cp -a -- "$BACKUP/$i" "$f"; fi
