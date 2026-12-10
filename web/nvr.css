@@ -1298,6 +1298,9 @@ td button { height: 28px; padding: 0 10px; font-size: 12px; }
   border-top: 1px solid var(--line);
 }
 .tl-downloads[hidden] { display: none; }
+#downloadSegment { color: var(--ok); font-weight: 500; }
+#downloadCompatible { color: var(--blue); font-weight: 500; }
+#eventFiles a { color: var(--hd); font-weight: 500; }
 .seg-table-wrap { max-height: 460px; overflow-y: auto; overflow-x: hidden; }
 .seg-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .seg-table th,

@@ -255,7 +255,6 @@
       <div class="subtabs" data-subtab="storage" role="group" aria-label="Lưu trữ &amp; Sao lưu">
         <button type="button" class="active" data-sub="st-overview" aria-pressed="true">Ổ ghi</button>
         <button type="button" data-sub="st-backup" aria-pressed="false">Sao lưu</button>
-        <button type="button" data-sub="st-retention" aria-pressed="false">Tự dọn</button>
       </div>
       <div data-subpanel="st-overview">
         <div class="stats-strip">
@@ -291,14 +290,6 @@
         <div data-dest-editor="s3" hidden><p>Đích từ bản cũ <span class="pill" data-badge></span></p><button type="button" data-read>Đọc cấu hình</button><fieldset disabled><div class="controls"><label>HTTPS endpoint<input data-field="endpoint" type="text" autocomplete="off"></label><label>Bucket<input data-field="bucket" type="text" autocomplete="off"></label><label>Region<input data-field="region" type="text" autocomplete="off"></label><label>Access key<input data-field="accessKey" type="password" autocomplete="new-password"></label><label>Secret access key<input data-field="secretKey" type="password" autocomplete="new-password"></label><label>Camera IDs<input data-field="cameras" placeholder="cam01,cam02"></label><label><input type="checkbox" data-field="enabled">Bật</label></div><button data-test>Kiểm tra đích</button><button data-remove disabled>Gỡ đích</button><div><button data-save>Lưu cấu hình</button></div></fieldset><p data-result role="status"></p></div>
         <div class="jobs-section" data-jobs="archive"><div class="toolbar jobs-toolbar"><div class="toolbar-group"><h3 class="panel-title">Lịch sử tác vụ</h3><div class="seg" data-job-filter role="group" aria-label="Lọc trạng thái"><button type="button" class="active" data-jf="all">Tất cả</button><button type="button" data-jf="queued">Đang chờ</button><button type="button" data-jf="failed">Lỗi</button><button type="button" data-jf="done">Xong</button></div></div><div class="toolbar-group jobs-actions"><button data-history class="btn-sm">Lịch sử tác vụ</button></div></div><div class="tablewrap"><table><thead><tr><th>Time</th><th>Destination</th><th>Camera</th><th>Trạng thái</th><th>SHA-256 / Error</th><th></th></tr></thead><tbody></tbody></table></div></div>
       </div>
-      <div data-subpanel="st-retention" hidden>
-        <div class="panel" data-editor="retention">
-          <div class="panel-head"><h3 class="panel-title">Retention <span class="pill" data-badge></span></h3><button data-read>Đọc cấu hình</button></div>
-          <label>JSON<textarea data-json disabled rows="6" autocomplete="off" spellcheck="false"></textarea></label>
-          <div class="controls" style="margin-top:12px"><button data-save disabled class="primary">Lưu cấu hình</button><button id="opsBind">Gắn retention với kho hiện tại</button><button id="opsDry">Retention dry-run</button><button id="opsApply">Áp dụng retention</button></div>
-        </div>
-        <div class="tablewrap"><table><tbody id="retentionRows"></tbody></table></div>
-      </div>
     </section>
 
     <!-- 5. TÍCH HỢP -->
@@ -322,8 +313,6 @@
           </div>
         </div>
       </div>
-      <div class="panel" data-editor="notifications"><div class="panel-head"><h3 class="panel-title">Thông báo <span class="pill" data-badge></span></h3><button data-read>Đọc cấu hình</button></div><label>JSON<textarea data-json disabled rows="6" autocomplete="off" spellcheck="false"></textarea></label><div class="controls" style="margin-top:10px"><button data-save disabled class="primary">Lưu cấu hình</button></div></div>
-      <div class="panel" data-jobs="notify"><div class="panel-head"><h3 class="panel-title">Lịch sử thông báo</h3><div class="toolbar-group"><button data-history>Lịch sử tác vụ</button><select data-target aria-label="Destination"></select><button data-test>Kiểm tra đích</button></div></div><p data-result role="status"></p><div class="tablewrap"><table><thead><tr><th>Time</th><th>Destination</th><th>Camera</th><th>Trạng thái</th><th>SHA-256 / Error</th><th></th></tr></thead><tbody></tbody></table></div></div>
     </section>
 
     <!-- 6. HỆ THỐNG -->

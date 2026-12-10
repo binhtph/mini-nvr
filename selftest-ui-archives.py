@@ -66,7 +66,7 @@ def mock(route):
     elif path=='/nvr/advanced' and route.request.post_data_json.get('action')=='archive-oauth':
         assert route.request.post_data_json['name']==ids[1]
         route.fulfill(json={'authorizationUrl':google_authorization})
-    elif path=='/nvr/advanced' and route.request.post_data_json.get('action') in ('archive-resume','archive-pause'):
+    elif path=='/nvr/advanced' and route.request.post_data_json.get('action') in ('archive-resume','archive-pause','archive-disable'):
         request=route.request.post_data_json
         assert request['name']==ids[1] and request['confirm']==request['action']
         settings[1]['backup_enabled']=request['action']=='archive-resume'
@@ -336,20 +336,17 @@ with sync_playwright() as playwright:
         expect(editor.get_by_text('Cấu hình OAuth',exact=True)).to_be_visible()
         expect(editor.locator('input[name=clientSecret]')).to_be_hidden()
         expect(editor.locator('input[name=backup_enabled]')).to_have_count(0)
-        backup=editor.get_by_role('button',name='Sao lưu video mới',exact=True)
-        expect(backup).to_have_attribute('aria-pressed','true')
-        expect(backup.locator('.pill.ok')).to_have_text('▶ Đã bật')
-        backup.press('Enter')
-        expect(backup).to_have_attribute('aria-pressed','false')
-        expect(backup.locator('.pill.warn')).to_have_text('Ⅱ Tạm dừng')
-        expect(backup).to_be_focused()
-        page.locator('#uiLanguage').click()
-        backup_en=editor.get_by_role('button',name='Back up new recordings',exact=True)
-        expect(backup_en.locator('.pill.warn')).to_have_text('Ⅱ Paused')
-        backup_en.click()
-        expect(backup_en).to_have_attribute('aria-pressed','true')
-        expect(backup_en.locator('.pill.ok')).to_have_text('▶ Enabled')
-        page.locator('#uiLanguage').click()
+        expect(editor.get_by_role('button',name='Sao lưu video mới')).to_have_count(0)
+        expect(editor.get_by_role('button',name='Tiếp tục')).to_have_count(0)
+        switch=editor.locator('#archive-summary-'+ids[1]).get_by_role('switch',name='Drive fixture',exact=True)
+        expect(switch).to_be_checked()
+        page.once('dialog',lambda dialog:dialog.accept())
+        with page.expect_response(lambda r: r.url.endswith('/nvr/advanced') and r.request.post_data_json.get('action')=='archive-settings'):
+            switch.click()
+        expect(switch).not_to_be_checked()
+        with page.expect_response(lambda r: r.url.endswith('/nvr/advanced') and r.request.post_data_json.get('action')=='archive-settings'):
+            switch.click()
+        expect(switch).to_be_checked()
         page.once('dialog',lambda dialog:dialog.dismiss())
         disconnect.press('Enter')
         expect(disconnect).to_be_visible()

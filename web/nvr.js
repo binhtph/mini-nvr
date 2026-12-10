@@ -1522,7 +1522,7 @@ function clearOperations(){
    const op=opField(panel,'orphan-preview');if(op){op.hidden=true;op.replaceChildren();}
    const pg=opField(panel,'pager');if(pg){pg.hidden=true;pg.replaceChildren();}
  }
- $('retentionRows').replaceChildren();
+ if($('retentionRows'))$('retentionRows').replaceChildren();
 }
 function fillTarget(panel,cfg){
  for(const field of panel.querySelectorAll('[data-field]')){
@@ -1846,17 +1846,6 @@ for(const panel of document.querySelectorAll('[data-jobs]')){
    if(name)opRequest({action:kind==='archive'?'test-archive':'test',kind,name},r=>{if(r.jobs)render(r);else if(opField(panel,'result'))opField(panel,'result').textContent='OK';});
  };
 }
-function retentionAction(action,confirm){
- if(confirm && !uiConfirm(action==='bind-volume'?'Gắn retention với kho hiện tại':'Áp dụng retention'))return;
- opRequest({action,confirm},r=>{
-   const rows=$('retentionRows');rows.replaceChildren();
-   for(const item of r.items||[]){const tr=document.createElement('tr');for(const v of [item.path,item.file,item.action,item.reason.join(', ')])cell(tr,v);rows.append(tr);}
-   notice(r.items?'Selected '+r.selected+' · Protected '+r.protected+' · Removed '+r.removed:'OK');
- });
-}
-$('opsBind').onclick=()=>retentionAction('bind-volume','BIND');
-$('opsDry').onclick=()=>retentionAction('dry-run');
-$('opsApply').onclick=()=>retentionAction('retention','APPLY');
 let wizardToken='';
 async function wizard(action) {
  if (!await adminPassword()) return;
@@ -2308,7 +2297,6 @@ function switchTab(tab,sub=null){
  else if(TAB_DEFAULTS[tab])selectSubtab(tab,sub||state.subtabs[tab]);
  if(tab==='integrations'){
   if($('adminSession').dataset.active==='1')mqttDiscovery(undefined,true);
-  document.querySelector('[data-jobs="notify"]')?._scheduleHistory?.();
  }
  if(tab==='live')renderLive();
  if(tab==='playback')loadTimeline();
@@ -2826,8 +2814,6 @@ function renderArchiveDestinations(name){
      try{await archiveRequest(on?'archive-pause':'archive-resume',{name:target.id,confirm:on?'archive-pause':'archive-resume'});notice((on?'Đã tạm dừng ':'Đã tiếp tục ')+target.label);await loadArchives(archiveSelection);return true;}
      catch(err){notice(err.message,true);return false;}
     };
-    const tog=button(on?'Tạm dừng':'Tiếp tục',e=>{e.preventDefault();e.stopPropagation();toggleBackup();});
-    tog.className='btn-sm';
     const sw=document.createElement('input');sw.type='checkbox';sw.checked=on;
     sw.setAttribute('role','switch');sw.setAttribute('aria-label',target.label);
     sw.onclick=e=>e.stopPropagation();
@@ -2848,7 +2834,7 @@ function renderArchiveDestinations(name){
       }catch(err){sw.checked=true;notice(err.message,true);}
      }
     };
-    acts.append(chk,tog,sw);
+    acts.append(chk,sw);
    }
    summary.append(acts);
   }
@@ -3056,20 +3042,8 @@ function renderArchiveEditor(target){
   updateDriveConnection(connect,target.disconnected?[]:state.status?.archiveStorage||[]);
   actions.append(connect);
  }
- const backupOn=Boolean(target.backup_enabled);
- const backup=button('Sao lưu video mới',async()=>{
-  await action(backupOn?'archive-pause':'archive-resume');
-  archiveFormHost.querySelector('.archive-backup-control')?.focus();
- });
- backup.className='archive-backup-control';
- backup.setAttribute('aria-pressed',String(backupOn));
- const backupState=pill(backupOn?'Đã bật':'Tạm dừng',backupOn?'ok':'warn');
- backupState.prepend(archiveText('span',backupOn?'▶':'Ⅱ'),' ');
- backupState.setAttribute('aria-hidden','true');
- backup.append(' ',backupState);
  const remove=dangerButton('Gỡ cấu hình đích',()=>action('archive-remove',true));
  remove.disabled=Boolean(target.required);
- actions.append(backup);
  if(target.kind!=='drive')actions.append(button('Ngắt sử dụng',()=>action('archive-disconnect',true)));
  actions.append(remove);
  const recordings=document.createElement('details');recordings.className='archive-options';
