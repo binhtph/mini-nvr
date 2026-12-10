@@ -5,7 +5,7 @@
     <button aria-controls="nav" aria-expanded="true" aria-label="Thu gọn / mở menu" class="icon-btn" id="uiNavToggle" title="Thu gọn menu" type="button"><svg aria-hidden="true" class="ui-icon" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" viewbox="0 0 24 24"><rect height="16" rx="2" width="18" x="3" y="4"></rect><path d="M9 4v16"></path></svg></button>
     <span class="wordmark">mini nvr</span>
     <span class="host-pill" id="host">—</span>
-    <span class="ver-tag" id="releaseVersion">3.0.2</span>
+    <span class="ver-tag" id="releaseVersion">3.0.3</span>
   </div>
   <div class="headstatus">
     <div class="ui-swatches" id="uiSwatches" role="group" aria-label="Màu nhấn"><button type="button" class="swatch-btn" data-accent-choice="mono" aria-pressed="true" aria-label="Đơn sắc" title="Đơn sắc"><span class="swatch-dot" data-dot="mono"></span></button><button type="button" class="swatch-btn" data-accent-choice="blue" aria-pressed="false" aria-label="Xanh" title="Xanh"><span class="swatch-dot" data-dot="blue"></span></button><button type="button" class="swatch-btn" data-accent-choice="amber" aria-pressed="false" aria-label="Hổ phách" title="Hổ phách"><span class="swatch-dot" data-dot="amber"></span></button></div>
@@ -39,7 +39,10 @@
       </div>
       <div class="sb-conn"><span class="sb-dot" id="sbConnDot"></span><span class="sb-conn-text" id="sbConnText">Đang kết nối</span></div>
       <div class="sb-clock" id="clock"></div>
-      <a class="sb-update-btn" id="headerUpdate" hidden target="_blank" rel="noopener noreferrer"></a>
+      <div class="sb-update-wrap" id="sbUpdateWrap" hidden>
+        <a class="sb-update-btn" id="headerUpdate" hidden target="_blank" rel="noopener noreferrer"></a>
+        <button type="button" class="sb-update-dismiss" id="sbUpdateDismiss" aria-label="Bỏ qua bản cập nhật" title="Bỏ qua bản cập nhật">×</button>
+      </div>
     </div>
   </nav>
 
@@ -66,6 +69,7 @@
           <label class="live-protocol"><span class="sr-only">Smart Live</span><select id="liveProtocol"><option value="hls">HLS</option><option value="auto">Auto</option><option value="rtc">WebRTC</option></select></label>
           <button id="stopLive" type="button" data-stopped="0" title="Dừng tất cả camera" aria-label="Dừng tất cả camera"><svg aria-hidden="true" class="ui-icon i-sm" id="stopLiveIconStop" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg><svg aria-hidden="true" class="ui-icon i-sm" id="stopLiveIconPlay" hidden fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg><span class="sr-only" id="stopLiveText">Dừng</span></button>
           <button disabled="" id="liveAudio" type="button" title="Audio thông minh" aria-label="Audio thông minh"><svg aria-hidden="true" class="ui-icon i-sm" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg><span class="sr-only" id="liveAudioText">Audio thông minh</span></button>
+          <button id="liveFullscreen" type="button" title="Toàn màn hình" aria-label="Toàn màn hình"><svg aria-hidden="true" class="ui-icon i-sm" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg><span class="sr-only" id="liveFullscreenText">Toàn màn hình</span></button>
         </div>
         <div class="toolbar-group live-actions">
           <div class="popover-wrap">
@@ -93,11 +97,7 @@
           <p class="page-meta" id="pbPageMeta">—</p>
         </div>
       </div>
-      <div class="subtabs" data-subtab="playback" role="group" aria-label="Playback">
-        <button type="button" class="active" data-sub="pb-timeline" aria-pressed="true">Timeline</button>
-        <button type="button" data-sub="pb-gallery" aria-pressed="false">Thư viện sự kiện</button>
-      </div>
-      <div data-subpanel="pb-timeline">
+      <div>
         <div class="toolbar">
           <div class="toolbar-group">
             <select class="camera-select" id="pbCam" aria-label="Camera"></select>
@@ -127,8 +127,6 @@
                 <strong id="playingQuality">—</strong>
               </div>
               <div class="toolbar-group">
-                <a class="btn btn-sm" hidden="" id="downloadSegment"><svg aria-hidden="true" class="ui-icon i-sm" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>Tải file gốc</a>
-                <a class="btn btn-sm" hidden="" id="downloadCompatible">MP4 + AAC</a>
                 <div class="popover-wrap">
                   <button type="button" class="icon-btn btn-sm" id="pbOptsBtn" aria-expanded="false" aria-controls="pbOptsPanel" title="Tùy chọn phát lại" aria-label="Tùy chọn phát lại"><svg aria-hidden="true" class="ui-icon i-sm" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/></svg></button>
                   <div class="popover-panel" id="pbOptsPanel" hidden>
@@ -161,6 +159,11 @@
                 </div>
               </div>
               <div class="selected"><strong id="chosenTime" class="mono num">—</strong><small id="chosenHint">—</small><span id="timelineInfo" class="muted"></span><span class="muted" id="pbMessage" role="status"></span></div>
+              <div class="tl-downloads" id="tlDownloads" hidden>
+                <a class="btn btn-sm" hidden="" id="downloadSegment"><svg aria-hidden="true" class="ui-icon i-sm" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>Tải file gốc</a>
+                <a class="btn btn-sm" hidden="" id="downloadCompatible">MP4 + AAC</a>
+                <div class="controls pb-event-files" id="eventFiles" hidden></div>
+              </div>
             </div>
           </div>
           <div class="panel pb-side">
@@ -179,18 +182,8 @@
               <div class="ev-list" id="eventRows"></div>
             </div>
             <div id="pbSegmentsPane" hidden>
-              <div class="tablewrap"><table><thead><tr><th>Stream</th><th>Bắt đầu</th><th>Thời lượng</th><th>Size</th><th>Trạng thái</th><th></th></tr></thead><tbody id="segmentRows"></tbody></table></div>
-              <div class="controls pb-event-files" id="eventFiles"></div>
+              <div class="seg-table-wrap"><table class="seg-table"><thead><tr><th>Luồng</th><th>Giờ</th><th>Thời lượng</th><th>Trạng thái</th></tr></thead><tbody id="segmentRows"></tbody></table></div>
             </div>
-          </div>
-        </div>
-      </div>
-      <div data-subpanel="pb-gallery" hidden>
-        <div id="playGallery">
-          <div class="panel">
-            <div class="controls"><label>Camera<select id="galleryCam"></select></label><label>Từ<input id="galleryStart" type="datetime-local"></label><label>Đến<input id="galleryEnd" type="datetime-local"></label><label>Provider<select id="galleryProvider"><option value="">All</option><option>manual</option><option>onvif</option><option>isapi</option><option>webhook</option><option>mqtt</option><option>homeassistant</option><option>software</option></select></label><button id="galleryLoad">Xem sự kiện</button></div>
-            <div id="galleryList"></div>
-            <video controls playsinline hidden id="galleryVideo"></video>
           </div>
         </div>
       </div>
@@ -211,16 +204,18 @@
       </div>
       <div class="subtabs" data-subtab="cameras" role="group" aria-label="Camera &amp; Ghi hình">
         <button type="button" class="active" data-sub="cam-list" aria-pressed="true">Camera</button>
-        <button type="button" data-sub="cam-modes" aria-pressed="false">Chế độ ghi</button>
+        <button type="button" data-sub="cam-streams" aria-pressed="false">Chi tiết luồng</button>
         <button type="button" data-sub="cam-events" aria-pressed="false">Nguồn sự kiện</button>
       </div>
       <div data-subpanel="cam-list">
-        <div class="tablewrap"><table><thead><tr><th>ID</th><th>Tên</th><th>Kênh</th><th>SD / HD</th><th>Chế độ</th><th>Chi tiết</th><th>File gần nhất</th><th></th></tr></thead><tbody id="configRows"></tbody></table></div>
+        <div class="tablewrap"><table><thead><tr><th>ID</th><th>Tên</th><th>Kênh</th><th>SD / HD</th><th>Chế độ</th><th>Giữ kết nối HD</th><th></th></tr></thead><tbody id="configRows"></tbody></table></div>
         <span class="sr-only" id="keepHdNote">Chỉ áp dụng cho SD + Event HD.</span>
       </div>
-      <div data-subpanel="cam-modes" hidden>
-        <div class="tablewrap"><table><thead><tr><th>Camera</th><th>Thực tế</th><th>Quản lý</th><th>Chọn mode</th><th></th></tr></thead><tbody id="modeRows"></tbody></table></div>
-        <p class="muted" id="modeStatus"></p>
+      <div data-subpanel="cam-streams" hidden>
+        <div class="panel">
+          <div class="panel-head"><h3 class="panel-title">Chi tiết luồng</h3></div>
+          <div class="tablewrap"><table><thead><tr><th>Path</th><th>Kênh</th><th>Stream</th><th>Recording</th><th>Codec</th><th>Event / Source</th><th>Files</th><th>Dung lượng</th><th>File cập nhật</th><th>Actions</th></tr></thead><tbody id="statusRows"></tbody></table></div>
+        </div>
       </div>
       <div data-subpanel="cam-events" hidden>
         <div class="toolbar">
@@ -283,7 +278,7 @@
             <div class="stat-cell"><div class="stat-k">Đến ngưỡng dung lượng</div><div class="stat-v" id="forecastFull">—</div><div class="stat-sub">nếu không xóa</div></div>
             <div class="stat-cell"><div class="stat-k">Tuổi bản ghi cũ nhất</div><div class="stat-v" id="forecastActual">—</div></div>
           </div>
-          <div class="tablewrap"><table><thead><tr><th>Camera</th><th>Bitrate</th><th>Tuổi video cũ nhất</th><th>Retention dự kiến</th><th>Đến quota riêng</th></tr></thead><tbody id="forecastRows"></tbody></table></div>
+          <div class="tablewrap"><table><thead><tr><th>Camera</th><th>Bitrate</th><th>File gần nhất</th><th>Tuổi video cũ nhất</th><th>Retention dự kiến</th><th>Đến quota riêng</th></tr></thead><tbody id="forecastRows"></tbody></table></div>
         </div>
         <div class="panel">
           <div class="panel-head"><h3 class="panel-title">Quota ghi hình</h3><span class="muted" id="hardCap"></span></div>
@@ -316,10 +311,9 @@
       </div>
       <div id="mqttPanel" class="panel">
         <div class="panel-head"><h3 class="panel-title">Home Assistant · MQTT Discovery</h3><output id="mqttState"></output></div>
-        <div class="form-row"><label for="mqttHost">Máy chủ MQTT</label><div class="toolbar-group"><input id="mqttHost" autocomplete="off"><label>Cổng <input id="mqttPort" type="number" value="8883" min="1" max="65535" style="width:88px"></label><label><input type="checkbox" id="mqttTls" checked aria-describedby="mqttTransportHint"> TLS</label></div></div>
-        <div class="form-row"><label for="mqttUser">Tài khoản MQTT</label><div class="toolbar-group"><input id="mqttUser" autocomplete="off" placeholder="Username"><input id="mqttPass" type="password" autocomplete="new-password" placeholder="Password"><span id="mqttSecretState" class="muted"></span><label><input type="checkbox" id="mqttClear"> Xóa mật khẩu</label></div></div>
+        <div class="form-row"><label for="mqttHost">Máy chủ MQTT</label><div class="toolbar-group"><input id="mqttHost" autocomplete="off"><label>Cổng <input id="mqttPort" type="number" value="8883" min="1" max="65535" style="width:88px"></label><label><input type="checkbox" id="mqttTls" checked> TLS</label></div></div>
+        <div class="form-row"><label for="mqttUser">Tài khoản MQTT</label><div class="toolbar-group"><input id="mqttUser" autocomplete="off" placeholder="Username"><input id="mqttPass" type="password" autocomplete="new-password" placeholder="Password"><label><input type="checkbox" id="mqttClear"> Xóa mật khẩu</label></div></div>
         <div class="form-row"><span>Thao tác</span><div class="toolbar-group"><button id="mqttRead">Trạng thái MQTT</button><button id="mqttEnable" class="primary">Lưu và bật Discovery</button><button id="mqttDisable">Tắt Discovery</button></div></div>
-        <p id="mqttTransportHint" class="muted" style="margin-top:8px;font-size:12px">MQTT thường: 1883 · TLS: 8883.</p>
         <div class="int-urls">
           <div class="muted" style="font-size:12px;margin-bottom:6px">Generic Camera URLs</div>
           <div class="mono" style="font-size:12px;display:flex;flex-wrap:wrap;gap:16px">
@@ -370,10 +364,6 @@
         <p id="logMeta" role="status" aria-live="polite" class="muted">Chọn nguồn và bấm Đọc log.</p>
         <div class="log-box" id="logOutput" tabindex="0" aria-label="System log output">—</div>
       </div>
-      <div class="panel system-overview">
-        <div class="panel-head"><h3 class="panel-title">Trạng thái camera</h3></div>
-        <div class="tablewrap"><table><thead><tr><th>Path</th><th>Kênh</th><th>Stream</th><th>Recording</th><th>Codec</th><th>Event / Source</th><th>Files</th><th>Dung lượng</th><th>File cập nhật</th><th>Actions</th></tr></thead><tbody id="statusRows"></tbody></table></div>
-      </div>
       <div id="systemSettingsPanel" hidden>
         <div class="panel">
           <div class="form-row"><span>Giao diện mặc định</span><div class="seg" role="group" aria-label="Giao diện mặc định"><button type="button" data-pref-theme="dark">Tối</button><button type="button" data-pref-theme="light">Sáng</button><button type="button" data-pref-theme="system" class="active">Hệ thống</button></div></div>
@@ -394,22 +384,22 @@
       <div class="m-stat" data-m-metric="storage" data-tone="unknown"><div class="m-stat-top"><span>Lưu trữ</span><strong id="mStoreVal">—</strong></div><div class="sb-meter"><i id="mStoreBar"></i></div></div>
     </section>
 
-    <footer class="sr-only"><span class="pill" id="apiState">Đang kết nối</span> · Mini NVR <span id="footerVersion">3.0.2</span> · Recording Engine 2.7.3.1 · GMT+7 · LAN/VPN only</footer>
+    <footer class="sr-only"><span class="pill" id="apiState">Đang kết nối</span> · Mini NVR <span id="footerVersion">3.0.3</span> · Recording Engine 2.7.3.1 · GMT+7 · LAN/VPN only</footer>
   </main>
 </div>
 
 <!-- MODALS (replace cluttered <details> blocks) -->
-<dialog id="addCamDialog"><div class="dialog-box"><div class="panel-head"><h3 class="panel-title">Thêm camera</h3><button type="button" class="icon-btn" data-close-dialog="addCamDialog" aria-label="Đóng">×</button></div><div class="controls"><label>Tên camera<input id="newLabel" maxlength="64" placeholder="Cổng nhà"/></label><label>Kênh / ID<input id="newChannel" maxlength="32" placeholder="1"/></label><label>Ghi hình<select id="newMode"><option value="SD">SD 24/7</option><option value="OFF">OFF / On Demand</option></select></label></div><div class="controls"><label>RTSP SD<input autocomplete="off" id="newSD" placeholder="rtsp://user:password@host:554/..." type="password"/></label><label>RTSP HD (tùy chọn)<input autocomplete="off" id="newHD" placeholder="rtsp://..." type="password"/></label></div><div class="controls"><label>SD Aspect Ratio<select id="newAspectSD"><option value="inherit">Theo mặc định</option><option value="auto">Original / Auto</option><option value="16:9">Force 16:9</option><option value="4:3">Force 4:3</option><option value="crop">Crop / Cover</option></select></label><label>HD Aspect Ratio<select id="newAspectHD"><option value="inherit">Theo mặc định</option><option value="auto">Original / Auto</option><option value="16:9">Force 16:9</option><option value="4:3">Force 4:3</option><option value="crop">Crop / Cover</option></select></label></div><div class="controls" style="justify-content:space-between"><div class="toolbar-group"><button id="copySD">Copy SD mẫu</button><button id="copyHD">Copy HD mẫu</button></div><button class="primary" id="addCamera">Add Camera</button></div></div></dialog>
+<dialog id="addCamDialog"><div class="dialog-box"><div class="panel-head"><h3 class="panel-title">Thêm camera</h3><button type="button" class="icon-btn" data-close-dialog="addCamDialog" aria-label="Đóng">×</button></div><div class="controls"><label>Tên camera<input id="newLabel" maxlength="64" placeholder="Cổng nhà"/></label><label>Kênh / ID<input id="newChannel" maxlength="32" placeholder="1"/></label><label>Ghi hình<select id="newMode"><option value="SD">SD liên tục</option><option value="OFF">OFF / On Demand</option></select></label></div><div class="controls"><label>RTSP SD<input autocomplete="off" id="newSD" placeholder="rtsp://user:password@host:554/..." type="password"/></label><label>RTSP HD (tùy chọn)<input autocomplete="off" id="newHD" placeholder="rtsp://..." type="password"/></label></div><div class="controls"><label>SD Aspect Ratio<select id="newAspectSD"><option value="inherit">Theo mặc định</option><option value="auto">Original / Auto</option><option value="16:9">Force 16:9</option><option value="4:3">Force 4:3</option><option value="crop">Crop / Cover</option></select></label><label>HD Aspect Ratio<select id="newAspectHD"><option value="inherit">Theo mặc định</option><option value="auto">Original / Auto</option><option value="16:9">Force 16:9</option><option value="4:3">Force 4:3</option><option value="crop">Crop / Cover</option></select></label></div><div class="controls" style="justify-content:space-between"><div class="toolbar-group"><button id="copySD">Copy SD mẫu</button><button id="copyHD">Copy HD mẫu</button></div><button class="primary" id="addCamera">Add Camera</button></div></div></dialog>
 
 <dialog id="onvifDialog"><div class="dialog-box"><div class="panel-head"><h3 class="panel-title">Tìm camera ONVIF</h3><button type="button" class="icon-btn" data-close-dialog="onvifDialog" aria-label="Đóng">×</button></div><div class="controls"><button id="wizInterfaces">Giao diện LAN</button><select id="wizInterface" aria-label="LAN interface"></select><button id="wizDiscover">Tìm camera ONVIF</button><select id="wizFound" aria-label="ONVIF devices"></select></div><div class="controls"><label>ONVIF URL<input type="url" id="wizUrl" placeholder="http://192.168.1.20/onvif/device_service"></label><label>Username<input id="wizUser" autocomplete="off"></label><label>Password<input type="password" id="wizPass" autocomplete="new-password"></label><button id="wizPreview">Kiểm tra profile</button></div><div class="controls"><output id="wizMapping"></output><label>Tên camera<input id="wizLabel" maxlength="64"></label><button id="wizSave" class="primary" disabled>Lưu camera ở OFF</button></div></div></dialog>
 
-<dialog id="bulkDialog"><div class="dialog-box"><div class="panel-head"><h3 class="panel-title">Thêm hàng loạt — Hikvision</h3><button type="button" class="icon-btn" data-close-dialog="bulkDialog" aria-label="Đóng">×</button></div><div class="controls"><label>Hostname / IPv4<input id="bulkHost" placeholder="dvr.example.net"/></label><label>RTSP port<input id="bulkPort" max="65535" min="1" type="number" value="554"/></label><label>RTSP username<input autocomplete="off" id="bulkUser"/></label><label>RTSP password<input autocomplete="off" id="bulkPass" type="password"/></label></div><div class="controls"><label>Kênh (1–64)<input id="bulkChannels" value="1,2,3,4,5,6,7,9"/></label><label>Ghi hình<select id="bulkMode"><option value="OFF">OFF / On Demand</option><option value="SD">SD 24/7</option></select></label></div><div class="controls"><label>SD Aspect Ratio<select id="bulkAspectSD"><option value="inherit">Theo mặc định</option><option value="auto">Original / Auto</option><option value="16:9">Force 16:9</option><option value="4:3">Force 4:3</option><option value="crop">Crop / Cover</option></select></label><label>HD Aspect Ratio<select id="bulkAspectHD"><option value="inherit">Theo mặc định</option><option value="auto">Original / Auto</option><option value="16:9">Force 16:9</option><option value="4:3">Force 4:3</option><option value="crop">Crop / Cover</option></select></label></div><div class="controls" style="justify-content:flex-end"><button class="primary" id="bulkAdd">Add selected channels</button></div></div></dialog>
+<dialog id="bulkDialog"><div class="dialog-box"><div class="panel-head"><h3 class="panel-title">Thêm hàng loạt — Hikvision</h3><button type="button" class="icon-btn" data-close-dialog="bulkDialog" aria-label="Đóng">×</button></div><div class="controls"><label>Hostname / IPv4<input id="bulkHost" placeholder="dvr.example.net"/></label><label>RTSP port<input id="bulkPort" max="65535" min="1" type="number" value="554"/></label><label>RTSP username<input autocomplete="off" id="bulkUser"/></label><label>RTSP password<input autocomplete="off" id="bulkPass" type="password"/></label></div><div class="controls"><label>Kênh (1–64)<input id="bulkChannels" value="1,2,3,4,5,6,7,9"/></label><label>Ghi hình<select id="bulkMode"><option value="OFF">OFF / On Demand</option><option value="SD">SD liên tục</option></select></label></div><div class="controls"><label>SD Aspect Ratio<select id="bulkAspectSD"><option value="inherit">Theo mặc định</option><option value="auto">Original / Auto</option><option value="16:9">Force 16:9</option><option value="4:3">Force 4:3</option><option value="crop">Crop / Cover</option></select></label><label>HD Aspect Ratio<select id="bulkAspectHD"><option value="inherit">Theo mặc định</option><option value="auto">Original / Auto</option><option value="16:9">Force 16:9</option><option value="4:3">Force 4:3</option><option value="crop">Crop / Cover</option></select></label></div><div class="controls" style="justify-content:flex-end"><button class="primary" id="bulkAdd">Add selected channels</button></div></div></dialog>
 
-<dialog id="editCamDialog"><div class="dialog-box" id="editPanel"><div class="panel-head"><h3 class="panel-title">Sửa camera <span id="editId"></span></h3><button type="button" class="icon-btn" data-close-dialog="editCamDialog" aria-label="Đóng">×</button></div><div class="controls"><label>Tên<input id="editLabel" maxlength="64"/></label><label>Kênh<input id="editChannel" maxlength="32"/></label></div><div class="controls"><label>RTSP SD mới<input autocomplete="off" id="editSD" type="password"/></label><label>RTSP HD mới<input autocomplete="off" id="editHD" type="password"/></label></div><div class="controls"><label>SD Aspect Ratio<select id="editAspectSD"><option value="inherit">Theo mặc định</option><option value="auto">Original / Auto</option><option value="16:9">Force 16:9</option><option value="4:3">Force 4:3</option><option value="crop">Crop / Cover</option></select></label><label>HD Aspect Ratio<select id="editAspectHD"><option value="inherit">Theo mặc định</option><option value="auto">Original / Auto</option><option value="16:9">Force 16:9</option><option value="4:3">Force 4:3</option><option value="crop">Crop / Cover</option></select></label></div><div class="controls" style="justify-content:flex-end"><button id="cancelEdit">Cancel</button><button class="primary" id="saveEdit">Save changes</button></div></div></dialog>
+<dialog id="editCamDialog"><div class="dialog-box" id="editPanel"><div class="panel-head"><h3 class="panel-title">Sửa camera <span id="editId"></span></h3><button type="button" class="icon-btn" data-close-dialog="editCamDialog" aria-label="Đóng">×</button></div><div class="controls"><label>Tên<input id="editLabel" maxlength="64"/></label><label>Kênh<input id="editChannel" maxlength="32"/></label><label>Chế độ ghi hình<select id="editMode"></select></label></div><div class="controls"><div class="field-group"><label for="editSD">RTSP SD</label><div class="pass-field"><input autocomplete="off" id="editSD" type="password"/><button id="editSdReveal" class="icon-btn pass-eye" type="button" aria-controls="editSD" aria-label="Hiện RTSP SD" aria-pressed="false" title="Hiện RTSP SD"><svg aria-hidden="true" class="ui-icon i-sm" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button></div></div><div class="field-group"><label for="editHD">RTSP HD</label><div class="pass-field"><input autocomplete="off" id="editHD" type="password"/><button id="editHdReveal" class="icon-btn pass-eye" type="button" aria-controls="editHD" aria-label="Hiện RTSP HD" aria-pressed="false" title="Hiện RTSP HD"><svg aria-hidden="true" class="ui-icon i-sm" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button></div></div></div><div class="controls"><label>SD Aspect Ratio<select id="editAspectSD"><option value="inherit">Theo mặc định</option><option value="auto">Original / Auto</option><option value="16:9">Force 16:9</option><option value="4:3">Force 4:3</option><option value="crop">Crop / Cover</option></select></label><label>HD Aspect Ratio<select id="editAspectHD"><option value="inherit">Theo mặc định</option><option value="auto">Original / Auto</option><option value="16:9">Force 16:9</option><option value="4:3">Force 4:3</option><option value="crop">Crop / Cover</option></select></label></div><div class="form-row edit-extra-row"><label class="edit-keep-hd"><input type="checkbox" id="editKeepHD" role="switch" aria-describedby="keepHdNote"/> Giữ kết nối luồng HD</label><div class="toolbar-group"><button type="button" id="editTestSD">Test SD</button><button type="button" id="editTestHD">Test HD</button></div></div><p class="muted" id="editTestResult" role="status" hidden></p><div class="controls" style="justify-content:flex-end"><button id="cancelEdit">Cancel</button><button class="primary" id="saveEdit">Save changes</button></div></div></dialog>
 
 <dialog id="eventDialog"><div class="dialog-box" id="uiEventEditor"><div class="panel-head"><h3 class="panel-title">Cấu hình Event Source</h3><button type="button" class="icon-btn" data-close-dialog="eventDialog" aria-label="Đóng">×</button></div><p class="muted" id="eventEditInfo">Nguồn mới</p><p class="muted" id="providerHelp"></p><div class="controls" hidden="" id="providerOptions"><label id="extraFps">Detection FPS<input id="eventFps" max="3" min="1" type="number" value="2"/></label><label id="extraThreshold">Changed pixel fraction<input id="eventThreshold" max="0.5" min="0.005" step="0.005" type="number" value="0.03"/></label><label id="extraDelta">Pixel delta<input id="eventDelta" max="100" min="5" type="number" value="20"/></label><label id="extraROI">ROI x,y,w,h (%)<input id="eventROI" value="0,0,100,100"/></label><label id="extraNat"><input id="eventNat" type="checkbox"/> Explicit NAT override</label><label id="extraTopic">ONVIF topic suffix<input id="eventTopic" value="CellMotionDetector/Motion"/></label><label id="extraItem">Boolean item<input id="eventItem" value="IsMotion"/></label><label id="extraSourceItem">Source item<input id="eventSourceItem" value="VideoSourceConfigurationToken"/></label><label id="extraOn">Active state/payload<input id="eventOn" value="on"/></label><label id="extraOff">Inactive state/payload<input id="eventOff" value="off"/></label><label id="extraEntity">HA entities<select id="eventEntity"></select></label><label id="extraEntityCam">Camera<select id="eventEntityCam"></select></label><button id="eventEntityMap">Add mapping</button></div><div class="controls"><button id="eventTokenGenerate">Generate webhook token</button><button id="eventTokenCopy">Copy entered token</button></div><p class="muted" id="eventHookPath"></p><div class="controls"><label>Provider<select id="eventProvider"><option value="isapi">Hikvision ISAPI</option><option value="onvif">ONVIF PullPoint</option><option value="software">Software Motion</option><option value="homeassistant">Home Assistant WebSocket</option><option value="mqtt">MQTT</option><option value="webhook">HTTP Webhook</option><option value="manual">Manual Only</option></select></label><label>Tên nguồn<input id="eventName" maxlength="64" placeholder="DVR-HIK-1"/></label><label>Endpoint / Origin<input autocomplete="off" id="eventUrl" placeholder="https://dvr.example.net:8444"/></label><label>Username<input autocomplete="off" id="eventUser"/></label><label>Password / Token<input autocomplete="new-password" id="eventPass" type="password"/></label><label>Post-recording (s)<input id="eventPost" max="120" min="15" type="number" value="30"/></label><label>Heartbeat (s)<input id="eventHeartbeat" max="180" min="20" type="number" value="35"/></label><label>Retry (s)<input id="eventRetry" max="60" min="2" type="number" value="3"/></label></div><div class="controls"><label>Mapping camera=channel/entity/topic<input id="eventMapping" placeholder="cam01=1,cam02=2" size="40"/></label><label>TLS<select id="eventTLS"><option value="verify">Verify CA</option><option value="pin">Self-signed + pin</option><option value="insecure">Skip verify</option></select></label><label>SHA256 pin<input autocomplete="off" id="eventPin" placeholder="sha256//..."/></label></div><div class="controls" style="justify-content:flex-end"><button id="eventDisable">Disable source</button><button class="danger" id="eventDelete">Delete source</button><button class="primary" id="eventSave">Save Event Source</button></div></div></dialog>
 
 <dialog id="deleteDialog"><div class="dialog-box dangerpanel"><div class="panel-head"><h3 class="panel-title">Xóa bản ghi</h3><button type="button" class="icon-btn" data-close-dialog="deleteDialog" aria-label="Đóng">×</button></div><div class="controls"><label>Camera<select id="deleteCamera"><option value="all">Tất cả camera</option></select></label><label>Stream<select id="deleteQuality"><option value="all">SD + HD</option><option value="sd">SD</option><option value="hd">HD</option></select></label><label>Phương thức<select id="deleteMethod"><option value="oldest">Xóa video cũ nhất theo dung lượng</option><option value="range">Xóa theo khoảng thời gian</option></select></label></div><div class="controls" id="deleteOldest"><label>Dung lượng cần giải phóng (GiB)<input id="deleteGiB" min="0.001" step="0.01" type="number" value="0.1"/></label></div><div class="controls" hidden="" id="deleteRange"><label>Từ (GMT+7)<input id="deleteStart" type="datetime-local"/></label><label>Đến (GMT+7)<input id="deleteEnd" type="datetime-local"/></label></div><button id="previewDelete">Xem trước</button><div class="deletepreview" hidden="" id="deletePreview"><p id="deleteInfo"></p><label>Nhập DELETE để xác nhận<input autocomplete="off" id="deleteConfirm" type="text"/></label><button class="danger" disabled="" id="commitDelete">Xóa vĩnh viễn</button></div></div></dialog>
 
-<dialog id="adminDialog"><form id="adminForm" method="dialog"><h2 class="panel-title" style="margin-bottom:8px">Admin confirmation</h2><p class="muted">Phiên quản trị hết hạn sau 30 phút không thao tác.</p><label>Mật khẩu quản trị<input autocomplete="off" id="adminInput" maxlength="256" required="" type="password"/></label><div class="controls"><button id="adminReveal" type="button" aria-controls="adminInput">Hiện mật khẩu</button><button id="adminCancel" type="button" value="cancel">Hủy</button><button class="primary" type="submit" value="ok">Xác nhận</button></div></form></dialog>
+<dialog id="adminDialog"><form id="adminForm" method="dialog"><h2 class="panel-title" style="margin-bottom:8px">Admin confirmation</h2><p class="muted">Phiên quản trị hết hạn sau 60 phút không thao tác.</p><div class="field-group"><label for="adminInput">Mật khẩu quản trị</label><div class="pass-field"><input autocomplete="off" id="adminInput" maxlength="256" required="" type="password"/><button id="adminReveal" class="icon-btn pass-eye" type="button" aria-controls="adminInput" aria-label="Hiện mật khẩu" aria-pressed="false" title="Hiện mật khẩu"><svg aria-hidden="true" class="ui-icon i-sm" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button></div></div><div class="controls" style="justify-content:flex-end"><button id="adminCancel" type="button" value="cancel">Hủy</button><button class="primary" type="submit" value="ok">Xác nhận</button></div></form></dialog>
 </body></html>

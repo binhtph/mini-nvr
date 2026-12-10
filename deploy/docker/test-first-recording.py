@@ -61,7 +61,7 @@ def main(address, secrets_dir):
             page.locator('#mqttUser').fill('lab-view')
             page.locator('#mqttPass').fill(os.urandom(12).hex())
             page.locator('#mqttEnable').click()
-            expect(page.locator('#mqttSecretState')).not_to_be_empty()
+            expect(page.locator('#mqttPass')).to_have_attribute('placeholder', re.compile(r'Đã lưu mật khẩu|Password saved'))
             page.reload()
             expect(page.locator('#mqttHost')).to_have_value('broker.example.invalid')
             expect(page.locator('#mqttPort')).to_have_value('1883')
@@ -79,7 +79,7 @@ def main(address, secrets_dir):
             page.locator('#adminForm button[value="ok"]').click()
             expect(page.locator('#adminSession')).to_have_attribute('data-active','1')
             expect(page.locator('#mqttUser')).to_have_value('lab-view')
-            expect(page.locator('#mqttSecretState')).not_to_be_empty()
+            expect(page.locator('#mqttPass')).to_have_attribute('placeholder', re.compile(r'Đã lưu mật khẩu|Password saved'))
             expect(page.locator('#mqttPass')).to_have_value('')
             page.locator('#mqttDisable').click()
             page.locator('[data-tab="cameras"]').click()
@@ -237,13 +237,16 @@ def main(address, secrets_dir):
                     subprocess.run(["sudo", "iptables", "-D", *rule], check=True)
             stage = "Continuous SD recording"
             page.locator('[data-tab="cameras"]').click()
-            page.locator('[data-subtab="cameras"] [data-sub="cam-modes"]').click()
-            row = page.locator("tr:has(#mode-cam01)")
-            page.locator("#mode-cam01").select_option("SD")
+            page.locator('[data-subtab="cameras"] [data-sub="cam-list"]').click()
+            page.locator('[data-cam-menu="cam01"]').click()
+            page.locator('#configRows tr', has_text='cam01').get_by_role("button", name=re.compile(r"Sửa camera|Edit camera")).click()
+            page.locator("#editMode").select_option("SD")
             started = datetime.now(timezone.utc)
-            row.get_by_role("button", name="Apply", exact=True).click()
+            page.once("dialog", lambda dialog: dialog.accept())
+            page.locator("#saveEdit").click()
+            page.locator('[data-subtab="cameras"] [data-sub="cam-streams"]').click()
             # A one-minute segment and the next inventory sample can both be pending.
-            expect(page.locator("#actual-cam01")).to_contain_text("REC SD", timeout=105_000)
+            expect(page.locator("#statusRows tr").filter(has_text="cam01").first).to_contain_text("REC", timeout=105_000)
 
             stage = "Playback of a closed segment"
             page.locator('[data-tab="playback"]').click()
@@ -258,7 +261,7 @@ def main(address, secrets_dir):
                 page.locator("#refreshTimeline").click()
                 time.sleep(3)
             expect(ready).to_be_visible()
-            ready.get_by_role("button").first.click()
+            ready.click()
             page.locator("#playFile").click()
             page.wait_for_function(
                 "() => { const video = document.querySelector('#player'); return video.videoWidth > 0 && video.currentTime > 0.25; }",

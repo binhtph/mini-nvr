@@ -151,7 +151,7 @@ with sync_playwright() as playwright:
         refresh_status(page)
         if width>720:
             expect(hdr_update).to_be_visible()
-        expect(hdr_update).to_have_text('↑ Bản mới 2.9.12 · GitHub')
+        expect(hdr_update).to_have_text('↑ v2.9.12')
         expect(hdr_update).to_have_attribute('href','https://github.com/binhtph/mini-nvr/releases/tag/v2.9.12')
         expect(hdr_update).to_have_attribute('target','_blank')
         expect(hdr_update).to_have_attribute('title',re.compile(r'Home Assistant OS: đã có trên GitHub, catalog chưa cập nhật\.'))
@@ -164,7 +164,7 @@ with sync_playwright() as playwright:
         page.locator('#uiBellBtn').click()
         assert page.evaluate('document.documentElement.scrollWidth === window.innerWidth')
         page.locator('#uiLanguage').click()
-        expect(hdr_update).to_have_text('↑ New 2.9.12 · GitHub')
+        expect(hdr_update).to_have_text('↑ v2.9.12')
         expect(hdr_update).to_have_attribute('title',re.compile(r'Home Assistant OS: available on GitHub; catalog not updated yet\.'))
         page.locator('#uiLanguage').click()
         namespace['fixture']['update']['catalogReady']=True
@@ -176,9 +176,20 @@ with sync_playwright() as playwright:
         namespace['fixture']['update']['platform']='standalone'
         refresh_status(page)
         expect(hdr_update).to_have_attribute('title',re.compile(r'Standalone: nâng cấp bằng upgrade-version\.sh hoặc gói ZIP trong cửa sổ bảo trì\.'))
-        namespace['fixture']['update'].update(status='unavailable',updateAvailable=False,releaseUrl=None)
+        # Dismiss pill with × button -> hides update pill and stays hidden on next refresh.
+        if width>720:
+            page.locator('#sbUpdateDismiss').click()
+            expect(page.locator('#sbUpdateWrap')).to_be_hidden()
+            refresh_status(page)
+            expect(page.locator('#sbUpdateWrap')).to_be_hidden()
+            page.evaluate("localStorage.removeItem('mini-nvr-ui-dismissed-update');localStorage.removeItem('mini-nvr-ui-dismissed-alerts');uiDismissedAlerts.clear();")
+            refresh_status(page)
+            expect(hdr_update).to_be_visible()
+        # Upgrading to latest automatically removes obsolete update:* alerts from the bell.
+        namespace['fixture']['update'].update(current='2.9.12',status='up-to-date',updateAvailable=False,releaseUrl=None)
         refresh_status(page)
         expect(hdr_update).to_be_hidden()
+        expect(page.locator('#uiBellList')).not_to_contain_text('2.9.12')
         namespace['fixture'].pop('update',None)
         page.locator('[data-tab=storage]').click()
         page.locator('[data-subtab=storage] [data-sub=st-backup]').click()
@@ -681,6 +692,7 @@ with sync_playwright() as playwright:
     page.goto(origin+'/panel-fixture')
     frame=page.frame_locator('iframe')
     expect(frame.locator('#sbFooter #headerUpdate')).to_be_visible()
+    expect(frame.locator('#sbFooter #headerUpdate')).to_have_text('↑ v2.9.12')
     expect(frame.locator('#sbFooter #headerUpdate')).to_have_attribute('href','https://github.com/binhtph/mini-nvr/releases/tag/v2.9.12')
     namespace['fixture'].pop('update',None)
     frame.locator('[data-tab=storage]').click()

@@ -50,6 +50,8 @@ jobs:
             ref: bbc02177ed0e5ecc5004a2fd44a7fa7cefcf19ca
           - initial: v301
             ref: ce08321c153894655a9285cd30c79248d208c066
+          - initial: v302
+            ref: 9ff885c9cf64a63a82ab778cdd2a9594edcd2a90
           - initial: candidate
     steps:
       - uses: actions/checkout@v4

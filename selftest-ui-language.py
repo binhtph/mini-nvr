@@ -86,17 +86,21 @@ with sync_playwright() as p:
     expect(page.locator("#mqttState")).to_have_text("Chưa cấu hình")
     tls.focus()
     tls.press("Space")
+    expect(port).to_have_value("1883")
+    tls.press("Space")
     expect(port).to_have_value("8883")
+    tls.press("Space")
+    expect(port).to_have_value("1883")
+    expect(page.locator("#mqttTransportHint")).to_have_count(0)
     clear_password.press("Space")
     expect(clear_password).to_be_checked()
     clear_password.press("Space")
     expect(clear_password).not_to_be_checked()
-    port.fill("1883")
     page.locator("#mqttHost").fill("broker.example.invalid")
     page.locator("#mqttUser").fill("lab-account")
     page.locator("#mqttPass").fill("temporary-fixture")
     page.locator("#mqttEnable").click()
-    expect(page.locator("#mqttSecretState")).to_have_text("Đã lưu mật khẩu")
+    expect(page.locator("#mqttPass")).to_have_attribute("placeholder", "Đã lưu mật khẩu")
     expect(page.locator("#mqttPass")).to_have_value("")
     assert mqtt_requests[-1]["tls"] is False and mqtt_requests[-1]["port"] == 1883
     page.reload()
@@ -117,7 +121,7 @@ with sync_playwright() as p:
     expect(page.locator("#mqttUser")).to_have_value("edited-account")
     with page.expect_response(lambda r: r.url.endswith("/integration/mqtt") and r.request.post_data_json.get("enabled") is True):
         page.locator("#mqttEnable").click()
-    expect(page.locator("#mqttSecretState")).to_have_text("Password saved")
+    expect(page.locator("#mqttPass")).to_have_attribute("placeholder", "Password saved")
     assert mqtt_requests[-1]["username"] == "edited-account" and "password" not in mqtt_requests[-1]
     assert "temporary-fixture" not in page.evaluate("JSON.stringify(localStorage)")
     assert not errors, errors
