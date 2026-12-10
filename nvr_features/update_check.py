@@ -123,12 +123,14 @@ def _default_fetcher(url, headers, timeout):
 class UpdateChecker:
     """Single background GitHub release checker with caching, timeout and backoff."""
 
-    def __init__(self, current_version, platform, *, fetcher=None, cache_ttl=6 * 3600, timeout=6):
+    def __init__(self, current_version, platform, *, fetcher=None, cache_ttl=6 * 3600, timeout=6, version_dir=None):
         self.current = str(current_version or '0.0.0').strip()
         self.platform = platform if platform in {'standalone', 'docker', 'homeassistant'} else 'standalone'
         self._fetcher = fetcher or _default_fetcher
         self._cache_ttl = max(60, int(cache_ttl))
         self._timeout = max(1, float(timeout))
+        self._version_dir = Path(version_dir) if version_dir else None
+        self._last_version_sync = time.monotonic()
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._etag = None
@@ -146,8 +148,32 @@ class UpdateChecker:
             'checkedAt': None,
         }
 
+    def _sync_current_version_locked(self, *, force=False):
+        if self._version_dir is None:
+            return
+        now = time.monotonic()
+        if not force and now - self._last_version_sync < 5.0:
+            return
+        self._last_version_sync = now
+        disk_ver = read_current_version(self._version_dir)
+        if disk_ver == '0.0.0' and self.current != '0.0.0':
+            return
+        if disk_ver != self.current:
+            self.current = disk_ver
+            self._state['current'] = disk_ver
+            latest = self._state.get('latest')
+            if latest:
+                newer = is_newer_stable(latest, self.current)
+                self._state['updateAvailable'] = newer
+                if not newer:
+                    self._state['status'] = 'up-to-date'
+                    self._state['releaseUrl'] = None
+                    self._state['catalogVersion'] = None
+                    self._state['catalogReady'] = None
+
     def snapshot(self):
         with self._lock:
+            self._sync_current_version_locked()
             return dict(self._state)
 
     def stop(self):
@@ -205,11 +231,12 @@ class UpdateChecker:
     def check_once(self, *, now_monotonic=None, now_wall=None):
         mono = time.monotonic() if now_monotonic is None else now_monotonic
         wall = time.time() if now_wall is None else now_wall
-        headers = {
-            'Accept': 'application/vnd.github+json',
-            'User-Agent': f'mini-nvr/{self.current}',
-        }
         with self._lock:
+            self._sync_current_version_locked(force=True)
+            headers = {
+                'Accept': 'application/vnd.github+json',
+                'User-Agent': f'mini-nvr/{self.current}',
+            }
             if self._etag:
                 headers['If-None-Match'] = self._etag
 
@@ -256,7 +283,9 @@ class UpdateChecker:
 
         latest_ver = best[1] if best else None
         release_url = best[2] if best else None
-        newer = bool(latest_ver and is_newer_stable(latest_ver, self.current))
+        with self._lock:
+            self._sync_current_version_locked(force=True)
+            newer = bool(latest_ver and is_newer_stable(latest_ver, self.current))
 
         cat_ver = None
         cat_ready = None
@@ -264,6 +293,7 @@ class UpdateChecker:
             cat_ver, cat_ready = self._check_ha_catalog(latest_ver)
 
         with self._lock:
+            newer = bool(latest_ver and is_newer_stable(latest_ver, self.current))
             self._failures = 0
             if etag:
                 self._etag = etag
@@ -272,8 +302,8 @@ class UpdateChecker:
                 'status': 'update-available' if newer else 'up-to-date',
                 'updateAvailable': newer,
                 'releaseUrl': release_url if newer else None,
-                'catalogVersion': cat_ver,
-                'catalogReady': cat_ready,
+                'catalogVersion': cat_ver if newer else None,
+                'catalogReady': cat_ready if newer else None,
                 'checkedAt': wall,
             })
             delay = 1800 if (newer and self.platform == 'homeassistant' and not cat_ready) else self._cache_ttl

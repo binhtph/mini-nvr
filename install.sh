@@ -100,6 +100,9 @@ install -m 755 "$SRC/status.sh" "$BASE/status.sh"
 install -d -m 700 "$DEST/nvr_features"
 install -m 600 "$SRC"/nvr_features/*.py "$DEST/nvr_features/"
 install -m 700 "$SRC/server.py" "$DEST/server.py"
+release="$(cat "$SRC/VERSION")"
+[[ "$release" =~ ^[0-9]+(\.[0-9]+){1,3}(-(beta|rc)\.[0-9]+)?$ ]] || { echo 'Invalid VERSION'; false; }
+install -m 644 "$SRC/VERSION" "$BASE/VERSION"
 chmod 600 "$BASE/.env"
 find "$CONFIG" -maxdepth 1 -type f -name "*.json" -exec chmod 600 {} +
 python3 -m py_compile "$DEST/server.py"
@@ -190,8 +193,6 @@ done
 curl -fsS --max-time 5 http://127.0.0.1:8091/nvr/health | grep -q '"storageOK": true'
 # Copy the new UI, retain existing compose and .htpasswd. File bind mounts need recreate.
 install -m 644 "$SRC/web/index.html" "$WEB/html/index.html"
-release="$(cat "$SRC/VERSION")"
-[[ "$release" =~ ^[0-9]+(\.[0-9]+){1,3}(-(beta|rc)\.[0-9]+)?$ ]] || { echo 'Invalid VERSION'; false; }
 sed -i -E "s/(id=\"(releaseVersion|footerVersion)\">)[^<]*/\\1${release}/" "$WEB/html/index.html"
 grep -Fq "id=\"releaseVersion\">${release}</span>" "$WEB/html/index.html"
 grep -Fq "id=\"footerVersion\">${release}</span>" "$WEB/html/index.html"
@@ -212,7 +213,6 @@ install -m 700 "$SRC/backup-project.sh" "$BASE/backup-project.sh"
 install -m 700 "$SRC/nvr-backup.py" "$BASE/nvr-backup.py"
 install -m 700 "$SRC/resume-install.sh" "$BASE/resume-install.sh"
 install -m 700 "$SRC/uninstall.sh" "$BASE/uninstall.sh"
-install -m 644 "$SRC/VERSION" "$BASE/VERSION"
 ln -sfn "$BACKUP" "$BACKUPS/latest"
 trap - ERR
 printf '\nMini NVR installed. Web: http://HOST-IP:8088\nProject: %s\nBackup: %s\nBackend log: journalctl -u mini-nvr -n 50\nRollback: bash %s/backend/rollback.sh\nMediaMTX was not restarted; storage guard cron now uses project config.\n' "$BASE" "$BACKUP" "$BASE"

@@ -32,3 +32,20 @@ with tempfile.TemporaryDirectory() as tmp:
     now=time.time(); rows=[{'path':'cam01hd','playable':True,'start':now-180+i*60,'duration':60,'allocated':6000000} for i in range(2)]
     cams=app.status()['cameras']; f=app.forecast(rows,configs,cams,app.settings,True); assert f['bytesPerSecond']==100000 and f['estimatedRetentionSeconds']==1800 and f['untilQuotaSeconds']>0
     print('PASS retention estimate with 30-minute cap')
+    # Regression: one offline/unrecorded stream or older (>30m) segments must not zero out host forecast.
+    app.mode({'camera':'cam02','mode':'SD','confirm':'APPLY'})
+    cams2=app.status()['cameras']
+    f_partial=app.forecast(rows,configs,cams2,app.settings,True)
+    assert f_partial['sampleMissing'] is True and f_partial['bytesPerSecond']==100000 and f_partial['estimatedRetentionSeconds']==1800 and f_partial['untilQuotaSeconds']>0
+    older_rows=[{'path':'cam01hd','playable':True,'start':now-7200+i*60,'duration':60,'allocated':6000000} for i in range(2)]
+    f_old=app.forecast(older_rows,configs,cams2,app.settings,True)
+    assert f_old['bytesPerSecond']==100000 and f_old['estimatedRetentionSeconds']==1800 and f_old['untilQuotaSeconds']>0
+    # Admin-only camera details returns RTSP URLs while status() stays credential-free, and admin session TTL is 60 min (3600s).
+    details=app.camera_details({'camera':'cam01'})
+    assert details['sd']=='rtsp://test:fake-secret@localhost/102' and details['hd']=='rtsp://test:fake-secret@localhost/101'
+    assert 'fake-secret' not in json.dumps(app.status())
+    tok=app.admin_login({'adminPassword':'test-password'})
+    key=hashlib.sha256(tok.encode()).hexdigest()
+    idle_exp,abs_exp=app.admin_sessions[key]
+    assert 3590 <= idle_exp - time.monotonic() <= 3605 and 28790 <= abs_exp - time.monotonic() <= 28805
+    print('PASS forecast partial-stream/wide-window fallback, admin camera_details isolation and 60-minute session TTL')

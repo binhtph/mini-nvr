@@ -110,10 +110,12 @@ with sync_playwright() as pw:
             expect(page.locator("#mobileStats")).to_be_visible()
             page.locator("#uiNavToggle").click()
         if width == 360 and not baseline:
+            page.locator('[data-tab=playback]').click()
+            expect(page.locator('#playback')).to_be_visible()
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1"), ("playback", None)
             for tab, subs in (
-                ("playback", ("pb-timeline", "pb-gallery")),
-                ("cameras", ("cam-list", "cam-modes", "cam-events")),
-                ("storage", ("st-overview", "st-backup", "st-retention")),
+                ("cameras", ("cam-list", "cam-streams", "cam-events")),
+                ("storage", ("st-overview", "st-backup")),
             ):
                 page.locator(f'[data-tab={tab}]').click()
                 for sub in subs:

@@ -1161,7 +1161,8 @@ class NVR:
         from nvr_features.discovery import Discovery
         from nvr_features.update_check import UpdateChecker, read_current_version
         self.discovery = Discovery(self, mtx, atomic_json)
-        self.updater = UpdateChecker(read_current_version(Path(__file__).resolve().parent), RUNTIME)
+        version_dir = Path(__file__).resolve().parent
+        self.updater = UpdateChecker(read_current_version(version_dir), RUNTIME, version_dir=version_dir)
         self.segment_evidence = ({}, 0)
     @property
     def cams(self): return sorted(set(self.legacy)|set(self.registry))
@@ -1366,6 +1367,17 @@ class NVR:
                 try: self.apply_mode(c,mode,configured_mode='SD_EVENT_HD')
                 except Problem: return {'ok':True,'pending':True}
             return {'ok':True,'pending':False}
+    def camera_details(self,data):
+        c=data.get('camera')
+        if not isinstance(c,str) or not re.fullmatch(r'cam[0-9]{2}',c): raise Problem('Camera không hợp lệ.')
+        with self.lock:
+            settings=json.loads(json.dumps(self.settings))
+            if c in self.registry:
+                e=dict(self.registry[c])
+                return {'name':c,'dynamic':True,'label':e.get('label',c.upper()),'channel':e.get('channel','—'),'sd':e.get('sd',''),'hd':e.get('hd',''),'hasHD':bool(e.get('hd')),'archived':bool(e.get('archived')),'managed':settings['modes'].get(c,e.get('mode','OFF')),'keepHDConnected':bool(settings['keepHDConnected'].get(c)),'aspectRatioSD':e.get('aspectRatioSD','inherit'),'aspectRatioHD':e.get('aspectRatioHD','inherit')}
+            if c in self.legacy:
+                return {'name':c,'dynamic':False,'label':c.upper(),'channel':'—','sd':'','hd':'','hasHD':self.has_hd(c),'archived':False,'managed':settings['modes'].get(c,'YAML'),'keepHDConnected':bool(settings['keepHDConnected'].get(c)),'aspectRatioSD':'inherit','aspectRatioHD':'inherit'}
+            raise Problem('Không tìm thấy camera.',404)
     def edit_camera(self,data):
         if data.get('confirm')!='EDIT': raise Problem('Cần xác nhận EDIT.')
         c=data.get('camera')
@@ -1532,22 +1544,34 @@ class NVR:
         pieces=re.findall(r'(\d+(?:\.\d+)?)(ms|us|µs|ns|h|m|s|d)',value)
         if not pieces or ''.join(a+b for a,b in pieces)!=value: return None
         return sum(float(a)*units[b] for a,b in pieces)
+    @staticmethod
+    def _stream_rate(rows,path,now):
+        stream_rows=[r for r in rows if r['path']==path and r['playable'] and r['duration']>0]
+        if not stream_rows: return None
+        for window,min_count,min_sec in ((1800,2,60),(21600,2,60),(86400,1,30)):
+            sample=[r for r in stream_rows if r['start']>=now-window]
+            seconds=sum(r['duration'] for r in sample)
+            if len(sample)>=min_count and seconds>=min_sec:
+                return sum(r['allocated'] for r in sample)/seconds
+        seconds=sum(r['duration'] for r in stream_rows)
+        if seconds>=10:
+            return sum(r['allocated'] for r in stream_rows)/seconds
+        return None
     def forecast(self,rows,conf,cameras,settings,valid):
         now=time.time(); total_rate=0; missing=False; limits=[]; enabled=0
         try: managed_age=recording_age(self.state)
         except (OSError,ValueError,KeyError,TypeError): managed_age=None
         for c in cameras:
-            rate=0; unknown=False; caps=[]; active=0
+            rate=0; unknown=False; caps=[]; active=0; measured=0
             for st in c['streams']:
                 if not st['record']: continue
                 active+=1; enabled+=1
-                sample=[r for r in rows if r['path']==st['path'] and r['playable'] and r['start']>=now-1800 and r['duration']>0]
-                seconds=sum(r['duration'] for r in sample)
-                if seconds<60 or len(sample)<2: unknown=True
-                else: rate+=sum(r['allocated'] for r in sample)/seconds
+                sr=self._stream_rate(rows,st['path'],now)
+                if sr is None: unknown=True
+                else: rate+=sr; measured+=1
                 retention=managed_age if managed_age is not None else self.duration_seconds(conf.get(st['path'],{}).get('recordDeleteAfter'))
                 if retention: caps.append(retention); limits.append(retention)
-            c['bytesPerSecond']=rate if active and not unknown else (0 if not active else None)
+            c['bytesPerSecond']=rate if active and measured>0 else (0 if not active else None)
             c['retentionCapSeconds']=min(caps) if caps else None
             c['historySeconds']=max(0,now-min((r['start'] for r in rows if r['path'] in (c['name'],c['name']+'hd')),default=now))
             if unknown: missing=True
@@ -1560,13 +1584,13 @@ class NVR:
             if self.root.stat().st_dev==Path('/').stat().st_dev: limits_extra.append(root_free-3*GIB)
             extra=max(0,min(limits_extra))
         budget=min(settings['totalGiB']*GIB,used+extra)
-        common=budget/total_rate if total_rate and not missing else None
+        common=budget/total_rate if total_rate>0 else None
         for c in cameras:
             r=c['bytesPerSecond']; q=c['quotaGiB']*GIB; caps=[x for x in (common,c['retentionCapSeconds'],q/r if q and r else None) if x is not None]
-            c['estimatedRetentionSeconds']=min(caps) if r and not missing and caps else None
+            c['estimatedRetentionSeconds']=min(caps) if r and caps else None
             c['untilQuotaSeconds']=max(0,q-c['bytes'])/r if q and r else None
         caps=[x for x in (common,min(limits) if limits else None,*(c['estimatedRetentionSeconds'] for c in cameras)) if x is not None]
-        return {'bytesPerSecond':total_rate if enabled and not missing else (0 if not enabled else None),'estimatedRetentionSeconds':min(caps) if common is not None and caps else None,'untilQuotaSeconds':extra/total_rate if total_rate and not missing else None,'historySeconds':max(0,now-min((r['start'] for r in rows),default=now)),'sampleMissing':missing,'enabledStreams':enabled,'safeExtraBytes':extra}
+        return {'bytesPerSecond':total_rate if enabled and total_rate>0 else (0 if not enabled else None),'estimatedRetentionSeconds':min(caps) if common is not None and caps else None,'untilQuotaSeconds':extra/total_rate if total_rate>0 else None,'historySeconds':max(0,now-min((r['start'] for r in rows),default=now)),'sampleMissing':missing,'enabledStreams':enabled,'safeExtraBytes':extra}
     def check_admin(self,data):
         # Second credential: existing Basic Auth is viewing access only.
         password=data.get('adminPassword'); stored=self.cfg.get('adminHash','')
@@ -1585,7 +1609,7 @@ class NVR:
         with self.lock:
             self.admin_sessions={k:v for k,v in self.admin_sessions.items() if v[0]>now and v[1]>now}
             while len(self.admin_sessions)>=32: self.admin_sessions.pop(next(iter(self.admin_sessions)))
-            self.admin_sessions[key]=(now+1800,now+28800)
+            self.admin_sessions[key]=(now+3600,now+28800)
         return token
     def admin_session(self,token,touch=False):
         if not isinstance(token,str) or not re.fullmatch(r'[A-Za-z0-9_-]{43}',token): return False
@@ -1594,7 +1618,7 @@ class NVR:
             v=self.admin_sessions.get(key)
             if not v or min(v)<=now:
                 self.admin_sessions.pop(key,None); return False
-            if touch: self.admin_sessions[key]=(min(now+1800,v[1]),v[1])
+            if touch: self.admin_sessions[key]=(min(now+3600,v[1]),v[1])
             return True
     def admin_logout(self,token):
         if isinstance(token,str):
@@ -2514,7 +2538,7 @@ class Handler(BaseHTTPRequestHandler):
             if p=='/nvr/smart/step': return self.send_data(self.n.smart_step(data))
             if p=='/nvr/playlist': return self.send_data(self.n.playlist(data.get('path'),epoch(data.get('start')),data.get('minutes')))
             if p=='/nvr/delete/preview': return self.send_data(self.n.delete_plan(data))
-            if p in ('/nvr/events/manual','/nvr/events/config','/nvr/events/details','/nvr/delete/commit','/nvr/quotas','/nvr/mode','/nvr/cameras/add','/nvr/cameras/bulk','/nvr/config/display','/nvr/cameras/edit','/nvr/cameras/keep-hd','/nvr/cameras/archive','/nvr/cameras/delete','/nvr/cameras/test','/nvr/config/export','/nvr/config/import','/nvr/config/password'):
+            if p in ('/nvr/events/manual','/nvr/events/config','/nvr/events/details','/nvr/delete/commit','/nvr/quotas','/nvr/mode','/nvr/cameras/add','/nvr/cameras/bulk','/nvr/config/display','/nvr/cameras/details','/nvr/cameras/edit','/nvr/cameras/keep-hd','/nvr/cameras/archive','/nvr/cameras/delete','/nvr/cameras/test','/nvr/config/export','/nvr/config/import','/nvr/config/password'):
                 if not self.n.admin_session(self.admin_cookie(),True): self.n.check_admin(data)
             if p=='/nvr/delete/commit': return self.send_data(self.n.delete_commit(data))
             if p=='/nvr/quotas': return self.send_data(self.n.quotas(data))
@@ -2527,6 +2551,7 @@ class Handler(BaseHTTPRequestHandler):
             if p=='/nvr/cameras/add': return self.send_data(self.n.add_camera(data))
             if p=='/nvr/cameras/bulk': return self.send_data(self.n.bulk_camera(data))
             if p=='/nvr/config/display': return self.send_data(self.n.set_display(data))
+            if p=='/nvr/cameras/details': return self.send_data(self.n.camera_details(data))
             if p=='/nvr/cameras/edit': return self.send_data(self.n.edit_camera(data))
             if p=='/nvr/cameras/keep-hd': return self.send_data(self.n.set_keep_hd_connected(data))
             if p=='/nvr/cameras/archive': return self.send_data(self.n.archive_camera(data))

@@ -1,6 +1,7 @@
 """Isolated tests for cached background GitHub release checking and numeric version comparison."""
 
 import json
+from pathlib import Path
 import threading
 import time
 from types import SimpleNamespace
@@ -96,6 +97,27 @@ def run():
     before = len(calls)
     _ = ha_checker.snapshot()
     assert len(calls) == before
+
+    # version_dir sync clears updateAvailable when on-disk VERSION catches up.
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        vfile = Path(tmp) / 'VERSION'
+        vfile.write_text('3.0.1\n', encoding='utf-8')
+        synced = UpdateChecker('3.0.1', 'standalone', fetcher=fetcher, version_dir=tmp)
+        def fetcher_v302(url, headers, timeout):
+            if url.endswith('/releases?per_page=15'):
+                return 200, {}, json.dumps([
+                    {'tag_name': 'v3.0.2', 'draft': False, 'prerelease': False,
+                     'html_url': 'https://github.com/binhtph/mini-nvr/releases/tag/v3.0.2'},
+                ]).encode('utf-8')
+            return 404, {}, b''
+        synced._fetcher = fetcher_v302
+        snap = synced.check_once(now_monotonic=10.0, now_wall=1000.0)
+        assert snap['updateAvailable'] is True and snap['current'] == '3.0.1' and snap['latest'] == '3.0.2'
+        vfile.write_text('3.0.2\n', encoding='utf-8')
+        synced._last_version_sync = 0.0
+        snap2 = synced.snapshot()
+        assert snap2['current'] == '3.0.2' and snap2['updateAvailable'] is False and snap2['status'] == 'up-to-date' and snap2['releaseUrl'] is None
 
 
 if __name__ == '__main__':
