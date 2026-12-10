@@ -192,6 +192,11 @@ with sync_playwright() as playwright:
         expect(page.locator('#uiBellList')).not_to_contain_text('2.9.12')
         namespace['fixture'].pop('update',None)
         page.locator('[data-tab=storage]').click()
+        page.locator('[data-subtab=storage] [data-sub=st-overview]').click()
+        disk=page.locator('[data-subpanel=st-overview]')
+        expect(disk.locator('#storageUsed')).to_have_text('19.5 KiB')
+        expect(disk).not_to_contain_text(namespace['fixture']['storagePath'])
+        expect(disk.locator('#quotaStatus')).to_have_count(0)
         page.locator('[data-subtab=storage] [data-sub=st-backup]').click()
         editor=page.locator('#archiveDestinations')
         expect(editor).to_be_visible()
@@ -208,7 +213,7 @@ with sync_playwright() as playwright:
         expect(nas_card).to_contain_text('Còn trống theo nhà cung cấp 5.00 GiB')
         nas_card.locator(':scope > summary').click()
         history=page.locator('[data-jobs=archive]')
-        history.get_by_role('button',name='Lịch sử tác vụ').click()
+        history.get_by_role('button',name='Làm mới',exact=True).click()
         expect(history.get_by_role('columnheader',name='Đích',exact=True)).to_be_visible()
         expect(history.locator('[data-target]')).to_have_count(0)
         paused=history.locator('tbody tr',has_text='NAS · NAS fixture')
@@ -224,7 +229,7 @@ with sync_playwright() as playwright:
         history_jobs[-1]['progress']=28
         expect(running).to_contain_text('Đang tải 48%')
         page.wait_for_timeout(300)
-        history.get_by_role('button',name='Lịch sử tác vụ').click()
+        history.get_by_role('button',name='Làm mới',exact=True).click()
         expect(running).to_contain_text('Đang tải 28%')
         failed=history.locator('tbody tr',has_text='S3-compatible · S3 fixture')
         expect(paused.locator('.pill.warn')).to_have_text('Tạm dừng')
@@ -371,7 +376,33 @@ with sync_playwright() as playwright:
         expect(old.locator('[data-badge]')).to_have_text('Đã bật')
         assert page.evaluate('document.documentElement.scrollWidth === window.innerWidth')
 
-        editor.get_by_role('button',name='+ Thêm đích sao lưu').click()
+        add_destination=editor.get_by_role('button',name='+ Thêm đích sao lưu')
+        draft=editor.locator('.archive-add-row')
+        cancel_draft=draft.get_by_role('button',name='Hủy',exact=True)
+        submitted_drafts=[]
+        page.on('request',lambda req: submitted_drafts.append(req)
+                if req.url.endswith('/nvr/advanced') and req.method=='POST'
+                and req.post_data_json.get('action')=='archive-save' else None)
+        add_destination.click()
+        expect(cancel_draft).to_have_attribute('type','button')
+        cancel_draft.press('Enter')
+        expect(draft).to_be_hidden()
+        expect(add_destination).to_be_focused()
+
+        add_destination.click()
+        draft.locator('input[name=label]').fill('Unsaved fixture')
+        page.once('dialog',lambda dialog:dialog.dismiss())
+        cancel_draft.click()
+        expect(draft.locator('input[name=label]')).to_have_value('Unsaved fixture')
+        page.once('dialog',lambda dialog:dialog.accept())
+        cancel_draft.click()
+        expect(draft.locator('.archive-form')).to_have_count(0)
+        expect(draft).to_be_hidden()
+        assert not submitted_drafts
+        expect(editor.locator('#archive-summary-'+ids[1])).to_be_visible()
+
+        add_destination.click()
+        expect(draft.locator('input[name=label]')).to_have_value('')
         editor.locator('select[name=kind]').select_option('drive')
         expect(editor.locator('input[name=clientSecret]')).to_be_visible()
         expect(editor.locator('input[name=clientSecret]')).to_have_attribute('type','password')
@@ -433,6 +464,9 @@ with sync_playwright() as playwright:
         assert page.evaluate('document.documentElement.scrollWidth === window.innerWidth')
         page.locator('#uiLanguage').click()
         expect(editor.locator('.panel-title')).to_have_text('Backup destinations')
+        expect(history.get_by_role('heading',name='Job history',exact=True)).to_be_visible()
+        expect(history.get_by_role('button',name='Refresh',exact=True)).to_be_visible()
+        expect(form.get_by_role('button',name='Cancel',exact=True)).to_be_visible()
         expect(editor.get_by_text('Backup scope and policy',exact=True)).to_be_visible()
         expect(form.get_by_label('Import OAuth settings from JSON')).to_be_visible()
         with page.expect_request(lambda req: req.url.endswith('/nvr/advanced') and
@@ -644,6 +678,9 @@ with sync_playwright() as playwright:
     refresh_status(page)
     expect(page.locator('#systemLocalStorage')).to_contain_text('MOUNT ERROR')
     expect(page.locator('#systemLocalStorage')).not_to_contain_text('25.00 GiB')
+    page.locator('[data-tab=storage]').click()
+    page.locator('[data-subtab=storage] [data-sub=st-overview]').click()
+    expect(page.locator('#storageMeta')).to_contain_text('MOUNT ERROR')
     namespace['fixture']['storageOK']=True
     page.close()
     destinations.extend(configured)
@@ -748,7 +785,7 @@ with sync_playwright() as playwright:
     page.locator('[data-tab=storage]').click()
     page.locator('[data-subtab=storage] [data-sub=st-backup]').click()
     hist_panel=page.locator('[data-jobs=archive]')
-    hist_btn=hist_panel.get_by_role('button',name='Lịch sử tác vụ')
+    hist_btn=hist_panel.get_by_role('button',name='Làm mới',exact=True)
     # Entering Backup auto-loads history; rapid clicks within 250ms coalesce to a single request.
     expect(hist_panel.locator('tbody tr')).to_have_count(2)
     before_clicks=orphan_mode['history_calls']

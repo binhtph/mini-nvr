@@ -5,7 +5,7 @@
     <button aria-controls="nav" aria-expanded="true" aria-label="Thu gọn / mở menu" class="icon-btn" id="uiNavToggle" title="Thu gọn menu" type="button"><svg aria-hidden="true" class="ui-icon" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" viewbox="0 0 24 24"><rect height="16" rx="2" width="18" x="3" y="4"></rect><path d="M9 4v16"></path></svg></button>
     <span class="wordmark">mini nvr</span>
     <span class="host-pill" id="host">—</span>
-    <span class="ver-tag" id="releaseVersion">3.0.5.1</span>
+    <span class="ver-tag" id="releaseVersion">3.0.5.2</span>
   </div>
   <div class="headstatus">
     <div class="ui-swatches" id="uiSwatches" role="group" aria-label="Màu nhấn"><button type="button" class="swatch-btn" data-accent-choice="mono" aria-pressed="true" aria-label="Đơn sắc" title="Đơn sắc"><span class="swatch-dot" data-dot="mono"></span></button><button type="button" class="swatch-btn" data-accent-choice="blue" aria-pressed="false" aria-label="Xanh" title="Xanh"><span class="swatch-dot" data-dot="blue"></span></button><button type="button" class="swatch-btn" data-accent-choice="amber" aria-pressed="false" aria-label="Hổ phách" title="Hổ phách"><span class="swatch-dot" data-dot="amber"></span></button></div>
@@ -209,7 +209,8 @@
         <div class="toolbar">
           <span class="muted" id="eventStatus">Chưa cấu hình.</span>
           <div class="toolbar-group">
-            <button id="eventTest">Kiểm tra nguồn</button>
+            <select id="eventTestSource" aria-label="Nguồn cần kiểm tra" disabled><option value="">Không có nguồn đang bật</option></select>
+            <button type="button" id="eventTest" title="Kết nối lại nguồn đã chọn" disabled>Kiểm tra nguồn</button>
             <button id="eventCheck">Kiểm tra ISAPI</button>
             <button id="eventNew" class="primary"><svg aria-hidden="true" class="ui-icon i-sm" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>Thêm nguồn</button>
           </div>
@@ -251,7 +252,6 @@
           <div class="stat-cell"><div class="stat-k">Root còn trống</div><div class="stat-v" id="rootFree">—</div></div>
           <div class="stat-cell"><div class="stat-k">File được bảo vệ</div><div class="stat-v" id="protectedFiles">—</div></div>
         </div>
-        <p class="muted" style="margin:-8px 0 12px"><span id="storagePath">—</span> · <span id="quotaStatus">—</span></p>
         <div class="panel">
           <div class="panel-head"><h3 class="panel-title">Dung lượng theo camera</h3></div>
           <div class="storagebars" id="storageBars"></div>
@@ -276,7 +276,7 @@
       <div data-subpanel="st-backup" hidden>
         <div data-dest-editor="nas" hidden><p>Đích từ bản cũ <span class="pill" data-badge></span></p><button type="button" data-read>Đọc cấu hình</button><fieldset disabled><div class="controls"><label>Mount<input data-field="mount" type="text" autocomplete="off"></label><label>Mount source<input data-field="source" type="text" autocomplete="off"></label><label>Camera IDs<input data-field="cameras" placeholder="cam01,cam02"></label><label><input type="checkbox" data-field="enabled">Bật</label></div><button data-test>Kiểm tra đích</button><button data-remove disabled>Gỡ đích</button><div><button data-save>Lưu cấu hình</button></div></fieldset><p data-result role="status"></p></div>
         <div data-dest-editor="s3" hidden><p>Đích từ bản cũ <span class="pill" data-badge></span></p><button type="button" data-read>Đọc cấu hình</button><fieldset disabled><div class="controls"><label>HTTPS endpoint<input data-field="endpoint" type="text" autocomplete="off"></label><label>Bucket<input data-field="bucket" type="text" autocomplete="off"></label><label>Region<input data-field="region" type="text" autocomplete="off"></label><label>Access key<input data-field="accessKey" type="password" autocomplete="new-password"></label><label>Secret access key<input data-field="secretKey" type="password" autocomplete="new-password"></label><label>Camera IDs<input data-field="cameras" placeholder="cam01,cam02"></label><label><input type="checkbox" data-field="enabled">Bật</label></div><button data-test>Kiểm tra đích</button><button data-remove disabled>Gỡ đích</button><div><button data-save>Lưu cấu hình</button></div></fieldset><p data-result role="status"></p></div>
-        <div class="jobs-section" data-jobs="archive"><div class="toolbar jobs-toolbar"><div class="toolbar-group"><h3 class="panel-title">Lịch sử tác vụ</h3><div class="seg" data-job-filter role="group" aria-label="Lọc trạng thái"><button type="button" class="active" data-jf="all">Tất cả</button><button type="button" data-jf="queued">Đang chờ</button><button type="button" data-jf="failed">Lỗi</button><button type="button" data-jf="done">Xong</button></div></div><div class="toolbar-group jobs-actions"><button data-history class="btn-sm">Lịch sử tác vụ</button></div></div><div class="tablewrap"><table><thead><tr><th>Time</th><th>Destination</th><th>Camera</th><th>Trạng thái</th><th>SHA-256 / Error</th><th></th></tr></thead><tbody></tbody></table></div></div>
+        <div class="jobs-section" data-jobs="archive"><div class="toolbar jobs-toolbar"><div class="toolbar-group"><h3 class="panel-title">Lịch sử tác vụ</h3><div class="seg" data-job-filter role="group" aria-label="Lọc trạng thái"><button type="button" class="active" data-jf="all">Tất cả</button><button type="button" data-jf="queued">Đang chờ</button><button type="button" data-jf="failed">Lỗi</button><button type="button" data-jf="done">Xong</button></div></div><div class="toolbar-group jobs-actions"><button type="button" data-history class="btn-sm">Refresh</button></div></div><div class="tablewrap"><table><thead><tr><th>Time</th><th>Destination</th><th>Camera</th><th>Trạng thái</th><th>SHA-256 / Error</th><th></th></tr></thead><tbody></tbody></table></div></div>
       </div>
     </section>
 
@@ -370,7 +370,7 @@
       <div class="m-stat" data-m-metric="storage" data-tone="unknown"><div class="m-stat-top"><span>Lưu trữ</span><strong id="mStoreVal">—</strong></div><div class="sb-meter"><i id="mStoreBar"></i></div></div>
     </section>
 
-    <footer class="sr-only"><span class="pill" id="apiState">Đang kết nối</span> · Mini NVR <span id="footerVersion">3.0.5.1</span> · Recording Engine 2.7.3.1 · GMT+7 · LAN/VPN only</footer>
+    <footer class="sr-only"><span class="pill" id="apiState">Đang kết nối</span> · Mini NVR <span id="footerVersion">3.0.5.2</span> · Recording Engine 2.7.3.1 · GMT+7 · LAN/VPN only</footer>
   </main>
 </div>
 

@@ -1613,6 +1613,7 @@ tr.stream-child.tree-last .tree-cell::before { bottom: 50%; }
   font-size: 12px;
 }
 
+#eventTestSource { max-inline-size: 14rem; }
 .event-source-row { display: flex; justify-content: space-between; gap: 12px; align-items: center; border-bottom: 1px solid var(--line); padding: 14px 20px; }
 .event-source-row:last-child { border-bottom: 0; }
 .event-source-row > div { min-width: 0; }

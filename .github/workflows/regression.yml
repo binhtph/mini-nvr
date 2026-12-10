@@ -58,6 +58,8 @@ jobs:
             ref: 7509f539d3cb7804a035d574c5439da9ba580ff5
           - initial: v305
             ref: 21102f7aa29ee9d3c29a2c46e3ff18372ade1ecb
+          - initial: v3051
+            ref: 65062af0ff77a1ee1c774f13463d5b0d91df43a1
           - initial: candidate
     steps:
       - uses: actions/checkout@v4
