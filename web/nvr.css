@@ -1040,6 +1040,7 @@ td button { height: 28px; padding: 0 10px; font-size: 12px; }
   flex: none;
 }
 .live-toolbar #stopLive[data-stopped="1"] { background: var(--ok-bg); color: var(--ok); }
+.live-toolbar #stopLive .ui-icon { fill: currentColor; stroke: none; }
 .live-toolbar #liveProtocol,
 .live-toolbar #liveFilter { height: 32px; font-size: 13px; padding: 0 10px; }
 .live-switches button[data-layout] { width: 30px; padding: 0; }

@@ -231,7 +231,9 @@ def check_playback(root, container, hls, origin):
         hd_start = hd_rows[0]['start']
         hd_end = hd_rows[-1]['start'] + app.probe(hd_rows[-1])[0]
         assert session_start - 1 <= hd_start < post_start
-        assert hd_end >= post_start + 14, f"HD ends {hd_end - post_start:.2f}s into POST"
+        # The media timeline can lag wall time by a GOP and the final fMP4 part.
+        assert hd_end >= post_start + 13.5, f"HD ends {hd_end - post_start:.2f}s into POST"
+        assert hd_rows[-1]['mtime'] >= post_start + 14
         assert sd_rows[0]['start'] <= hd_start
 
         def sd_past_post():
@@ -278,7 +280,7 @@ hlsSegmentCount: 4
 hlsSegmentDuration: 1s
 pathDefaults:
   recordPath: /video/%path/%Y-%m-%d_%H-%M-%S-%f_%z
-  # Keep fixture part granularity smaller than the 1s POST timing tolerance.
+  # Keep fixture part granularity below the POST timing tolerance.
   recordPartDuration: 250ms
   recordSegmentDuration: 3s
   recordDeleteAfter: 0s
