@@ -1,4 +1,4 @@
-# Mini NVR v3.0.5.2
+# Mini NVR v3.1.0
 
 Giao diện **Soft Flat** tinh gọn khớp chuẩn bản demo trên cả 3 nền tảng (Standalone, Docker Compose, Home Assistant OS App) với **6 màn hình hợp nhất** chia làm 2 nhóm (**GIÁM SÁT / QUẢN LÝ**), đầu trang 1 hàng hiển thị tên máy chủ + phiên bản hiện tại + huy hiệu bản mới ngay bên cạnh, **3 màu nhấn** (**Đơn sắc / Xanh / Hổ phách**), Sáng/Tối/Hệ thống, hộp thoại modal thay cho các khối xổ xuống rườm rà, thanh **TÀI NGUYÊN** **Xanh/Vàng/Đỏ** ở chân sidebar (tự chuyển xuống dưới khi thu gọn sidebar hoặc trên mobile kèm thanh 6 tab cố định dưới đáy), cùng hiệu ứng phản hồi nhấn nút; giữ nguyên 100% tính năng ghi hình, phát lại, sự kiện và sao lưu nhiều đích.
 
@@ -618,7 +618,7 @@ CAM10 đã xác minh SD H.265 768×432 10fps và HD 2304×1296 ~15fps, cả hai 
 - FPS 2; Changed pixel fraction 0.03; Pixel delta 20; ROI `0,0,100,100` (% x,y,width,height). Chỉ một camera cho mỗi source; luôn sử dụng SD local, mapping value chỉ là nhãn.
 - Post 30s; Heartbeat 45s; retry 5s. Save, chọn `SD + Event HD`, acceptHD. Worker chỉ chạy khi camera ở Event Mode. `Waiting for Event Mode` khi vẫn SD/HD/OFF.
 - Detector lấy frame xám 320×180, tính tỷ lệ pixel trong ROI có |delta| >= pixel delta so với frame trước. 2/3 frame vượt ngưỡng xác nhận motion; số phiếu giảm thì chuyển inactive, rồi giữ post. Score 0..1 được hiển thị tại source. Giảm fraction/delta tăng độ nhạy. Người đứng yên có thể hết motion; camera quay/IR/ánh sáng, mưa hoặc nén video có thể gây false positive. ROI theo ảnh đã scale, không theo tọa độ native. Không có AI nhận diện người.
-- Worker `nice +10` so với backend (backend đã Nice=10), decoder/filter/output mỗi loại 1 thread; duy nhất 1 worker toàn host. Không có per-worker hard CPU quota. Shared backend CPUQuota=150%, MemoryMax=384M, TasksMax=96 (cũ 100%, 320M, 64). Worker kiểm tra MemAvailable <160 MiB và RSS >128 MiB mỗi 5s thì dừng; retry theo cấu hình. 15s không có decoded frame thì reconnect; stale hoặc mất detector fallback SD. Không tự tăng worker. Mức resource mới phải nghiệm thu HA1; RAM budget không đồng nghĩa cgroup riêng, OOM tổng service có thể xảy ra. Nếu thấy lag/OOM, disable Software Motion hoặc đổi CAM10 SD ngay, rồi kiểm tra service.
+- Worker `nice +10` so với backend (backend đã Nice=10), decoder/filter/output mỗi loại 1 thread; tối đa 2 worker toàn host. Không có per-worker hard CPU quota. Shared backend CPUQuota=150%, MemoryMax=384M, TasksMax=96 (cũ 100%, 320M, 64). Worker kiểm tra MemAvailable <160 MiB và RSS >128 MiB mỗi 5s thì dừng; retry theo cấu hình. 15s không có decoded frame thì reconnect; stale hoặc mất detector fallback SD. Không tự tăng worker. Mức resource mới phải nghiệm thu HA1; RAM budget không đồng nghĩa cgroup riêng, OOM tổng service có thể xảy ra. Nếu thấy lag/OOM, disable Software Motion hoặc đổi CAM10 SD ngay, rồi kiểm tra service.
 - Kiểm tra SD/HD event: lúc không có motion HD không ghi; tạo chuyển động, quan sát MOT và REC SD+HD (WAIT HD trong lúc khởi tạo), ngừng motion, POST ~30s, quay lại REC SD. Mở Playback calendar để kiểm tra file thật và audio. Nếu detector không READY, SD vẫn ghi. HD không có prebuffer, có thể bỏ lỡ đầu event. Không bật auto-follow nếu false positive quá nhiều, nếu thay đổi đó phù hợp nhu cầu giám sát.
 
 ```bash
@@ -758,7 +758,7 @@ for c,e in s.get("events",{}).get("cameras",{}).items():
 | HA auth failed | URL/token/user, TLS và quyền; không đăng token trong log |
 | HA unknown | Entity ID sai hoặc sensor unavailable; kiểm HA Developer Tools |
 | MQTT/HOOK lease hết | Sender refresh ON/OFF, đồng bộ clock, ACL/token, retained=false |
-| Software worker limit | Chỉ 1 worker; disable nguồn khác hoặc đổi mode khác để giải phóng slot |
+| Software worker limit | Tối đa 2 worker; tắt một nguồn khác hoặc đổi mode khác để giải phóng slot |
 | Software low memory / RSS | Disable nguồn, kiểm tra UniFi/Playback, memory/CPU/temp, không tăng quota bừa |
 | WAIT HD | Kiểm tra stream HD có online, storageOK, free space, file mtime, GOP latency |
 | Không có video dù có event | Event history không chứng minh ghi thành công; xem actual REC, MediaMTX logs và mount |
@@ -856,7 +856,7 @@ curl -fsS -H 'X-NVR-Action: 1' -H 'Content-Type: application/json' \
 
 - Mỗi bước chọn một file, probe duration/codec/audio thật; ưu tiên HD nếu cover thời điểm đó, SD được cắt phiên phát tại thời điểm HD tiếp theo có thể đọc. File pending/corrupt/đã xóa bị bỏ qua khi phát hiện; file có thể bị cleanup sau bước chọn, khi lỗi phát thì chọn mốc/Refresh lại. Không sửa/xóa file bằng API này. Overview dùng mtime để chọn ứng viên gần nhất (lookback tối đa 600s, 24 probe/step, deadline khởi động probe ~25s, mỗi ffprobe timeout 10s), không bảo đảm tìm mọi file nếu metadata sai lệch lớn. Probe cache, storage guard và kiểm tra inode/mtime giữ nguyên. Một khóa lập Auto dùng chung giúp giới hạn tải; concurrent step có thể nhận 409 và người dùng thử lại. Các API cũ và storage guard vẫn chạy.
 - Không ghép HLS nhiều codec/độ phân giải vào một playlist. Auto mở phiên HLS độc lập mỗi file; có thể ngắt/buffer ngắn ngay cả khi cùng chất lượng. Không hứa seamless, không đảm bảo browser hỗ trợ HEVC, không tự hạ SD chỉ vì trình duyệt không decode HD. HLS timeupdate/ended điều khiển chuyển phiên; ranh giới hình ảnh có thể lệch nhẹ do browser/keyframe. MP4 Range/Blob/SD thủ công vẫn là fallback. Một phiên HLS mới không phải FFmpeg Motion worker. Backend giữ 24 session/1h; nhiều viewer đồng thời cần kiểm tra tải và retry nếu session hết hạn.
-- Timeline/calendar dùng scan cache cũ (4s), file newest/recent có thể chưa playable; event HD ngắn phải đợi đủ tuổi/hoàn thành theo quy tắc storage v2.7.2. Chưa triển khai pre-record HD. Không thay giới hạn SWM 1 worker. Không tự failover nhiều automatic provider. Không có thêm database hoặc background transcoding.
+- Timeline/calendar dùng scan cache cũ (4s), file newest/recent có thể chưa playable; event HD ngắn phải đợi đủ tuổi/hoàn thành theo quy tắc storage v2.7.2. Chưa triển khai pre-record HD. Không tự failover nhiều automatic provider. Không có thêm database hoặc background transcoding.
 
 ### 13.5. Acceptance P01–P16 trên HA1
 
@@ -897,7 +897,7 @@ Kiểm thử tự động v2.7.3: `python3 selftest-v273.py` tạo video H264/G7
 
 CAM10 thực tế bị vòng lặp RTSP EOF: `record=false, sourceOnDemand=true` khi detector sẵn sàng, rồi `record=true, sourceOnDemand=false` khi detector mất RTSP. MediaMTX tái tạo path khi sourceOnDemand thay đổi. Hotfix tách ý định duy trì đầu vào detector khỏi trạng thái record, áp dụng chung cho apply_mode và reconcile_cameras (registry động và legacy). Chỉ PATCH thuộc tính thay đổi. Không thay đổi codec, storage quota, event modes, playback, cấu hình nguồn hoặc dependency.
 
-Khi camera ở Event Mode và có mapping Software Motion hợp lệ đang bật, SD luôn có sourceOnDemand=false, kể cả idle, fallback, khởi tạo và storage guard. Điều này giữ kết nối SD và băng thông SD liên tục ngay cả nếu không lưu file. Khi rời Event Mode hoặc disable/xóa mapping, quay về chính sách on-demand theo record. HD vẫn theo chính sách cũ. Không thay đổi giới hạn worker (1). Đổi provider/mode có thể cần một lần tái tạo path; không phải cam kết không gián đoạn trong mọi trường hợp.
+Khi camera ở Event Mode và có mapping Software Motion hợp lệ đang bật, SD luôn có sourceOnDemand=false, kể cả idle, fallback, khởi tạo và storage guard. Điều này giữ kết nối SD và băng thông SD liên tục ngay cả nếu không lưu file. Khi rời Event Mode hoặc disable/xóa mapping, quay về chính sách on-demand theo record. HD vẫn theo chính sách cũ. Đổi provider/mode có thể cần một lần tái tạo path; không phải cam kết không gián đoạn trong mọi trường hợp.
 
 ### Upgrade / kiểm tra
 

@@ -25,7 +25,7 @@ Admin vào **Camera & Ghi hình → Chế độ ghi** để bật/đổi mode t�
 |---|---|
 | ISAPI | Origin HTTPS của DVR, tài khoản được phép đọc sự kiện, `cam01=1`. Kiểm tra motion, lịch và Notify Surveillance Center ở DVR. |
 | ONVIF PullPoint | Endpoint device/event service, topic và boolean item phù hợp với camera. Một camera có thể dùng `cam01=*`. Với nhiều camera điền source token từng camera. |
-| Software Motion | Dùng một luồng SD, mapping `cam01=SD`. Bật Event Mode rồi quan sát MOT và tải CPU. Có một worker trên host. |
+| Software Motion | Dùng một luồng SD, mapping `cam01=SD`. Bật Event Mode rồi quan sát MOT và tải CPU. Có tối đa hai worker đồng thời trên host. |
 | HA WebSocket | Nhập origin HA và token trong form riêng. Lưu, mở Edit khi đã kết nối và map `cam01=binary_sensor.motion`. Đổi trạng thái entity thử. |
 | MQTT Event Provider | Nhập `mqtt://broker.example.invalid:1883`, tài khoản, payload ON/OFF và `cam01=lab/motion`. Nguồn phát gửi trạng thái định kỳ, kể cả lúc idle. Retained bị bỏ qua. |
 | Webhook | Tạo token trong form, map `cam01=event`. Sender trong LAN/VPN gửi heartbeat và state có timestamp, ID theo hợp đồng webhook. |

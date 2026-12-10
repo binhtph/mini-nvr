@@ -50,7 +50,7 @@ MediaMTX nhận RTSP từ camera, xử lý luồng live và ghi segment. Backend
 
 - Các mode là `OFF`, `SD`, `HD`, `BOTH`, `EVENT_SD`, `EVENT_HD`, `SD_EVENT_HD`. Mode cấu hình, quyết định event và trạng thái recorder thực tế là ba dữ liệu riêng. Khi nguồn event lỗi hoặc chưa sẵn sàng, các mode event có chính sách fallback SD để giữ recording khi storage an toàn.
 - Hotfix v2.7.3.1 dùng `software_input_required` và `recording_path_config` chung cho `apply_mode` và `reconcile_cameras`. Camera ở Event Mode có mapping Software Motion hợp lệ đang bật giữ SD `sourceOnDemand=false` qua idle, motion, post-recording, fallback và guard. `record` thay đổi theo chính sách ghi. Khi tắt mapping hoặc rời Event Mode, SD trở lại chính sách thông thường. HD tiếp tục theo chính sách hiện hành.
-- Software Motion dùng mapping `camNN=SD`, một worker FFmpeg trên luồng SD để phân tích frame. `EVENT_HD` vẫn ghi HD khi event active. Chỉ PATCH thuộc tính thay đổi. Một số chuyển đổi cấu hình có thể tái tạo MediaMTX path.
+- Software Motion dùng mapping `camNN=SD`, một worker FFmpeg trên luồng SD cho mỗi nguồn và tối đa hai worker đồng thời trên host. `EVENT_HD` vẫn ghi HD khi event active. Chỉ PATCH thuộc tính thay đổi. Một số chuyển đổi cấu hình có thể tái tạo MediaMTX path.
 - `ONLINE` là runtime path ready. `IDLE` với `sourceOnDemand=true` biểu thị OnDemand đang chờ. `OFFLINE`, `UNKNOWN`, `UNAVAILABLE` và `ARCHIVED` giữ ý nghĩa riêng. Kiểm chứng HLS, recording mới và Playback cần bằng chứng độc lập.
 
 ## Vận hành và bảo mật

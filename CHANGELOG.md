@@ -2,6 +2,13 @@
 
 Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiểm thử và phạm vi nghiệm thu được ghi riêng theo môi trường. [TEST-RESULTS.md](TEST-RESULTS.md)
 
+## v3.1.0
+
+- Rút gọn nút thêm camera và nguồn sự kiện thành **+ Thêm**. Từng nguồn sự kiện có menu **Sửa**, **Tắt nguồn**, **Kiểm tra** và **Xóa**. Nguồn đã tắt có thể **Khôi phục** với cấu hình cũ.
+- Software Motion chạy tối đa hai nguồn đồng thời, vẫn giữ các giới hạn tài nguyên hiện hành.
+- Thiết kế thẻ đích sao lưu theo Soft Flat với trạng thái kết nối, tiến trình, quota và menu ba chấm. Cài đặt mở trong hộp thoại giữa màn hình. Lịch sử có bộ lọc theo đích, danh sách thu gọn trên mobile và menu dọn tác vụ. Bỏ mục **Bản ghi và bản sao hiện có** khỏi cấu hình đích.
+- **Làm mới** và **Xóa bản ghi** của trang lưu trữ chỉ xuất hiện ở tab **Ổ ghi**. Trong **Xem lại**, nút **Làm mới** nằm cạnh **Nguồn phát lại** và danh sách sự kiện có thông báo khi trống.
+
 ## v3.0.5.2
 
 - Chọn nguồn ngay trong tab **Nguồn sự kiện** để dùng nút **Kiểm tra nguồn**.

@@ -1,8 +1,8 @@
 # Sao lưu video nhiều đích và phát lại từ xa
 
-Đăng nhập **Mini NVR Admin** và mở **Cấu hình → Lưu trữ & sao lưu**. Danh sách **Đích sao lưu video** tự tải. Mỗi đích đã lưu có một mục xổ xuống với tên và biểu tượng nhà cung cấp. Mở **Thêm đích sao lưu** để chọn nhà cung cấp và đặt tên. Đích mới mặc định tắt sao lưu. Sau khi lưu và kiểm tra kết nối, bấm **Sao lưu video mới** để bật hoặc tạm dừng ngay. Các đích NAS/S3 từ bản cũ xuất hiện trong cùng danh sách và tiếp tục dùng cấu hình đã lưu.
+Đăng nhập **Mini NVR Admin** và mở **Lưu trữ & Sao lưu → Sao lưu**. Danh sách **Đích sao lưu video** tự tải. Mỗi đích đã lưu có một mục xổ xuống với tên và biểu tượng nhà cung cấp. Bấm **+ Thêm đích** để chọn nhà cung cấp và đặt tên. Đích mới mặc định tắt sao lưu. Sau khi lưu, dùng menu ba chấm trên thẻ đích để kiểm tra rồi bật sao lưu. Các đích NAS/S3 từ bản cũ xuất hiện trong cùng danh sách và tiếp tục dùng cấu hình đã lưu.
 
-Mở **Phạm vi và chính sách sao lưu** để chọn camera, loại bản ghi, quota và cách dọn bản sao. Bỏ trống bộ lọc camera hoặc loại bản ghi để chọn tất cả. Đích mới nhận các segment hoàn tất từ khi bật. Dưới **Bản ghi và bản sao hiện có**, dùng **Sao lưu bản ghi hiện có** để xem trước theo camera và khoảng giờ rồi xác nhận.
+Mở **Cài đặt** của đích. Dùng **Camera & loại clip** để chọn nguồn và **Chính sách lưu** để đặt quota và cách dọn bản sao. Bỏ trống bộ lọc camera hoặc loại bản ghi để chọn tất cả. Đích mới nhận các segment hoàn tất từ khi bật.
 
 | Đích | Cài đặt |
 |---|---|
@@ -123,4 +123,4 @@ Xem báo cáo test cho trạng thái Drive thật, NAS và S3. Phát từ remote
 1. Dùng camera RTSP tổng hợp và kho thử riêng. Với NAS đã mount, chạy `findmnt -n -o TARGET,SOURCE,FSTYPE,OPTIONS -T /mnt/nvr-lab` trong cùng namespace của backend. Trên HAOS, thêm Network Storage loại **Media** trong Home Assistant rồi chọn đúng đường dẫn đã map vào App. Chỉ thử mất mount hoặc chế độ chỉ đọc trên kho lab.
 2. Thêm ba đích, tắt tự dọn và bật sao lưu. Ghi ít nhất hai segment. Chờ segment cũ hoàn tất và kiểm tra **Hệ thống** hiện từng đích, số byte NVR và không còn pending cho clip. Trên Drive, kiểm tra account và folder sau consent, rồi xác minh một lần tải lên nữa sau khi khởi động lại App.
 3. Chọn từng đích trong **Phát lại**, mở **MP4 Range**, tua và tải segment. Trên HAOS, thực hiện qua Ingress. Trong DevTools kiểm tra `206` khi trình duyệt gửi `Range`, đích thực tế qua `X-NVR-Source` và video tiếp tục chạy sau khi tua. Thử lại sau khi bỏ riêng bản local cũ của fixture để xác nhận timeline còn clip.
-4. Đăng nhập Admin và dùng **Xem trước xóa bản sao** cho một camera và khoảng giờ hẹp. Xác minh đúng một đích thay đổi. Giữ một đích khác để kiểm tra Auto fallback. Với backup chỉ App, restore vào HAOS lab sạch, xác minh lại catalog và credential reference. Hai lần thử phải dùng kho lab, vì dữ liệu của kho remote nằm ngoài backup chỉ App.
+4. Với backup chỉ App, restore vào HAOS lab sạch, xác minh lại catalog và credential reference. Hai lần thử phải dùng kho lab, vì dữ liệu của kho remote nằm ngoài backup chỉ App.

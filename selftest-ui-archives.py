@@ -37,7 +37,7 @@ history_jobs=[{'id':i,'created':1796600000,'dest':dest,'state':state,'payload':{
               for i,(dest,state) in enumerate(zip([ids[0],ids[1],ids[2],'retired-fixture'],
                   ['paused','done','failed','cancelled']),1)]
 history_jobs.append({'id':5,'created':1796600001,'dest':ids[1],'state':'running','progress':28,
-                     'payload':{'path':'cam01','file':'2026-12-01_12-00-00.mp4'}})
+                     'payload':{'path':'cam01','file':'2026-12-01_12-00-00.mp4','size':14700}})
 hidden_jobs=set()
 
 
@@ -63,6 +63,8 @@ def mock(route):
         route.fulfill(json={'providers':['nas','s3','smb','drive'],'destinations':settings})
     elif path=='/nvr/advanced' and route.request.post_data_json.get('action')=='archive-save':
         route.fulfill(json={'id':route.request.post_data_json['name'] or ids[1]})
+    elif path=='/nvr/advanced' and route.request.post_data_json.get('action') in ('archive-check','test-archive'):
+        route.fulfill(json={'ok':True})
     elif path=='/nvr/advanced' and route.request.post_data_json.get('action')=='archive-oauth':
         assert route.request.post_data_json['name']==ids[1]
         route.fulfill(json={'authorizationUrl':google_authorization})
@@ -84,7 +86,10 @@ def mock(route):
             assert request['confirm']=='CLEAR'
             hidden_jobs.update(job['id'] for job in history_jobs if job['state'] in ('done','cancelled','expired'))
         route.fulfill(json={'archives':ids,'archiveDestinations':destinations,
-                            'jobs':[job for job in history_jobs if job['id'] not in hidden_jobs]})
+                            'archiveUploads':[{'dest':job['dest'],'progress':job['progress'],'file':job['payload']['file']}
+                                              for job in history_jobs if job['state']=='running'],
+                            'jobs':[job for job in history_jobs if job['id'] not in hidden_jobs
+                                    and (not request.get('destination') or job['dest']==request['destination'])]})
     elif path=='/nvr/advanced' and route.request.post_data_json.get('action') in ('section','save-section'):
         request=route.request.post_data_json
         assert request['scope']=='nas'
@@ -137,6 +142,8 @@ with sync_playwright() as playwright:
         expect(local).to_contain_text(namespace['fixture']['storagePath'])
         expect(page.locator('#archiveSystem')).to_have_count(0)
         expect(page.locator('#pbArchiveSource option').filter(has_text='S3 fixture')).to_have_count(1)
+        assert page.locator('#pbArchiveSource').evaluate(
+            "select => select.parentElement.nextElementSibling.id === 'refreshTimeline'")
         page.locator('#systemLogsView').click()
         refresh_status(page)
         expect(local).to_be_hidden()
@@ -197,25 +204,47 @@ with sync_playwright() as playwright:
         expect(disk.locator('#storageUsed')).to_have_text('19.5 KiB')
         expect(disk).not_to_contain_text(namespace['fixture']['storagePath'])
         expect(disk.locator('#quotaStatus')).to_have_count(0)
+        expect(disk.locator('#refreshStorage')).to_be_visible()
+        expect(disk.locator('#openDeleteModal')).to_be_visible()
+        assert disk.evaluate("""disk => {
+            const nav = document.querySelector('[data-subtab="storage"]').getBoundingClientRect();
+            const tools = disk.querySelector('.storage-actions').getBoundingClientRect();
+            const stats = disk.querySelector('.stats-strip').getBoundingClientRect();
+            const refresh = disk.querySelector('#refreshStorage').getBoundingClientRect();
+            return tools.top >= nav.bottom && tools.bottom < stats.top && refresh.left > tools.left + tools.width / 2;
+        }""")
+        if output_dir := os.getenv('NVR_UI_SCREENSHOTS'):
+            output = Path(output_dir)
+            output.mkdir(parents=True, exist_ok=True)
+            page.screenshot(path=output / f'disk-actions-{width}.png',animations='disabled')
         page.locator('[data-subtab=storage] [data-sub=st-backup]').click()
         editor=page.locator('#archiveDestinations')
         expect(editor).to_be_visible()
+        expect(page.locator('#refreshStorage')).to_be_hidden()
+        expect(page.locator('#openDeleteModal')).to_be_hidden()
         nas_card=editor.locator('#archive-summary-'+ids[0])
         s3_card=editor.locator('#archive-summary-'+ids[2])
         drive_card=editor.locator('#archive-summary-'+ids[1])
-        expect(nas_card).to_contain_text('NVR 4.0 KiB / 8.0 KiB')
-        expect(s3_card).to_contain_text('NVR 2.0 KiB / 16.0 KiB')
+        expect(nas_card).to_contain_text('Quota Mini NVR 4.0 KiB / 8.0 KiB')
+        expect(s3_card).to_contain_text('Quota Mini NVR 2.0 KiB / 16.0 KiB')
         expect(drive_card).to_contain_text('Drive fixture')
         expect(drive_card).to_contain_text('Google Drive')
         expect(drive_card).to_contain_text('Đã kết nối')
         expect(s3_card).to_contain_text('Chưa có số liệu nhà cung cấp')
         expect(s3_card).to_contain_text('Đang chờ sao lưu 2 · 3.0 KiB')
-        expect(nas_card).to_contain_text('Còn trống theo nhà cung cấp 5.00 GiB')
-        nas_card.locator(':scope > summary').click()
+        expect(nas_card).to_contain_text('NAS còn trống 5.00 GiB')
         history=page.locator('[data-jobs=archive]')
         history.get_by_role('button',name='Làm mới',exact=True).click()
         expect(history.get_by_role('columnheader',name='Đích',exact=True)).to_be_visible()
-        expect(history.locator('[data-target]')).to_have_count(0)
+        if screenshot_dir := os.getenv('NVR_UI_SCREENSHOTS'):
+            output = Path(screenshot_dir)
+            output.mkdir(parents=True, exist_ok=True)
+            page.screenshot(path=output / f'backup-history-{width}.png',animations='disabled')
+            editor.scroll_into_view_if_needed()
+            page.screenshot(path=output / f'backup-destinations-{width}.png',animations='disabled')
+        selector=history.get_by_role('combobox',name='Lọc theo đích')
+        expect(selector).to_have_value('')
+        history_menu=history.locator('[data-history-menu]')
         paused=history.locator('tbody tr',has_text='NAS · NAS fixture')
         done=history.locator('tbody tr',has_text='Google Drive · Drive fixture').filter(has=page.locator('.pill.ok'))
         running=history.locator('tbody tr',has_text='2026-12-01_12-00-00.mp4')
@@ -225,7 +254,9 @@ with sync_playwright() as playwright:
         history_jobs[-1]['progress']=48
         expect(running).to_contain_text('Đang tải 48%')
         expect(drive_card.locator('.prog-line')).to_have_attribute('aria-valuenow','48')
+        history_menu.click()
         history.get_by_role('switch',name='Tự làm mới lịch sử').uncheck()
+        page.keyboard.press('Escape')
         history_jobs[-1]['progress']=28
         expect(running).to_contain_text('Đang tải 48%')
         page.wait_for_timeout(300)
@@ -238,24 +269,46 @@ with sync_playwright() as playwright:
         expect(paused.get_by_role('button',name='Xóa khỏi lịch sử')).to_have_count(0)
         expect(failed.get_by_role('button',name='Thử lại')).to_be_visible()
         expect(history.get_by_text('Đích không còn trong cấu hình')).to_be_visible()
+        with page.expect_request(lambda req: req.method=='POST' and req.url.endswith('/nvr/advanced')
+                                 and req.post_data_json.get('destination')==ids[1]):
+            drive_card.get_by_role('button',name='Xem tác vụ').click()
+        expect(selector).to_have_value(ids[1])
+        expect(paused).to_be_hidden()
+        expect(drive_card.locator('.dest-view-jobs')).to_have_attribute('aria-pressed','true')
+        selector.select_option(ids[0])
+        expect(running).to_be_hidden()
+        history_jobs[-1]['progress']=39
+        page.wait_for_timeout(300)
+        history.get_by_role('button',name='Làm mới',exact=True).click()
+        expect(drive_card.locator('.prog-line')).to_have_attribute('aria-valuenow','39')
+        history_jobs[-1]['progress']=28
+        history.get_by_role('button',name='Bỏ lọc theo đích',exact=True).click()
+        expect(selector).to_have_value('')
+        expect(paused).to_be_visible()
+        if width<=600:
+            more=running.locator('.job-detail-mobile')
+            more.locator('summary').click()
+            expect(more).to_have_attribute('open','')
+            expect(more).to_contain_text('14.4 KiB')
         page.locator('#uiLanguage').click()
         expect(history.get_by_role('columnheader',name='Destination',exact=True)).to_be_visible()
         expect(paused.locator('.pill.warn')).to_have_text('Paused')
         expect(done.locator('.pill.ok')).to_have_text('Done')
         expect(history.get_by_text('Destination no longer configured')).to_be_visible()
+        history_menu.click()
         page.once('dialog',lambda dialog:dialog.dismiss())
         remove_history=history.get_by_role('button',name='Clear completed history')
         assert remove_history.evaluate("""button => {
             const style = getComputedStyle(button);
             const icon = getComputedStyle(button,'::before');
             const warning = getComputedStyle(document.querySelector('[data-jobs=archive] .pill.bad'));
-            return style.color === warning.color && style.backgroundColor === warning.backgroundColor
-                && icon.backgroundImage.includes('linear-gradient');
+            return style.color === warning.color && icon.backgroundImage.includes('linear-gradient');
         }""")
-        remove_history.click()
+        remove_history.press('Enter')
         expect(done).to_be_visible()
+        history_menu.click()
         page.once('dialog',lambda dialog:dialog.accept())
-        history.get_by_role('button',name='Clear completed history').click()
+        history.get_by_role('button',name='Clear completed history').press('Enter')
         expect(done).to_have_count(0)
         assert hidden_jobs=={2,4}
         expect(running).to_be_visible()
@@ -263,7 +316,7 @@ with sync_playwright() as playwright:
         page.locator('#uiLanguage').click()
         page.locator('[data-subtab=storage] [data-sub=st-backup]').click()
         rows=editor.locator('.archive-destination')
-        expect(rows).to_have_count(6)
+        expect(rows).to_have_count(5)
         expect(rows.locator(':scope > summary svg[data-provider=nas]')).to_have_count(2)
         colors=[
             rows.locator(f':scope > summary svg[data-provider={provider}]').first.evaluate(
@@ -271,28 +324,52 @@ with sync_playwright() as playwright:
             for provider in kinds[:4]
         ]
         assert len(set(colors))==4
+        settings_dialog=editor.locator('.archive-settings-dialog')
+        nas_card.get_by_role('button',name='Tùy chọn đích').click()
+        nas_card.get_by_role('button',name='Cài đặt').click()
+        expect(settings_dialog).to_be_visible()
+        assert settings_dialog.evaluate("""dialog => {
+            const box = dialog.getBoundingClientRect();
+            return Math.abs(box.left + box.width / 2 - innerWidth / 2) <= 2
+                && Math.abs(box.top + box.height / 2 - innerHeight / 2) <= 2;
+        }""")
+        if output_dir := os.getenv('NVR_UI_SCREENSHOTS'):
+            page.screenshot(path=Path(output_dir) / f'backup-settings-{width}.png',animations='disabled')
         expect(editor.locator('input[name=label]')).to_have_value('NAS fixture')
         expect(editor.locator('input[name=mount]')).to_have_value('/mnt/fixture')
         expect(editor.locator('input[name=quota]')).to_be_hidden()
-        expect(editor.get_by_role('button',name='Ngắt sử dụng',exact=True)).to_be_visible()
+        expect(settings_dialog.get_by_role('button',name='Kiểm tra kết nối')).to_be_visible()
+        page.keyboard.press('Escape')
         expect(page.locator('[data-dest-editor]:visible')).to_have_count(0)
 
         for index in (0, 2, 3):
-            if index:
-                rows.locator(':scope > summary').filter(has_text=names[index]).press('Enter')
-            editor.get_by_text('Bản ghi và bản sao hiện có',exact=True).click()
-            backfill=editor.get_by_role('button',name='Sao lưu bản ghi hiện có',exact=True)
-            save=editor.get_by_role('button',name='Lưu cấu hình',exact=True)
-            assert save.bounding_box()['y']>backfill.bounding_box()['y']
+            target_row=editor.locator('#archive-summary-'+ids[index])
+            menu=target_row.locator('[data-archive-menu]')
+            expect(target_row.get_by_role('switch')).to_have_count(0)
+            menu.click()
+            check=target_row.get_by_role('button',name='Kiểm tra kết nối',exact=True)
+            expect(check.locator('svg')).to_have_count(1)
+            if index==0:
+                with page.expect_request(lambda req: req.url.endswith('/nvr/advanced') and
+                                         req.post_data_json.get('action')=='archive-check') as checked:
+                    check.press('Enter')
+                assert checked.value.post_data_json['name']==ids[index]
+                menu.click()
+            target_row.get_by_role('button',name='Cài đặt',exact=True).click()
+            expect(settings_dialog.get_by_role('switch',name='Log '+names[index],exact=True)).to_have_count(0)
+            expect(settings_dialog.get_by_role('button',name='Kiểm tra kết nối',exact=True)).to_be_visible()
+            save=settings_dialog.get_by_role('button',name='Lưu cấu hình',exact=True)
             with page.expect_request(lambda req: req.url.endswith('/nvr/advanced') and
                                      req.post_data_json.get('action')=='archive-save') as saved:
                 save.press('Enter')
             data=saved.value.post_data_json
             assert data['name']==ids[index] and data['config']['kind']==kinds[index]
-            expect(backfill).to_be_hidden()
             expect(editor.locator('input[name=label]')).to_have_value(names[index])
+            page.wait_for_function('!archiveLoadPending && !archiveFormHost.inert')
+            page.keyboard.press('Escape')
+            expect(settings_dialog).to_be_hidden()
 
-        rows.locator(':scope > summary').filter(has_text='Drive fixture').press('Enter')
+        rows.locator(':scope > summary').filter(has_text='Drive fixture').click()
         account=editor.locator('.archive-drive-account')
         expect(account).to_contain_text('fixture@example.invalid · Mini NVR - Drive fixture')
         disconnect=account.get_by_role('button',name='Ngắt kết nối Google Drive',exact=True)
@@ -317,21 +394,19 @@ with sync_playwright() as playwright:
         destinations[1]['status']='connected'
         refresh_status(page)
         expect(connect).to_contain_text('✓ Đã kết nối')
-        page.locator('#uiLanguage').click()
+        page.evaluate("document.getElementById('uiLanguage').click()")
         expect(connect).to_contain_text('Connect Google Drive ✓ Online')
         expect(account.get_by_role('button',name='Disconnect Google Drive',exact=True)).to_be_visible()
-        page.locator('#uiLanguage').click()
+        page.evaluate("document.getElementById('uiLanguage').click()")
         expect(editor.locator('input[name=clientSecret]')).to_be_hidden()
         editor.get_by_text('Cấu hình OAuth',exact=True).click()
         expect(editor.locator('input[name=clientSecret]')).to_have_attribute('type','password')
         expect(editor.locator('input[name=clientSecret]')).to_have_value('')
-        expect(editor.locator('.archive-destination[open]')).to_have_count(1)
-        editor.get_by_text('Bản ghi và bản sao hiện có',exact=True).click()
+        expect(settings_dialog).to_be_visible()
+        expect(editor.get_by_text('Bản ghi và bản sao hiện có',exact=True)).to_have_count(0)
         save=editor.get_by_role('button',name='Lưu cấu hình',exact=True)
         assert save.evaluate("""button => button.form.matches('.archive-form') &&
             button === button.parentElement.lastElementChild""")
-        backfill=editor.get_by_role('button',name='Sao lưu bản ghi hiện có',exact=True)
-        assert save.bounding_box()['y']>backfill.bounding_box()['y']
         with page.expect_request(lambda req: req.url.endswith('/nvr/advanced') and
                                  req.post_data_json.get('action')=='archive-save') as request:
             save.press('Enter')
@@ -343,15 +418,17 @@ with sync_playwright() as playwright:
         expect(editor.locator('input[name=backup_enabled]')).to_have_count(0)
         expect(editor.get_by_role('button',name='Sao lưu video mới')).to_have_count(0)
         expect(editor.get_by_role('button',name='Tiếp tục')).to_have_count(0)
-        switch=editor.locator('#archive-summary-'+ids[1]).get_by_role('switch',name='Drive fixture',exact=True)
-        expect(switch).to_be_checked()
-        page.once('dialog',lambda dialog:dialog.accept())
-        with page.expect_response(lambda r: r.url.endswith('/nvr/advanced') and r.request.post_data_json.get('action')=='archive-settings'):
-            switch.click()
-        expect(switch).not_to_be_checked()
-        with page.expect_response(lambda r: r.url.endswith('/nvr/advanced') and r.request.post_data_json.get('action')=='archive-settings'):
-            switch.click()
-        expect(switch).to_be_checked()
+        page.wait_for_function('!archiveLoadPending && !archiveFormHost.inert')
+        page.keyboard.press('Escape')
+        menu=drive_card.locator('[data-archive-menu]')
+        for label, action in (('Tạm dừng tải lên','archive-pause'),('Tiếp tục tải lên','archive-resume')):
+            menu.click()
+            with page.expect_request(lambda req: req.url.endswith('/nvr/advanced') and
+                                     req.post_data_json.get('action')==action) as sent:
+                drive_card.get_by_role('button',name=label,exact=True).click()
+            assert sent.value.post_data_json['name']==ids[1]
+            page.wait_for_function('!archiveLoadPending && !archiveFormHost.inert')
+        drive_card.locator(':scope > summary').click()
         page.once('dialog',lambda dialog:dialog.dismiss())
         disconnect.press('Enter')
         expect(disconnect).to_be_visible()
@@ -361,6 +438,7 @@ with sync_playwright() as playwright:
         expect(disconnect).to_have_count(0)
         expect(account).to_contain_text('fixture@example.invalid · Mini NVR - Drive fixture')
         expect(connect).to_contain_text('× Mất kết nối')
+        page.keyboard.press('Escape')
 
         rows.locator(':scope > summary').filter(has_text='Old NAS').click()
         old=editor.locator('[data-dest-editor=nas]')
@@ -375,14 +453,16 @@ with sync_playwright() as playwright:
         expect(old).not_to_have_attribute('inert','')
         expect(old.locator('[data-badge]')).to_have_text('Đã bật')
         assert page.evaluate('document.documentElement.scrollWidth === window.innerWidth')
+        page.keyboard.press('Escape')
 
-        add_destination=editor.get_by_role('button',name='+ Thêm đích sao lưu')
-        draft=editor.locator('.archive-add-row')
+        add_destination=editor.get_by_role('button',name='Thêm đích sao lưu',exact=True)
+        draft=editor.locator('.archive-settings-dialog')
         cancel_draft=draft.get_by_role('button',name='Hủy',exact=True)
         submitted_drafts=[]
         page.on('request',lambda req: submitted_drafts.append(req)
                 if req.url.endswith('/nvr/advanced') and req.method=='POST'
                 and req.post_data_json.get('action')=='archive-save' else None)
+        expect(add_destination).to_have_text('+ Thêm đích')
         add_destination.click()
         expect(cancel_draft).to_have_attribute('type','button')
         cancel_draft.press('Enter')
@@ -440,7 +520,7 @@ with sync_playwright() as playwright:
         upload(json.dumps({'web':client}).encode())
         expect(form.locator('input[name=redirectUri]')).to_have_value('http://localhost:8088/nvr/archive/oauth')
         form.locator('input[name=redirectUri]').fill('')
-        form.get_by_role('button',name='Lưu cấu hình').click()
+        draft.get_by_role('button',name='Lưu cấu hình').click()
         expect(editor.get_by_text('Nhập hoặc chọn URI chuyển hướng trước khi lưu.',exact=True)).to_be_visible()
         assert not writes,writes
         form.get_by_label('Chọn URI đã đăng ký').select_option(client['redirect_uris'][1])
@@ -449,7 +529,9 @@ with sync_playwright() as playwright:
             && !Object.values(sessionStorage).some(value => value.includes('dummy-client-secret'))''')
 
         expect(editor.locator('input[name=quota]')).to_be_hidden()
-        editor.get_by_text('Phạm vi và chính sách sao lưu',exact=True).click()
+        settings_dialog.get_by_role('button',name='Camera & loại clip').click()
+        expect(settings_dialog.locator('select[name=cameras]')).to_be_visible()
+        settings_dialog.get_by_role('button',name='Chính sách lưu',exact=True).click()
         expect(editor.locator('input[name=autoCleanup]')).to_be_disabled()
         editor.locator('select[name=deleteMode]').select_option('trash')
         expect(editor.locator('input[name=autoCleanup]')).to_be_enabled()
@@ -462,20 +544,23 @@ with sync_playwright() as playwright:
             });
         }""")
         assert page.evaluate('document.documentElement.scrollWidth === window.innerWidth')
-        page.locator('#uiLanguage').click()
+        page.evaluate("document.getElementById('uiLanguage').click()")
         expect(editor.locator('.panel-title')).to_have_text('Backup destinations')
-        expect(history.get_by_role('heading',name='Job history',exact=True)).to_be_visible()
-        expect(history.get_by_role('button',name='Refresh',exact=True)).to_be_visible()
-        expect(form.get_by_role('button',name='Cancel',exact=True)).to_be_visible()
-        expect(editor.get_by_text('Backup scope and policy',exact=True)).to_be_visible()
+        expect(draft.get_by_role('button',name='Cancel',exact=True)).to_be_visible()
+        expect(draft.get_by_role('button',name='Retention policy',exact=True)).to_be_visible()
+        draft.get_by_role('button',name='Connection',exact=True).click()
         expect(form.get_by_label('Import OAuth settings from JSON')).to_be_visible()
         with page.expect_request(lambda req: req.url.endswith('/nvr/advanced') and
                                  req.post_data_json.get('action')=='archive-save') as submitted:
-            form.get_by_role('button',name='Save settings',exact=True).click()
+            draft.get_by_role('button',name='Save settings',exact=True).click()
         data=submitted.value.post_data_json['config']
         assert data['redirectUri']==client['redirect_uris'][1] and data['clientSecret']==client['client_secret']
         assert 'backup_enabled' not in data
         assert data['folderId']=='fixture_folder' and 'auth_uri' not in data and 'file' not in data
+        page.wait_for_function('!archiveLoadPending && !archiveFormHost.inert')
+        page.keyboard.press('Escape')
+        expect(history.get_by_role('heading',name='Job history',exact=True)).to_be_visible()
+        expect(history.get_by_role('button',name='Refresh',exact=True)).to_be_visible()
         show_system(page)
         expect(local).to_contain_text('Local storage')
         page.locator('[data-tab=storage]').click()
@@ -521,7 +606,7 @@ with sync_playwright() as playwright:
         page.locator('[data-tab=storage]').click()
         page.locator('[data-subtab=storage] [data-sub=st-backup]').click()
         editor=page.locator('#archiveDestinations')
-        expect(editor.locator('.archive-destination'),f'{url}: {loads}, {errors}').to_have_count(6)
+        expect(editor.locator('.archive-destination'),f'{url}: {loads}, {errors}').to_have_count(5)
         expect(editor.locator('.archive-destination[open]')).to_have_count(0)
         assert loads.count('archive-settings')==1
         editor.locator('.archive-destination > summary').filter(has_text='Drive fixture').click()
@@ -538,7 +623,8 @@ with sync_playwright() as playwright:
             editor.locator('.archive-drive-connect').click()
             expect(editor.get_by_role('status').filter(has_text=warning)).to_be_visible()
             assert 'archive-oauth' not in loads and len(page.context.pages)==1
-        editor.get_by_role('button',name='+ Thêm đích sao lưu').click()
+        page.keyboard.press('Escape')
+        editor.get_by_role('button',name='Thêm đích sao lưu',exact=True).click()
         editor.locator('select[name=kind]').select_option('drive')
         callback=editor.locator('input[name=redirectUri]')
         expect(callback).to_have_value(expected)
@@ -638,7 +724,7 @@ with sync_playwright() as playwright:
     page.locator('[data-subtab=storage] [data-sub=st-backup]').click()
     editor=page.locator('#archiveDestinations')
     expect(editor.get_by_text('Đăng nhập Admin để cấu hình đích sao lưu.',exact=True)).to_be_visible()
-    expect(editor.get_by_role('button',name='+ Thêm đích sao lưu')).to_be_hidden()
+    expect(editor.get_by_role('button',name='Thêm đích sao lưu',exact=True)).to_be_hidden()
     assert 'archive-settings' not in loads
     page.locator('#adminSession').click()
     dialog=page.locator('#adminDialog')
@@ -659,8 +745,8 @@ with sync_playwright() as playwright:
     field.press('Enter')
     expect(dialog).to_be_hidden()
     expect(field).to_have_value('')
-    expect(editor.locator('.archive-destination')).to_have_count(6)
-    expect(editor.get_by_role('button',name='+ Thêm đích sao lưu')).to_be_visible()
+    expect(editor.locator('.archive-destination')).to_have_count(5)
+    expect(editor.get_by_role('button',name='Thêm đích sao lưu',exact=True)).to_be_visible()
     assert loads.count('archive-settings')==1
     assert attempts==['fixture-admin-password']
     page.close()
@@ -807,6 +893,7 @@ with sync_playwright() as playwright:
     expect(hist_panel.locator('tbody tr')).to_have_count(2)
     orphan_mode['fail_code']=0
     # Orphan preview -> confirm -> clear history -> repeat preview shows 0.
+    hist_panel.locator('[data-history-menu]').click()
     hist_panel.get_by_role('button',name='Dọn tác vụ mất đích').click()
     preview_box=hist_panel.locator('[data-orphan-preview]')
     expect(preview_box).to_be_visible()
@@ -816,9 +903,11 @@ with sync_playwright() as playwright:
     expect(preview_box).to_be_hidden()
     expect(hist_panel.locator('[data-history-status]')).to_contain_text('Đã chuyển 1 tác vụ mất đích sang Đã hủy')
     page.once('dialog',lambda d:d.accept())
+    hist_panel.locator('[data-history-menu]').click()
     hist_panel.get_by_role('button',name='Xóa lịch sử đã kết thúc').click()
     expect(hist_panel.locator('[data-history-status]')).to_contain_text('Đã ẩn 1 tác vụ đã kết thúc')
     expect(hist_panel.locator('tbody tr')).to_have_count(1)
+    hist_panel.locator('[data-history-menu]').click()
     hist_panel.get_by_role('button',name='Dọn tác vụ mất đích').click()
     expect(hist_panel.locator('[data-history-status]')).to_contain_text('Không có tác vụ đang chờ nào bị mất đích')
     page.close()

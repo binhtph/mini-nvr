@@ -35,13 +35,13 @@ def config(root):
 def run():
     with tempfile.TemporaryDirectory() as td:
         d=Path(td);cfg=config(d/'a');n=server.NVR(cfg)
-        for i in range(1,9):n.add_camera(dict(label='Test'+str(i),channel=str(i),sd=f'rtsp://localhost/{i}02',hd=f'rtsp://localhost/{i}01',mode='SD',confirm='ADD'))
+        for i in range(1,11):n.add_camera(dict(label='Test'+str(i),channel=str(i),sd=f'rtsp://localhost/{i}02',hd=f'rtsp://localhost/{i}01',mode='SD',confirm='ADD'))
         m=n.events
         def add(p,c,**kw):
             r=m.save(dict(provider=p,name=p,enabled=True,mapping=c,confirm='SAVE EVENT',**kw));return m.feeds[r['id']]
         sw=add('software',{'cam01':'SD'});ha=add('homeassistant',{'cam02':'binary_sensor.motion','cam03':'binary_sensor.motion'},url='http://localhost:8123',password='fake-ha-token');mq=add('mqtt',{'cam04':'sensor/motion'},url='mqtt://localhost:1883');wh=add('webhook',{'cam05':'motion'},password='w'*48);on=add('onvif',{'cam06':'token1'},url='http://localhost:80/onvif/events_service',username='viewer',password='fake-onvif-password');man=add('manual',{'cam07':'manual'});legacy=add('isapi',{'cam08':1},url='https://localhost:8444',username='viewer',password='fake-isapi-password')
         reject(lambda:add('software',{'cam02':'SD'}),409);reject(lambda:add('software',{'cam01':'SD','cam02':'SD'}));reject(lambda:add('webhook',{},password='short'))
-        for c in n.cams:n.mode(dict(camera=c,mode='SD_EVENT_HD',acceptHD=True,confirm='APPLY'))
+        for c in n.cams[:8]:n.mode(dict(camera=c,mode='SD_EVENT_HD',acceptHD=True,confirm='APPLY'))
         assert m.desired('cam01','EVENT_HD')=='SD';sw.touch(sw.generation);sw.signal('cam01',False,sw.generation);assert m.desired('cam01','EVENT_HD')=='OFF'
         sw.signal('cam01',True,sw.generation);assert m.desired('cam01','SD_EVENT_HD')=='BOTH';sw.signal('cam01',False,sw.generation);assert m.desired('cam01','SD_EVENT_HD')=='BOTH';sw.active['cam01']['until']=time.monotonic()-1;assert m.desired('cam01','SD_EVENT_HD')=='SD';assert m.intervals('cam01',0,time.time()+1)
         sw.signal('cam01',True,sw.generation-1);assert m.desired('cam01','EVENT_HD')=='OFF'
@@ -115,22 +115,66 @@ def run():
         print('PASS real FFmpeg 768x432/10fps -> gray 320x180/2fps; score math',flush=True)
         # Exercise the complete worker pipe/selector/confirmation/stop with real FFmpeg.
         # Substitute only the RTSP input transport with a deterministic local synthetic source.
-        orig_popen=server.subprocess.Popen; children=[];errors=[];sw.finish_all();sw.reset();sw.last=0;sg=sw.generation
-        def popen(argv,*a,**kw):
-            if 'rtsp://127.0.0.1:8554/cam01' in argv:
-                ix=argv.index('-rtsp_transport');argv=argv[:ix]+['-re','-f','lavfi','-i',"nullsrc=s=768x432:r=2,geq=lum='if(mod(N,2),235,16)':cb=128:cr=128"]+argv[argv.index('rtsp://127.0.0.1:8554/cam01')+1:]
-                child=orig_popen(argv,*a,**kw);children.append(child);return child
-            return orig_popen(argv,*a,**kw)
-        def swloop():
-            try:sw.software(sw.cfg,sg)
-            except Exception as e:errors.append(str(e))
-        server.subprocess.Popen=popen
+        second = add('software', {'cam09': 'SD'})
+        n.mode(dict(camera='cam09',mode='SD_EVENT_HD',acceptHD=True,confirm='APPLY'))
+        orig_popen = server.subprocess.Popen
+        children, errors, workers = [], [], []
+        sw.finish_all()
+        sw.reset()
+        sw.last = 0
+
+        def popen(argv, *args, **kwargs):
+            if any(arg in argv for arg in ('rtsp://127.0.0.1:8554/cam01', 'rtsp://127.0.0.1:8554/cam09')):
+                first = argv.index('-rtsp_transport')
+                last = argv.index('-i') + 2
+                source = "nullsrc=s=768x432:r=2,geq=lum='if(mod(N,2),235,16)':cb=128:cr=128"
+                argv = argv[:first] + ['-re', '-f', 'lavfi', '-i', source] + argv[last:]
+                child = orig_popen(argv, *args, **kwargs)
+                children.append(child)
+                return child
+            return orig_popen(argv, *args, **kwargs)
+
+        def run_software(feed):
+            try:
+                feed.software(feed.cfg, feed.generation)
+            except Exception as exc:
+                errors.append(str(exc))
+
+        server.subprocess.Popen = popen
         try:
-            st=threading.Thread(target=swloop,daemon=True);st.start();until(lambda:m.desired('cam01','EVENT_HD')=='HD',8);assert sw.score is not None and sw.score>.03
-            assert not server.SOFTWARE_SLOTS.acquire(False);sw.generation+=1;st.join(4);assert not st.is_alive() and not errors,errors;assert children and all(p.poll() is not None for p in children)
-            assert server.SOFTWARE_SLOTS.acquire(False);server.SOFTWARE_SLOTS.release()
-        finally:server.subprocess.Popen=orig_popen
-        print('PASS full software worker with real FFmpeg synthetic input: frame confirmation, slot, cancellation and cleanup (not live RTSP)',flush=True)
+            for feed in (sw, second):
+                thread = threading.Thread(target=run_software, args=(feed,), daemon=True)
+                workers.append((feed, thread))
+                thread.start()
+            until(lambda: all(m.desired(cam, 'EVENT_HD') == 'HD' for cam in ('cam01','cam09')), 10)
+            assert len(children) == 2 and all(p.poll() is None for p in children)
+            assert all(feed.score is not None and feed.score > .03 for feed, _ in workers)
+            assert not server.SOFTWARE_SLOTS.acquire(False)
+
+            second_config = second.cfg.copy()
+            def action(feed, name):
+                return m.save({'id':feed.id, 'action':name, 'confirm':'SAVE EVENT'})
+            action(second,'disable')
+            workers[1][1].join(4)
+            assert not workers[1][1].is_alive() and workers[0][1].is_alive()
+            assert not m.software_input_required('cam09','EVENT_HD')
+            assert m.desired('cam09','EVENT_HD') == 'SD'
+            assert server.SOFTWARE_SLOTS.acquire(False)
+            server.SOFTWARE_SLOTS.release()
+            reject(lambda: action(second,'test'))
+            action(second,'enable')
+            assert second.cfg == second_config and json.loads(second.path.read_text()) == second_config
+            assert m.software_input_required('cam09','EVENT_HD')
+            action(second,'delete')
+            assert not second.path.exists() and not second.history_path.exists() and second.id not in m.feeds
+        finally:
+            for feed, thread in workers:
+                feed.generation += 1
+                thread.join(4)
+            server.subprocess.Popen = orig_popen
+        assert not errors and all(not thread.is_alive() for _, thread in workers), errors
+        assert all(p.poll() is not None for p in children)
+        print('PASS two simultaneous software motion workers with real FFmpeg synthetic frames; slot release, disable/restore, fallback, cleanup (RTSP input substituted)',flush=True)
         pack=n.export_config({'backupPassword':'test-backup-secret'});paths.clear();n2=server.NVR(config(d/'b'));result=n2.import_config({'backup':pack,'backupPassword':'test-backup-secret','confirm':'RESTORE'});assert result['eventSourcesRestored']==7;assert all(not f.cfg['enabled'] for f in n2.events.feeds.values());assert n2.events.desired('cam01','EVENT_HD')=='SD';assert n2.events.feeds[wh.id].cfg['password']=='w'*48
         print('PASS all 7 provider configs encrypted export/import disabled, fallback after migration',flush=True)
 

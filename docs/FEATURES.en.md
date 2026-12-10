@@ -25,7 +25,7 @@ Admin opens **Cameras & Recording → Recording Modes** to set per-camera record
 |---|---|
 | ISAPI | Enter the DVR HTTPS origin, an event-reading account and `cam01=1`. Check motion, schedule and Notify Surveillance Center on the DVR. |
 | ONVIF PullPoint | Enter the device/event service, topic and boolean item for the camera. A single camera can use `cam01=*`. For multiple cameras select individual source tokens. |
-| Software Motion | Map one SD stream with `cam01=SD`. Select Event Mode and check MOT and CPU load. The host supports one worker. |
+| Software Motion | Map one SD stream with `cam01=SD`. Select Event Mode and check MOT and CPU load. The host supports up to two simultaneous workers. |
 | HA WebSocket | Enter the HA origin and token in the private form. Save, edit when connected and map `cam01=binary_sensor.motion`. Toggle a test entity. |
 | MQTT Event Provider | Enter `mqtt://broker.example.invalid:1883`, account, ON/OFF payloads and `cam01=lab/motion`. Publish updates periodically, including idle. Retained messages are ignored. |
 | Webhook | Generate a token and map `cam01=event`. The LAN/VPN sender supplies heartbeat and state with timestamp and ID. |
