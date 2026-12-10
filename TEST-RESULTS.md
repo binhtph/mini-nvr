@@ -1,5 +1,11 @@
 # Kiểm thử Mini NVR
 
+## Kiểm tra nguồn và giao diện lưu trữ · v3.0.5.2
+
+- **PASS** WSL2 AMD64, Chromium và Edge với API giả lập. Chọn được nguồn đang bật mà không cần mở form sửa và gửi lệnh kiểm tra đúng ID, kể cả nguồn đang offline. Nút bị khóa khi không còn nguồn đang bật.
+- **PASS** Hủy form đích mới bằng bàn phím và trên mobile; giữ bản nháp khi từ chối xác nhận hủy, trở về danh sách khi xác nhận, không có lệnh lưu từ thao tác hủy. Lịch sử tải lại qua nút **Làm mới** ở VI/EN.
+- **PASS** Bỏ dòng đường dẫn/quota ở tab **Ổ ghi**. Tiêu đề vẫn báo lỗi mount khi Storage Guard báo kho không an toàn. **NOT RUN** trên HA1 production và Safari/iPhone.
+
 ## Thanh Camera và trạng thái MQTT của Viewer · v3.0.5.1
 
 - **PASS** WSL2 AMD64, Chromium và Edge với dữ liệu giả lập. Kiểm tra vị trí ba nút thêm camera ở desktop/mobile 360 px, điều khiển bằng bàn phím, số camera trực tuyến và đang ghi, SD/HD được tính một lần, camera lưu trữ được loại khỏi bộ đếm. Kiểm tra cả trạng thái mất API và Storage Guard.

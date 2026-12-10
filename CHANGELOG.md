@@ -2,6 +2,13 @@
 
 Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiểm thử và phạm vi nghiệm thu được ghi riêng theo môi trường. [TEST-RESULTS.md](TEST-RESULTS.md)
 
+## v3.0.5.2
+
+- Chọn nguồn ngay trong tab **Nguồn sự kiện** để dùng nút **Kiểm tra nguồn**.
+- Thêm nút **Hủy** cho form thêm đích sao lưu và xác nhận bỏ bản nháp đã nhập.
+- Đổi tên nút tải lại lịch sử tác vụ thành **Làm mới**.
+- Bỏ dòng đường dẫn và trạng thái quota ở tab **Ổ ghi**. Cảnh báo Storage Guard vẫn hiện khi kho ghi gặp lỗi.
+
 ## v3.0.5.1
 
 - Đưa ba nút thêm camera vào thanh dưới tab Camera. Bên trái hiển thị tổng số camera, số trực tuyến và số đang ghi.

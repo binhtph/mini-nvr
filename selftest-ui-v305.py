@@ -48,6 +48,8 @@ def mock(route):
                            '<span>RTSP fixture ' + path.split('/')[2] + '</span>',content_type='text/html')
     elif path == "/nvr/status":
         route.fulfill(json={**status, "mqttDiscovery": {key: mqtt[key] for key in ("enabled", "status")}})
+    elif path == "/nvr/events/config":
+        route.fulfill(json={"ok": True})
     elif path == "/nvr/events/history":
         assert parse_qs(url.query)["thumbnails"] == ["1"]
         from datetime import datetime
@@ -213,7 +215,42 @@ with sync_playwright() as pw:
     expect(actions).to_be_hidden()
     expect(camera_status).to_be_hidden()
     expect(page.locator("#eventNew")).to_be_visible()
+    source_test = page.locator("#eventTest")
+    source_select = page.get_by_role("combobox", name="Nguồn cần kiểm tra")
+    expect(source_test).to_be_enabled()
+    expect(source_select).to_have_value("legacy")
+    source_select.select_option("abcd12345678")
+    page.evaluate("refreshStatus()")
+    expect(source_select).to_have_value("abcd12345678")
+    page.locator("#eventNew").click()
+    expect(page.locator("#eventDialog")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(source_test).to_be_enabled()
+    with page.expect_request(lambda request: request.url.endswith("/nvr/events/config")) as sent:
+        source_test.press("Enter")
+    assert sent.value.post_data_json == {
+        "id": "abcd12345678", "action": "test", "confirm": "SAVE EVENT", "adminPassword": True,
+    }
+    expect(source_test).to_be_enabled()
+    page.set_viewport_size({"width": 360, "height": 800})
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1")
+    page.set_viewport_size({"width": 1440, "height": 940})
     screenshot(page, "05-event-providers")
+    sources = status["events"]["sources"]
+    try:
+        sources[1]["enabled"] = False
+        page.evaluate("refreshStatus()")
+        expect(source_select).to_have_value("legacy")
+        expect(source_select.locator("option")).to_have_count(1)
+        sources[0]["enabled"] = False
+        page.evaluate("refreshStatus()")
+        expect(source_test).to_be_disabled()
+        expect(source_select).to_be_disabled()
+    finally:
+        for source in sources:
+            source["enabled"] = True
+    page.evaluate("refreshStatus()")
+    expect(source_test).to_be_enabled()
     page.locator('[data-tab="system"]').click()
     expect(page.locator("#systemLocalStorage .storage-guard-state")).to_have_text("OK")
     screenshot(page, "06-system-overview")
