@@ -138,6 +138,15 @@ class Discovery:
             return {k: cfg.get(k) for k in ('enabled', 'host', 'port', 'username', 'id')} | {
                 'tls': cfg.get('tls', True), 'passwordSet': bool(cfg.get('password')), 'status': status}
 
+    def viewer_status(self):
+        try:
+            settings = self.public_settings()
+        except (AttributeError, OSError, ValueError):
+            return {'enabled': None, 'status': 'error'}
+        status = settings['status']
+        return {'enabled': settings['enabled'] is True,
+                'status': status if status in ('online', 'disabled', 'unconfigured', 'connecting', 'cleaning') else 'error'}
+
     @staticmethod
     def broker_settings(host, port, tls, username, password):
         if type(tls) is not bool:

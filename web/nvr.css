@@ -2101,13 +2101,16 @@ table, .ev-row { font-family: var(--table-font, inherit); font-size: var(--table
 .storage-guard-state { font-weight: 600; }
 .storage-guard-state.ok { color: var(--ok); }
 .storage-guard-state.bad { color: var(--bad); }
-#cameraPageActions[hidden], #mqttSave[hidden] { display: none; }
+#cameraPageActions { margin-inline-start: auto; }
+#mqttSave[hidden] { display: none; }
 .mqtt-actions { margin-inline-start: auto; justify-content: flex-end; }
 .mqtt-actions output:empty { display: none; }
 .mqtt-password-actions { display: flex; align-items: center; gap: 8px; max-width: 100%; }
 .mqtt-password-actions input { flex: 1; width: 12rem; }
 .mqtt-password-actions button { flex: none; }
 @media (max-width: 480px) {
+  #cameraPageActions { gap: 4px; }
+  #cameraPageActions button { padding-inline: 6px; gap: 3px; }
   .ev-thumbnail { flex-basis: 60px; width: 60px; height: 34px; }
 }
 

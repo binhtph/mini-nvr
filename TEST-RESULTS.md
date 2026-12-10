@@ -1,5 +1,11 @@
 # Kiểm thử Mini NVR
 
+## Thanh Camera và trạng thái MQTT của Viewer · v3.0.5.1
+
+- **PASS** WSL2 AMD64, Chromium và Edge với dữ liệu giả lập. Kiểm tra vị trí ba nút thêm camera ở desktop/mobile 360 px, điều khiển bằng bàn phím, số camera trực tuyến và đang ghi, SD/HD được tính một lần, camera lưu trữ được loại khỏi bộ đếm. Kiểm tra cả trạng thái mất API và Storage Guard.
+- **PASS** Viewer thấy Discovery đang kết nối, làm mới trạng thái và giữ được trạng thái sau khi đăng xuất Admin. API trạng thái chỉ trả cờ bật/tắt và trạng thái kết nối. Cả đọc cấu hình riêng và tắt Discovery bằng phiên Viewer đều bị từ chối.
+- **PASS** Mosquitto cô lập trên loopback với MQTT thường và TLS. Giữ tương thích cấu hình, kiểm tra kết nối, retained topics và cleanup. **NOT RUN** trên HA1 production và Safari/iPhone.
+
 ## Playback, lưới Live và tùy biến UI · v3.0.5
 
 - WSL2 AMD64, Chromium, dữ liệu tổng hợp. PASS danh sách 180 sự kiện, thumbnail có ảnh/mất ảnh/tắt chụp, focus và nhảy timeline, tải gốc và MP4 + AAC, cột Luồng/Trạng thái, lưới 1/4/9/12 và fullscreen, chuyển tab Camera, màu Storage Guard, biểu tượng Làm mới, tùy biến style không thay iframe và MQTT.

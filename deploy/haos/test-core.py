@@ -211,6 +211,8 @@ def run():
     start_nvr(os.environ['NVR_FIXTURE_IMAGE'])
     wait(lambda:api('integration/mqtt',{})['status']=='online')
     assert api('integration/mqtt',{})['id']==identity and topic_ledger()==before_topics
+    assert req(nvr+'/nvr/status', headers={'Authorization':basic})['mqttDiscovery'] == {
+        'enabled': True, 'status': 'online'}
     merged=wait(lambda:(rows if (rows:=registry()) and
                         set(rows)==set(listed) and
                         {row['device_id'] for row in rows.values()}=={source_device} else None))
