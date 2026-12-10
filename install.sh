@@ -70,7 +70,7 @@ install -d -o root -g root -m 700 "$BACKUPS" "$CONFIG" "$DEST" "$BASE/system"
 
 BACKUP=$(mktemp -d "$BACKUPS/$(date +%Y%m%d-%H%M%S)-XXXXXX")
 # Keep all backups outside the web root. A manifest distinguishes absent files.
-paths=("$BASE/README.md" "$BASE/TEST-RESULTS.md" "$BASE/backup-project.sh" "$BASE/resume-install.sh" "$BASE/uninstall.sh" "$BASE/VERSION" "$BASE/system" "$WEB/nginx.conf" "$WEB/html/index.html" "$WEB/html/nvr.css" "$WEB/html/nvr.js" "$DEST/server.py" "$DEST/cleanup.py" "$DEST/nvr_features" "$CONFIG" "$BASE/status.sh" "$BASE/cleanup.py" /etc/cron.d/camera-backup /etc/systemd/system/mini-nvr.service /etc/tmpfiles.d/mini-nvr.conf)
+paths=("$BASE/README.md" "$BASE/TEST-RESULTS.md" "$BASE/backup-project.sh" "$BASE/resume-install.sh" "$BASE/uninstall.sh" "$BASE/VERSION" "$BASE/system" "$WEB/nginx.conf" "$WEB/html/index.html" "$WEB/html/nvr.css" "$WEB/html/nvr.js" "$WEB/html/fonts" "$DEST/server.py" "$DEST/cleanup.py" "$DEST/nvr_features" "$CONFIG" "$BASE/status.sh" "$BASE/cleanup.py" /etc/cron.d/camera-backup /etc/systemd/system/mini-nvr.service /etc/tmpfiles.d/mini-nvr.conf)
 systemctl is-enabled --quiet mini-nvr.service && touch "$BACKUP/was-enabled" || true
 systemctl is-active --quiet mini-nvr.service && touch "$BACKUP/was-active" || true
 trap 'rc=$?; if [[ -f "$BACKUP/was-active" ]]; then systemctl start mini-nvr.service || true; fi; exit "$rc"' ERR
@@ -198,6 +198,8 @@ grep -Fq "id=\"releaseVersion\">${release}</span>" "$WEB/html/index.html"
 grep -Fq "id=\"footerVersion\">${release}</span>" "$WEB/html/index.html"
 install -m 644 "$SRC/web/nvr.css" "$WEB/html/nvr.css"
 install -m 644 "$SRC/web/nvr.js" "$WEB/html/nvr.js"
+install -d -m 755 "$WEB/html/fonts"
+install -m 644 "$SRC"/web/fonts/*.woff2 "$SRC"/web/fonts/*LICENSE.txt "$SRC"/web/fonts/*OFL.txt "$WEB/html/fonts/"
 install -m 644 "$SRC/nginx.conf" "$WEB/nginx.conf"
 docker compose -p camera-webui run --rm --no-deps webui nginx -t
 docker compose -p camera-webui up -d --force-recreate webui

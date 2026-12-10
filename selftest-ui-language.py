@@ -99,7 +99,7 @@ with sync_playwright() as p:
     page.locator("#mqttHost").fill("broker.example.invalid")
     page.locator("#mqttUser").fill("lab-account")
     page.locator("#mqttPass").fill("temporary-fixture")
-    page.locator("#mqttEnable").click()
+    page.locator("#mqttEnabled").check()
     expect(page.locator("#mqttPass")).to_have_attribute("placeholder", "Đã lưu mật khẩu")
     expect(page.locator("#mqttPass")).to_have_value("")
     assert mqtt_requests[-1]["tls"] is False and mqtt_requests[-1]["port"] == 1883
@@ -118,9 +118,11 @@ with sync_playwright() as p:
     language.click()
     expect(page.get_by_role("checkbox", name="TLS")).to_be_visible()
     expect(page.get_by_role("checkbox", name="Clear password")).to_be_visible()
+    expect(page.locator("#mqttRefresh")).to_have_accessible_name("Refresh MQTT status")
+    expect(page.locator("#mqttSave")).to_have_text("Save settings")
     expect(page.locator("#mqttUser")).to_have_value("edited-account")
     with page.expect_response(lambda r: r.url.endswith("/integration/mqtt") and r.request.post_data_json.get("enabled") is True):
-        page.locator("#mqttEnable").click()
+        page.locator("#mqttSave").click()
     expect(page.locator("#mqttPass")).to_have_attribute("placeholder", "Password saved")
     assert mqtt_requests[-1]["username"] == "edited-account" and "password" not in mqtt_requests[-1]
     assert "temporary-fixture" not in page.evaluate("JSON.stringify(localStorage)")

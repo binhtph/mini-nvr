@@ -2403,7 +2403,12 @@ class Handler(BaseHTTPRequestHandler):
             if p=='/nvr/events/history':
                 path=val('path'); a=epoch(val('start')); b=epoch(val('end'))
                 if path not in self.n.paths or not 0<b-a<=86401: raise Problem('Camera hoặc khoảng thời gian không hợp lệ.')
-                return self.send_data(self.n.events.intervals(path.removesuffix('hd'),a,b))
+                cam=path.removesuffix('hd')
+                events=self.n.events.intervals(cam,a,b)
+                if val('thumbnails')=='1':
+                    try: events=self.n.gallery.with_thumbnails(cam,events)
+                    except Problem: pass  # A mount change may make thumbnails unavailable.
+                return self.send_data(events)
             if p=='/nvr/calendar': return self.send_data(self.n.recording_calendar(val('path'),val('month'),val('source','auto')))
             if p=='/nvr/timeline': return self.send_data(self.n.timeline(val('path'),epoch(val('start')),epoch(val('end')),val('source','auto')))
             if p=='/nvr/archive/storage': return self.send_data({'destinations':self.n.advanced.archive.summary})
@@ -2421,11 +2426,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_data(b'Drive connection failed. Return to Mini NVR and reconnect.','text/plain; charset=utf-8',400,headers)
                 return self.send_data(b'Drive connected. Return to Mini NVR and refresh archive settings.','text/plain; charset=utf-8',headers=headers)
             if p=='/nvr/health': return self.send_data({'ok':True,'storageOK':self.n.storage_ok()})
-            m=re.fullmatch(r'/nvr/file/([0-9a-f]{32})',p)
+            m=re.fullmatch(r'/nvr/file/([0-9a-f]{32})(/compatible)?',p)
             if m:
                 r=self.n.find(m[1]);
                 if not r['playable']: raise Problem('File chưa hoàn thành.',409)
-                if val('compatible')=='1':
+                if m[2] or val('compatible')=='1':
                     f=self.n.remux_record(r,'compatible'); return self.serve_file(f,0,os.fstat(f.fileno()).st_size,'video/mp4',r['path']+'_'+r['file'].rsplit('.',1)[0]+'_compatible.mp4')
                 return self.serve_file(self.n.open_record(r),0,r['size'],'video/mp4' if r['file'].endswith('.mp4') else 'video/mp2t',r['path']+'_'+r['file'] if val('download')=='1' else None)
             m=re.fullmatch(r'/nvr/vod/([A-Za-z0-9_-]{24})/index\.m3u8',p)

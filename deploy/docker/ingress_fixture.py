@@ -36,6 +36,8 @@ def fetch(path, extra=None):
 html=fetch(prefix+'/').decode()
 for asset in ('/nvr.css','/nvr.js'):
     assert prefix+asset in html and fetch(prefix+asset)
+assert b'fonts/nvr-sans.woff2' in fetch(prefix+'/nvr.css')
+assert fetch(prefix+'/fonts/nvr-sans.woff2')[:4] == b'wOF2'
 try:
     request(prefix+'/nvr/system/diagnostics',{})
     raise AssertionError('Admin authorization missing')

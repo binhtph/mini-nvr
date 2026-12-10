@@ -61,7 +61,7 @@ def main(address, secrets_dir):
             page.locator('#mqttTls').uncheck()
             page.locator('#mqttUser').fill('lab-view')
             page.locator('#mqttPass').fill(os.urandom(12).hex())
-            page.locator('#mqttEnable').click()
+            page.locator('#mqttEnabled').check()
             expect(page.locator('#mqttPass')).to_have_attribute('placeholder', re.compile(r'Đã lưu mật khẩu|Password saved'))
             page.reload()
             expect(page.locator('#mqttHost')).to_have_value('broker.example.invalid')
@@ -82,7 +82,7 @@ def main(address, secrets_dir):
             expect(page.locator('#mqttUser')).to_have_value('lab-view')
             expect(page.locator('#mqttPass')).to_have_attribute('placeholder', re.compile(r'Đã lưu mật khẩu|Password saved'))
             expect(page.locator('#mqttPass')).to_have_value('')
-            page.locator('#mqttDisable').click()
+            page.locator('#mqttEnabled').uncheck()
             page.locator('[data-tab="cameras"]').click()
             stage = "Camera registration"
             page.locator("#openAddCamModal").click()
@@ -243,7 +243,6 @@ def main(address, secrets_dir):
             page.locator('#configRows tr', has_text='cam01').get_by_role("button", name=re.compile(r"Sửa camera|Edit camera")).click()
             page.locator("#editMode").select_option("SD")
             started = datetime.now(timezone.utc)
-            page.once("dialog", lambda dialog: dialog.accept())
             page.locator("#saveEdit").click()
             # A one-minute segment and the next inventory sample can both be pending.
             expect(page.locator("#configRows tr.stream-child").filter(has_text="cam01").first).to_contain_text("REC", timeout=105_000)
@@ -268,13 +267,16 @@ def main(address, secrets_dir):
                 timeout=20_000,
             )
 
-            stage = "Download the original recording"
-            with page.expect_download() as event:
-                ready.locator(".seg-dl-btn").click()
-            recording = event.value.path()
-            assert recording.stat().st_size > 1024
-            with recording.open("rb") as clip:
-                assert b"ftyp" in clip.read(32)
+            for stage, selector in (
+                ("Download the original recording", 'a[href$="?download=1"]'),
+                ("Download the compatible recording", 'a[href$="/compatible"]'),
+            ):
+                with page.expect_download() as event:
+                    ready.locator(selector).click()
+                recording = event.value.path()
+                assert recording.stat().st_size > 1024
+                with recording.open("rb") as clip:
+                    assert b"ftyp" in clip.read(32)
             browser.close()
     except Exception as error:
         if audio_responses:

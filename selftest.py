@@ -24,6 +24,8 @@ def main(codec):
         try:
             rows=app.scan(True); assert len(rows)==3 and rows[-1]['protected'] and not rows[-1]['playable']
             code,headers,data=get(url+'/nvr/file/'+rows[0]['id'],{'Range':'bytes=0-1'});assert code==206 and len(data)==2 and headers['Accept-Ranges']=='bytes';print('PASS Range 206')
+            code,headers,compatible=get(url+'/nvr/file/'+rows[0]['id']+'/compatible')
+            assert code==200 and '_compatible.mp4' in headers['Content-Disposition'] and b'ftyp' in compatible[:32]
             play=post('/nvr/playlist',{'path':'cam02','start':server.iso(now-301),'minutes':1});assert len(play['segments'])==2
             manifest=get(url+play['url'])[2].decode();assert '#EXT-X-DISCONTINUITY' in manifest and '#EXT-X-ENDLIST' in manifest
             token=play['url'].split('/')[3]; base=f'/nvr/vod/{token}/{rows[0]["id"]}/';init=get(url+base+'init.mp4')[2];media=get(url+base+'media.m4s')[2];assert b'moov' in init and b'moof' in media

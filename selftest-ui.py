@@ -46,7 +46,7 @@ with sync_playwright() as p:
     expect(audio).not_to_have_class('audio-active')
     expect(audio).to_have_text('Audio thông minh')
     expect(audio).to_have_css('color',idle_color)
-    page.locator('button[data-layout="8"]').click();assert page.locator('.tile').count()==8
+    page.locator('button[data-layout="9"]').click();assert page.locator('.tile').count()==9
     expect(badge).to_have_count(1)
     page.evaluate('window.fixture.cameras[0].streams[0].tracks=["H265"]; refreshStatus()')
     expect(badge).to_have_count(0)

@@ -24,7 +24,7 @@ HOST_FILES = (
     Path("/etc/systemd/system/mini-nvr.service"),
     Path("/etc/tmpfiles.d/mini-nvr.conf"),
 )
-DIRECTORIES = ("config", "system", "backend/nvr_features")
+DIRECTORIES = ("config", "system", "backend/nvr_features", "webui/html/fonts")
 REQUIRED = (
     "VERSION", "config", "backend/server.py", "backend/cleanup.py", "cleanup.py",
     "webui/nginx.conf", "webui/html/index.html", "webui/html/nvr.css", "webui/html/nvr.js",
@@ -33,7 +33,7 @@ REQUIRED = (
 RUNTIME_FILES = (
     "README.md", "TEST-RESULTS.md", "backup-project.sh", "resume-install.sh", "uninstall.sh",
     "VERSION", "system", "webui/nginx.conf", "webui/html/index.html", "webui/html/nvr.css",
-    "webui/html/nvr.js", "backend/server.py", "backend/cleanup.py", "backend/nvr_features", "config", "status.sh", "cleanup.py",
+    "webui/html/nvr.js", "webui/html/fonts", "backend/server.py", "backend/cleanup.py", "backend/nvr_features", "config", "status.sh", "cleanup.py",
 )
 
 

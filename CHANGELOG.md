@@ -2,6 +2,14 @@
 
 Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiểm thử và phạm vi nghiệm thu được ghi riêng theo môi trường. [TEST-RESULTS.md](TEST-RESULTS.md)
 
+## v3.0.5
+
+- Sửa chồng chữ trong danh sách sự kiện, thêm thumbnail từ ảnh đã lưu và hai nút tải bản gốc/MP4 + AAC.
+- Live có 1, 4, 9 và 12 ô. Font và cỡ chữ tùy chỉnh theo nhóm, dùng tài nguyên cục bộ.
+- Live đổi icon vuông Dừng sang tam giác Phát theo trạng thái và giữ bố cục khi kết nối lại.
+- Thu gọn nút làm mới, ẩn thao tác thêm Camera trong tab Nguồn sự kiện, và tô trạng thái kho video.
+- MQTT Discovery có công tắc và icon làm mới ở dòng tiêu đề, nút lưu cạnh ô mật khẩu.
+
 ## v3.0.4
 
 - **Camera & Ghi hình (cây luồng nét đứt):** bỏ tab `Chi tiết luồng`; bỏ cột `SD / HD` thay bằng `Codec`, đổi tiêu đề `Chế độ` → `Ghi hình`, bỏ tiền tố `CH` ở cột `Kênh`, bổ sung cột `Sự kiện / Nguồn` và `Thao tác`, bỏ `Xem log` khỏi menu `⋯`; mỗi camera rẽ nhánh nét đứt xuống các luồng con cấu hình (`SD`, `HD`) kèm chấm trạng thái xanh/xám, thông số luồng và nút icon **Reconnect** + **Nhật ký** theo từng luồng. / Removed the `Stream Details` tab; replaced `SD / HD` with `Codec`, renamed `Mode` → `Recording`, dropped the `CH` prefix in `Channel`, added `Event / Source` and `Actions` columns, and removed `View logs` from the `⋯` menu; each camera row now expands with dashed tree branches to its configured streams (`SD`, `HD`) with status dots, stream stats, and compact icon buttons for per-stream **Reconnect** and **Logs**.

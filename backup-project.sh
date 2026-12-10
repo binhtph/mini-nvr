@@ -20,6 +20,7 @@ trap cleanup EXIT
 if systemctl is-active --quiet mini-nvr.service; then ACTIVE=1; systemctl stop mini-nvr.service; fi
 cd "$BASE"
 files=(.env .fresh-nvr .storage-mount docker-compose.yml mediamtx.yml cleanup.py status.sh config backend system webui/docker-compose.yml webui/nginx.conf webui/.htpasswd webui/html/index.html webui/html/nvr.css webui/html/nvr.js README.md VERSION backup-project.sh resume-install.sh uninstall.sh)
+[[ ! -d webui/html/fonts ]] || files+=(webui/html/fonts)
 for f in "${files[@]}"; do [[ -e "$f" ]] || { echo "Missing runtime file: $f"; exit 1; }; cp -a --parents -- "$f" "$STAGE"; done
 if [[ $ACTIVE == 1 ]]; then systemctl start mini-nvr.service; ACTIVE=0; fi
 flock -u 9; exec 9>&-

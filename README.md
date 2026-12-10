@@ -1,4 +1,4 @@
-# Mini NVR v3.0.2
+# Mini NVR v3.0.5
 
 Giao diện **Soft Flat** tinh gọn khớp chuẩn bản demo trên cả 3 nền tảng (Standalone, Docker Compose, Home Assistant OS App) với **6 màn hình hợp nhất** chia làm 2 nhóm (**GIÁM SÁT / QUẢN LÝ**), đầu trang 1 hàng hiển thị tên máy chủ + phiên bản hiện tại + huy hiệu bản mới ngay bên cạnh, **3 màu nhấn** (**Đơn sắc / Xanh / Hổ phách**), Sáng/Tối/Hệ thống, hộp thoại modal thay cho các khối xổ xuống rườm rà, thanh **TÀI NGUYÊN** **Xanh/Vàng/Đỏ** ở chân sidebar (tự chuyển xuống dưới khi thu gọn sidebar hoặc trên mobile kèm thanh 6 tab cố định dưới đáy), cùng hiệu ứng phản hồi nhấn nút; giữ nguyên 100% tính năng ghi hình, phát lại, sự kiện và sao lưu nhiều đích.
 
