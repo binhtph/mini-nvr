@@ -17,7 +17,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from .archive import LimitedReader, copy_digest, destination
 from .archive_catalog import SECRET_FIELDS, matches, migrate, storage_identity, store_copy, visible_copy
-from .archive_manager import ArchiveManager, MAX_QUEUE
+from .archive_manager import ArchiveBusy, ArchiveManager, MAX_QUEUE, MODES
 from .retention import bind_volume, run as retention
 
 MASK = '••••'
@@ -31,6 +31,10 @@ class DestinationRemoved(ValueError):
 
 
 class ArchiveRetryDeferred(Exception):
+    pass
+
+
+class ArchiveDeleteSkipped(Exception):
     pass
 
 
@@ -235,6 +239,8 @@ class Advanced:
         db.execute(f'''INSERT INTO archive_job_keys(jobkey,expired_id)
             SELECT jobkey,CASE WHEN state='expired' THEN id END FROM jobs
             WHERE ({criteria}) AND kind!='archive-check' AND jobkey IS NOT NULL
+              AND NOT (kind='archive-delete' AND state='cancelled'
+                       AND COALESCE(json_extract(payload,'$.origin'),'')='retention')
             ON CONFLICT(jobkey) DO UPDATE SET expired_id=excluded.expired_id''',params)
         # A deleted ID must not be reassigned to a different task or a Drive upload.
         db.execute('''INSERT INTO observed(name,value,stamp)
@@ -458,39 +464,30 @@ class Advanced:
                 raise ValueError('Destination changed or disabled')
             notify(target,payload)
             return None
-        with self.archive.hold(job['dest'],allow_readers=job['kind']!='archive-delete'):
+        deleting=job['kind']=='archive-delete'
+        with self.archive.hold(job['dest'],allow_readers=not deleting,
+                               delete_recording=payload.get('id') if deleting else None):
             target=(self.config() if self.path.exists() else cfg).get('archives',{}).get(job['dest'])
             if target is None:
                 raise DestinationRemoved('Destination removed')
             if target.get('disconnected'):
-                raise BlockingIOError('Archive destination disconnected')
+                raise ArchiveBusy('Archive destination disconnected')
             if job['endpoint']!=self.job_identity(job['kind'],target):
                 raise DestinationRemoved('Destination identity changed')
             return self.deliver_archive(job,target,payload)
 
     def deliver_archive(self,job,target,payload):
-        backend=self.archive.backend(job['dest'],target,job)
+        if job['kind']=='archive-delete':
+            return self.delete_archive_copy(job,target,payload)
         if job['kind']=='archive-check':
+            backend=self.archive.backend(job['dest'],target,job)
             if payload.get('test'):
                 backend.test()
             capacity=backend.capacity()
             self.archive.reconcile(backend,job['dest'],target)
             return capacity
-        if job['kind']=='archive-delete':
-            with self.db() as db:
-                row=db.execute('SELECT * FROM archive_copies WHERE recording=? AND dest=? AND identity=?',
-                               (payload['id'],job['dest'],payload['identity'])).fetchone()
-            if row and row['availability']=='available' and not row['protected'] and visible_copy(row,{job['dest']:target}):
-                if target['kind']=='drive' and target.get('autoCleanup') and payload.get('pruneEmptyFolders'):
-                    backend.delete(row['recording'],row['digest'],json.loads(row['locator']),payload['mode'],prune_empty=True)
-                else:
-                    backend.delete(row['recording'],row['digest'],json.loads(row['locator']),payload['mode'])
-                with self.db() as db:
-                    db.execute("UPDATE archive_copies SET availability=? WHERE dest=? AND identity=? AND recording=?",
-                               ('trashed' if payload['mode']=='trash' else 'deleted',job['dest'],row['identity'],row['recording']))
-            return None
         if not self.backup_enabled(target):
-            raise BlockingIOError('Archive backup paused')
+            raise ArchiveBusy('Archive backup paused')
         if not target.get('required') and target.get('days') and payload.get('start',time.time()) < time.time()-target['days']*86400:
             return None
         self.nvr.guard()
@@ -500,17 +497,22 @@ class Advanced:
             if getattr(error,'code',None)==404 and not target.get('required'):
                 return None
             raise
+        clip_type=payload.get('type') or self.archive_type(r)
+        if not matches(target,r['path'],clip_type):
+            return None
         quota=target.get('quotaBytes')
-        if job['error'] and quota:
+        if quota:
             with self.db() as db:
                 used,newer=db.execute('''SELECT COALESCE(SUM(size),0),
                     COALESCE(SUM(CASE WHEN start>? THEN size ELSE 0 END),0)
                     FROM archive_copies WHERE dest=? AND identity=? AND availability='available' ''',
                     (r['start'],job['dest'],storage_identity(target))).fetchone()
-            if newer+r['size']>quota and not target.get('required'):
-                return None
-            if used+r['size']>quota:
-                raise ArchiveRetryDeferred
+                if newer+r['size']>quota and not target.get('required'):
+                    return None
+                excess=used+r['size']-quota
+                # Verify the new copy before any older copy becomes eligible for rotation.
+                if excess>0 and (used>quota or excess>self.archive.reclaimable_before(db,job['dest'],target,r['start'])):
+                    raise ArchiveRetryDeferred
         if not r['playable'] or time.time()-r['mtime']<180:
             raise ValueError('Recording still changing')
         if r['protected']:
@@ -518,6 +520,7 @@ class Advanced:
             if not any(p['name']==r['path'] and p.get('record') is False for p in policies):
                 raise ValueError('Recorder may still be writing')
         duration,codec,_=self.nvr.probe(r)
+        backend=self.archive.backend(job['dest'],target,job)
         with self.pin(r) as src:
             digest=copy_digest(src)
             src.seek(0)
@@ -532,7 +535,34 @@ class Advanced:
             info=os.fstat(src.fileno())
             if (info.st_size,info.st_mtime_ns)!=(r['size'],r['mtime_ns']):
                 raise OSError('Source changed')
-        return r,payload.get('type') or self.archive_type(r),duration,codec,digest,locator,storage_identity(target)
+        return r,clip_type,duration,codec,digest,locator,storage_identity(target)
+
+    def delete_archive_copy(self,job,target,payload):
+        name=job['dest']
+        # Older queued jobs did not consistently distinguish manual from automatic.
+        # Only an explicit preview/confirmation under the new schema can bypass retention.
+        manual=payload.get('origin')=='manual'
+        with self.db() as db:
+            row=db.execute('SELECT * FROM archive_copies WHERE recording=? AND dest=? AND identity=?',
+                           (payload['id'],name,payload['identity'])).fetchone()
+            if not row or row['availability']!='available' or row['protected'] or not visible_copy(row,{name:target}):
+                if manual:
+                    return
+                raise ArchiveDeleteSkipped
+            if manual:
+                mode=payload.get('mode')
+                if not target.get('managed') or mode not in MODES[target['kind']]:
+                    raise ArchiveDeleteSkipped
+            else:
+                if not self.archive.retention_allows(db,name,target,row,time.time()):
+                    raise ArchiveDeleteSkipped
+                mode=target['deleteMode']
+        backend=self.archive.backend(name,target,job)
+        options={'prune_empty':True} if not manual and target['kind']=='drive' else {}
+        backend.delete(row['recording'],row['digest'],json.loads(row['locator']),mode,**options)
+        with self.db() as db:
+            db.execute("UPDATE archive_copies SET availability=? WHERE dest=? AND identity=? AND recording=?",
+                       ('trashed' if mode=='trash' else 'deleted',name,row['identity'],row['recording']))
 
     def process(self,cfg,kind,lane=None):
         now=time.time()
@@ -570,27 +600,36 @@ class Advanced:
             return False
         try:
             result=self.deliver(job,cfg)
+        except ArchiveBusy:
+            # Contention is temporary. Preserve attempts and the real provider status.
+            with self.db() as db:
+                db.execute("UPDATE jobs SET state=?,due=? WHERE id=? AND state='running'",
+                           (job['state'],time.time()+2,job['id']))
+        except ArchiveDeleteSkipped:
+            with self.db() as db:
+                db.execute("UPDATE jobs SET state='cancelled',due=0,error='ArchiveDeleteSkipped' WHERE id=? AND state='running'",
+                           (job['id'],))
         except ArchiveRetryDeferred:
             with self.db() as db:
-                db.execute("UPDATE jobs SET state='failed',due=? WHERE id=?",
+                db.execute("UPDATE jobs SET state='failed',due=?,error=COALESCE(error,'ArchiveQuotaWaiting') WHERE id=? AND state='running'",
                            (time.time()+900+secrets.randbelow(5),job['id']))
         except Exception as error:
             latest_cfg=(self.config() if self.path.exists() else cfg)
             latest_target=latest_cfg.get('archives',{}).get(job['dest']) if job['kind']!='notify' else None
-            if job['kind']!='notify' and (latest_target is None or isinstance(error,DestinationRemoved) or (latest_target.get('managed') and not latest_target.get('backup_enabled'))):
+            if job['kind']!='notify' and (latest_target is None or isinstance(error,DestinationRemoved)):
                 removed=latest_target is None
-                disabled=latest_target is not None and not isinstance(error,DestinationRemoved)
-                new_state='cancelled' if (removed or disabled) else 'paused'
-                err_code='DestinationRemoved' if removed else ('DestinationDisabled' if disabled else 'IdentityChanged')
                 with self.db() as db:
-                    db.execute('UPDATE jobs SET state=?,due=0,error=?,history_hidden=CASE WHEN ? THEN 1 ELSE history_hidden END WHERE id=?',(new_state,err_code,int(disabled),job['id']))
+                    db.execute("UPDATE jobs SET state=?,due=0,error=? WHERE id=? AND state='running'",
+                               ('cancelled' if removed else 'paused','DestinationRemoved' if removed else 'IdentityChanged',job['id']))
                 return True
             attempts=job['attempts']+int(not isinstance(error,BlockingIOError))
             error_name='RecordingMissing' if job['kind']=='archive' and getattr(error,'code',None)==404 else type(error).__name__
             state='failed' if attempts>=6 or error_name in ('AuthorizationRequired','RecordingMissing') else 'queued'
             with self.db() as db:
-                db.execute('UPDATE jobs SET state=?,attempts=?,due=?,error=? WHERE id=?',
-                    (state,attempts,time.time()+min(900,5*2**min(8,attempts))+secrets.randbelow(5),error_name,job['id']))
+                updated=db.execute("UPDATE jobs SET state=?,attempts=?,due=?,error=? WHERE id=? AND state='running'",
+                                   (state,attempts,time.time()+min(900,5*2**min(8,attempts))+secrets.randbelow(5),error_name,job['id']))
+                if not updated.rowcount:
+                    return True
                 db.execute('INSERT OR REPLACE INTO observed VALUES(?,?,?)',
                            ('delivery/'+kind+'/'+job['dest']+'/error', type(error).__name__, time.time()))
                 if job['kind']=='archive-check' or error_name=='AuthorizationRequired':

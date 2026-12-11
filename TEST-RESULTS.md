@@ -1,5 +1,21 @@
 # Kiểm thử Mini NVR
 
+## Đọc bản sao đồng thời với upload và dọn clip
+
+Mốc đối chiếu v3.1.4, commit 163ce683. WSL2 Linux AMD64, HTTP loopback với SQLite và đích sao lưu giả lập.
+
+- **PASS** selftest-archive-destinations.py. Cùng đích trả HEAD 200, GET Range 206 và tải đúng toàn bộ clip đã xác minh khi upload clip khác đang chạy. Clip đang upload chỉ xuất hiện sau khi xác minh. Lưu cấu hình cùng kết nối, giữ credential, bật bảo vệ và tạm dừng/tiếp tục ngay trong lúc upload. Đổi thư mục Drive chờ upload xong. Đọc clip khác khi đang dọn và trì hoãn xóa đúng clip đang đọc, kể cả khi đích tạm dừng tải lên. Xung đột tạm thời giữ số lần thử và trạng thái đích.
+- **PASS** selftest-advanced.py, selftest-required-archive.py, selftest-config-transfer.py và selftest-ui-archives.py. Hồi quy queue, giới hạn lưu, bằng chứng SHA-256 theo từng đích, Storage Guard, chuyển cấu hình và giao diện sao lưu.
+- **NOT RUN** Drive/NAS/S3 thực tế, HAOS Supervisor và HA1 production cho thay đổi này.
+
+## Kiểm thử cục bộ v3.1.5 — Chính sách cloud và màu trạng thái
+
+Mốc đối chiếu v3.1.4. Fixture SQLite và HTTP loopback trên WSL2 AMD64, dùng clip tổng hợp hoặc dữ liệu mẫu.
+
+- **PASS** selftest-archive-destinations.py. Lọc camera và loại clip trước lô 100. Tác vụ cũ kiểm tra lại bật/tắt tự dọn, tuổi, quota, bảo vệ và chế độ Thùng rác/xóa vĩnh viễn. Giữ công việc khi tạm dừng, từ chối upload ngoài phạm vi hiện tại và chờ quota khi không đủ bản cũ có thể dọn. Phát hiện bản sao cloud mất vẫn giữ biên nhận SHA-256.
+- **PASS** selftest-ui-archives.py. Chữ đang tải lên cùng màu xanh dương ở thẻ đích và Lịch sử tác vụ. HTTP 503 trong Xem lại có màu đỏ và màu lỗi được xóa khi dừng. Kiểm tra chiều rộng 360, 390 và 1440 px bằng API giả lập.
+- **NOT RUN** Google Drive, NAS, S3 thật, HAOS Supervisor và HA1 production cho bản vá này.
+
 ## Hàng trạng thái thu gọn và bản dịch EN v3.1.4
 
 Mốc đối chiếu v3.1.3. Kiểm tra cục bộ trên WSL2 với API giả lập và video tổng hợp.

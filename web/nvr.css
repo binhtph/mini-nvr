@@ -1550,6 +1550,7 @@ tr.stream-child.tree-last .tree-cell::before { bottom: 50%; }
   color: var(--muted);
 }
 .selected small, .selected span { color: var(--muted); }
+#pbMessage.playback-error { color: var(--bad); }
 .selected strong { color: var(--text); font-size: 12px; }
 
 /* Unified Playback Date Picker + Integrated Calendar Popover */
@@ -1854,7 +1855,7 @@ button.event-source-main:hover:not(:disabled) { background: var(--surface-2); }
 .history-menu button small { color: var(--muted); font-size: 11.5px; line-height: 1.35; font-weight: 400; }
 .job-detail { overflow: hidden; text-overflow: ellipsis; max-width: 23rem; }
 .job-error { color: var(--bad); }
-.job-uploading { color: var(--accent); }
+.job-uploading, .dest-row-meta strong.job-uploading { color: var(--blue); }
 .job-detail-mobile { display: none; }
 @media (max-width: 600px) {
   [data-jobs="archive"] table { display: block; }

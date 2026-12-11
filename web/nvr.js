@@ -916,6 +916,7 @@ Kiểm tra|Check
 Tiếp tục|Resume
 Phát|Play
 Đang tải lên {0}%|Uploading {0}%
+Không phát được bản sao.|Could not play this backup copy.
 {0} / {1} GiB · ước tính {2}|{0} / {1} GiB · est. {2}
 {0}/năm|{0}/year
 Đang chờ {0}|Queued {0}
@@ -3137,6 +3138,7 @@ function populateArchiveMeta(metaWrap,row,activeJob,target){
  const id=row?.id||target?.id||'';
  if(job&&Number.isFinite(job.progress)){
   const progress=archiveText('strong',`Đang tải lên ${job.progress}%`);
+  progress.className='job-uploading';
   const line=archiveText('div','');line.className='dest-row-meta';
   line.append(progress);
   if(job.file){
@@ -3732,9 +3734,13 @@ async function playArchive(row, desired=archiveSource.value, failed=new Set()){
   state.playlist={segments:[{start:row.start,offset:0,duration:row.duration}]};
   const v=$('player');
   v.addEventListener('loadedmetadata',()=>{if(id===state.generation){try{v.currentTime=Math.max(0,Math.min(v.duration-.1,state.selected-row.start));}catch{}playVideo(v);}},{once:true,signal});
-  v.addEventListener('error',()=>{failed.add(actual);fallback();},{once:true,signal});
+  v.addEventListener('error',()=>{
+   if(id!==state.generation)return;
+   failed.add(actual);
+   if(!fallback())message('Không phát được bản sao.',true);
+  },{once:true,signal});
   v.src=archiveURL(row,actual);v.load();message(name+' · MP4 Range · '+(row.codec||''));
- }catch(e){failed.add(desired);if(id===state.generation&&!fallback())message(e.message);}
+ }catch(e){failed.add(desired);if(id===state.generation&&!fallback())message(e.message,true);}
 }
 let timelineReq=0;
 let calMonth='',calReq=0,calDays={},calEventDays=[],calPath='',timelineKey='';
@@ -3873,9 +3879,13 @@ function renderTimeline(){const a=state.windowStart,b=state.windowEnd,span=b-a;i
  }else{dlTd.textContent='—';dlTd.className='muted';}$('segmentRows').append(tr);}}
 $('timeline').onclick=e=>{const rect=$('track').getBoundingClientRect();const x=Math.max(0,Math.min(.999999,(e.clientX-rect.left)/rect.width));setSelected(state.windowStart+x*(state.windowEnd-state.windowStart));};$('timeline').onkeydown=e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();setSelected(state.selected+(e.key==='ArrowLeft'?-60:60));}};
 for(const id of ['pbCam','pbQuality'])$(id).onchange=()=>{stopPlayback();if(id==='pbQuality')pbPref('quality',$('pbQuality').value);$('pbAspect').value='inherit';applyPlaybackAspect();state.rows=[];state.eventRows=[];playbackEventsState='loading';renderTimeline();loadTimeline();};for(const id of ['pbDate','pbTime'])$(id).onchange=()=>{try{setSelected(localEpoch($('pbDate').value,$('pbTime').value),true);}catch(e){notice(e.message,true);}};$('zoom').onchange=()=>{stopPlayback();calcWindow();};$('refreshTimeline').onclick=loadTimeline;$('latest').onclick=()=>setSelected(Date.now()/1000-120,true);$('prevWindow').onclick=()=>setSelected(state.selected-(state.windowEnd-state.windowStart),true);$('nextWindow').onclick=()=>setSelected(state.selected+(state.windowEnd-state.windowStart),true);
-function stopPlayback(reset=true){if(reset)state.smart=null;state.playingQuality=null;$('playingQuality').textContent='—';state.generation++;if(state.abort){state.abort.abort();state.abort=null;}if(state.hls){state.hls.destroy();state.hls=null;}const v=$('player');v.pause();v.removeAttribute('src');v.load();if(state.blob){URL.revokeObjectURL(state.blob);state.blob=null;}state.playlist=null;$('playingTime').textContent='—';$('pbMessage').textContent='';}
+function stopPlayback(reset=true){if(reset)state.smart=null;state.playingQuality=null;$('playingQuality').textContent='—';state.generation++;if(state.abort){state.abort.abort();state.abort=null;}if(state.hls){state.hls.destroy();state.hls=null;}const v=$('player');v.pause();v.removeAttribute('src');v.load();if(state.blob){URL.revokeObjectURL(state.blob);state.blob=null;}state.playlist=null;$('playingTime').textContent='—';message('');}
 function startPlayback(){stopPlayback();applyPlaybackAspect();state.abort=new AbortController();return {id:state.generation,signal:state.abort.signal};}
-function message(txt){$('pbMessage').textContent=txt;}
+function message(txt,error=false){
+ const output=$('pbMessage');
+ output.classList.toggle('playback-error',error||/^HTTP [45]\d\d\b/.test(txt));
+ output.textContent=txt;
+}
 let hlsLoading=null;
 function loadHlsLibrary(path=pbPath()){if(window.Hls)return Promise.resolve();if(!hlsLoading)hlsLoading=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='/live/'+path+'/hls.min.js';script.onload=resolve;script.onerror=()=>{hlsLoading=null;script.remove();reject(Error('Không tải được HLS player; thử MP4 Range hoặc Blob.'));};document.head.append(script);});return hlsLoading;}
 function playVideo(v){const id=state.generation;v.play().catch(()=>{if(id===state.generation)message('Nhấn Play trên video để bắt đầu (trình duyệt có thể chặn autoplay).');});}
