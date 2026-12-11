@@ -30,6 +30,10 @@ class DestinationRemoved(ValueError):
     pass
 
 
+class ArchiveRetryDeferred(Exception):
+    pass
+
+
 def public_config(config):
     result=json.loads(json.dumps(config))
     for group in ('notifications','archives'):
@@ -143,6 +147,7 @@ class Advanced:
         self.path=nvr.state/'advanced.json'
         self.db_path=nvr.state/'operations.sqlite3'
         self.last_retention=0
+        self.last_history_cleanup=0
         self.last_error=None
         self.schema_lock=threading.Lock()
         self.schema_ready=False
@@ -184,6 +189,8 @@ class Advanced:
                       history_hidden INTEGER NOT NULL DEFAULT 0);
                     CREATE INDEX IF NOT EXISTS jobs_due ON jobs(state,due,id);
                     CREATE TABLE IF NOT EXISTS observed (name TEXT PRIMARY KEY,value TEXT,stamp REAL);
+                    CREATE TABLE IF NOT EXISTS archive_job_keys (
+                      jobkey TEXT PRIMARY KEY, expired_id INTEGER) WITHOUT ROWID;
                         """)
                         if not any(column['name']=='history_hidden' for column in conn.execute('PRAGMA table_info(jobs)')):
                             conn.execute('ALTER TABLE jobs ADD COLUMN history_hidden INTEGER NOT NULL DEFAULT 0')
@@ -195,12 +202,54 @@ class Advanced:
         finally:
             conn.close()
 
-    def enqueue(self,db,kind,name,cfg,payload,key):
+    def enqueue(self,db,kind,name,cfg,payload,key,*,retry_expired=False):
         if not re.fullmatch(r'[A-Za-z0-9_-]{1,48}',name):
             raise ValueError('Invalid destination ID')
         fp=self.job_identity(kind,cfg)
-        db.execute('INSERT OR IGNORE INTO jobs(jobkey,kind,dest,endpoint,payload,created) VALUES(?,?,?,?,?,?)',
-            (kind+'/'+name+'/'+fp+'/'+key,kind,name,fp,json.dumps(payload),time.time()))
+        jobkey=kind+'/'+name+'/'+fp+'/'+key
+        db.execute('''INSERT OR IGNORE INTO jobs(id,jobkey,kind,dest,endpoint,payload,created)
+            SELECT COALESCE((SELECT expired_id FROM archive_job_keys WHERE jobkey=? AND ?),
+                     MAX(COALESCE((SELECT MAX(id) FROM jobs),0),
+                         COALESCE((SELECT CAST(value AS INTEGER) FROM observed WHERE name='jobs/high-water'),0))+1),
+                   ?,?,?,?,?,?
+            WHERE NOT EXISTS (SELECT 1 FROM archive_job_keys WHERE jobkey=? AND NOT (? AND expired_id IS NOT NULL))''',
+            (jobkey,retry_expired,jobkey,kind,name,fp,json.dumps(payload),time.time(),jobkey,retry_expired))
+
+    @staticmethod
+    def delete_archive_history(db,*,automatic=False,job_id=None,missing_copy=None):
+        criteria="kind IN ('archive','archive-check','archive-delete') AND state IN ('done','cancelled','expired')"
+        params=()
+        if automatic:
+            criteria="""(kind='archive' AND state='expired') OR
+                (kind IN ('archive','archive-delete') AND state='done' AND EXISTS (
+                    SELECT 1 FROM archive_copies
+                    WHERE recording=json_extract(jobs.payload,'$.id') AND dest=jobs.dest
+                      AND identity=jobs.endpoint AND availability IN ('deleted','trashed','missing')))"""
+        if missing_copy is not None:
+            criteria="kind='archive' AND state='done' AND jobkey=?"
+            params=(missing_copy,)
+        if job_id is not None:
+            criteria+=" AND id=? AND state IN ('done','cancelled')"
+            params=(job_id,)
+        # Keep only the key needed by the scheduler, without the job's log payload.
+        db.execute(f'''INSERT INTO archive_job_keys(jobkey,expired_id)
+            SELECT jobkey,CASE WHEN state='expired' THEN id END FROM jobs
+            WHERE ({criteria}) AND kind!='archive-check' AND jobkey IS NOT NULL
+            ON CONFLICT(jobkey) DO UPDATE SET expired_id=excluded.expired_id''',params)
+        # A deleted ID must not be reassigned to a different task or a Drive upload.
+        db.execute('''INSERT INTO observed(name,value,stamp)
+            SELECT 'jobs/high-water',COALESCE(MAX(id),0),0 FROM jobs WHERE 1
+            ON CONFLICT(name) DO UPDATE SET value=MAX(CAST(value AS INTEGER),CAST(excluded.value AS INTEGER))''')
+        return db.execute(f'DELETE FROM jobs WHERE {criteria}',params).rowcount
+
+    def expire_archive_uploads(self,db,cfg,now):
+        for name,target in cfg.get('archives',{}).items():
+            days=target.get('days')
+            if days and not target.get('required'):
+                db.execute('''UPDATE jobs SET state='expired',due=0,error=NULL
+                    WHERE kind='archive' AND dest=? AND endpoint=? AND state IN ('queued','failed')
+                    AND json_extract(payload,'$.start')<?''',
+                    (name,self.job_identity('archive',target),now-days*86400))
 
     @staticmethod
     def job_identity(kind,target):
@@ -271,7 +320,7 @@ class Advanced:
             return
         payload={k:r[k] for k in ('id','path','file','start','size')}
         payload['type']=clip_type
-        self.enqueue(db,'archive',name,target,payload,r['id'])
+        self.enqueue(db,'archive',name,target,payload,r['id'],retry_expired=bool(target.get('required')))
         if target.get('required'):
             key='archive/'+name+'/'+self.job_identity('archive',target)+'/'+r['id']
             db.execute("UPDATE jobs SET state='queued',due=0,attempts=0 WHERE jobkey=? AND state='expired'",(key,))
@@ -349,8 +398,13 @@ class Advanced:
             for key,val,ev_kind,cam in notify_observations:
                 self.observe(db,cfg,key,val,ev_kind,cam)
             self.archive.refresh(db,cfg,daily_bytes)
-            db.execute("DELETE FROM jobs WHERE kind='notify' AND state IN ('done','failed') AND created<?",(time.time()-30*86400,))
-            db.execute("DELETE FROM jobs WHERE kind='archive-check' AND state IN ('done','failed') AND created<?",(time.time()-86400,))
+            now=time.time()
+            if now-self.last_history_cleanup>=60:
+                self.expire_archive_uploads(db,cfg,now)
+                self.delete_archive_history(db,automatic=True)
+                db.execute("DELETE FROM jobs WHERE kind='archive-check' AND state='done' AND created<?",(now-86400,))
+                db.execute("DELETE FROM jobs WHERE kind='notify' AND state IN ('done','failed') AND created<?",(now-30*86400,))
+                self.last_history_cleanup=now
             db.execute('DELETE FROM archive_leases WHERE expires<=?',(time.time(),))
             if not safe or not active:
                 return
@@ -440,7 +494,23 @@ class Advanced:
         if not target.get('required') and target.get('days') and payload.get('start',time.time()) < time.time()-target['days']*86400:
             return None
         self.nvr.guard()
-        r=self.nvr.find(payload['id'])
+        try:
+            r=self.nvr.find(payload['id'])
+        except Exception as error:
+            if getattr(error,'code',None)==404 and not target.get('required'):
+                return None
+            raise
+        quota=target.get('quotaBytes')
+        if job['error'] and quota:
+            with self.db() as db:
+                used,newer=db.execute('''SELECT COALESCE(SUM(size),0),
+                    COALESCE(SUM(CASE WHEN start>? THEN size ELSE 0 END),0)
+                    FROM archive_copies WHERE dest=? AND identity=? AND availability='available' ''',
+                    (r['start'],job['dest'],storage_identity(target))).fetchone()
+            if newer+r['size']>quota and not target.get('required'):
+                return None
+            if used+r['size']>quota:
+                raise ArchiveRetryDeferred
         if not r['playable'] or time.time()-r['mtime']<180:
             raise ValueError('Recording still changing')
         if r['protected']:
@@ -487,10 +557,12 @@ class Advanced:
                         clauses.append('(kind=? AND dest=? AND endpoint=?)')
                         params.extend((op_kind,name,self.job_identity(op_kind,target)))
                 rows=db.execute(f"""SELECT jobs.* FROM jobs LEFT JOIN observed o ON o.name='archive-turn/'||dest
-                    WHERE state='queued' AND due<=? AND ({' OR '.join(clauses)})
+                    WHERE due<=? AND (state='queued' OR
+                        (state='failed' AND kind='archive' AND due>0 AND error NOT IN ('AuthorizationRequired','RecordingMissing')))
+                    AND ({' OR '.join(clauses)})
                     ORDER BY COALESCE(o.stamp,0),due,id LIMIT 1""",params)
             job=rows.fetchone()
-            if job and not db.execute("UPDATE jobs SET state='running' WHERE id=? AND state='queued'",(job['id'],)).rowcount:
+            if job and not db.execute("UPDATE jobs SET state='running' WHERE id=? AND state=?",(job['id'],job['state'])).rowcount:
                 return False
             if job and kind!='notify':
                 db.execute('INSERT OR REPLACE INTO observed VALUES(?,?,?)',('archive-turn/'+job['dest'],'',now))
@@ -498,6 +570,10 @@ class Advanced:
             return False
         try:
             result=self.deliver(job,cfg)
+        except ArchiveRetryDeferred:
+            with self.db() as db:
+                db.execute("UPDATE jobs SET state='failed',due=? WHERE id=?",
+                           (time.time()+900+secrets.randbelow(5),job['id']))
         except Exception as error:
             latest_cfg=(self.config() if self.path.exists() else cfg)
             latest_target=latest_cfg.get('archives',{}).get(job['dest']) if job['kind']!='notify' else None
@@ -510,11 +586,11 @@ class Advanced:
                     db.execute('UPDATE jobs SET state=?,due=0,error=?,history_hidden=CASE WHEN ? THEN 1 ELSE history_hidden END WHERE id=?',(new_state,err_code,int(disabled),job['id']))
                 return True
             attempts=job['attempts']+int(not isinstance(error,BlockingIOError))
-            error_name=type(error).__name__
-            state='failed' if attempts>=6 or error_name=='AuthorizationRequired' else 'queued'
+            error_name='RecordingMissing' if job['kind']=='archive' and getattr(error,'code',None)==404 else type(error).__name__
+            state='failed' if attempts>=6 or error_name in ('AuthorizationRequired','RecordingMissing') else 'queued'
             with self.db() as db:
                 db.execute('UPDATE jobs SET state=?,attempts=?,due=?,error=? WHERE id=?',
-                    (state,attempts,time.time()+min(900,5*2**attempts)+secrets.randbelow(5),error_name,job['id']))
+                    (state,attempts,time.time()+min(900,5*2**min(8,attempts))+secrets.randbelow(5),error_name,job['id']))
                 db.execute('INSERT OR REPLACE INTO observed VALUES(?,?,?)',
                            ('delivery/'+kind+'/'+job['dest']+'/error', type(error).__name__, time.time()))
                 if job['kind']=='archive-check' or error_name=='AuthorizationRequired':
@@ -522,7 +598,7 @@ class Advanced:
                     if target:
                         db.execute('INSERT OR REPLACE INTO observed VALUES(?,?,?)',
                                    ('archive-capacity/'+job['dest']+'/'+storage_identity(target)+'/error',error_name,time.time()))
-                if state=='failed' and job['kind']=='archive':
+                if state=='failed' and job['kind']=='archive' and job['state']!='failed':
                     self.event(db,cfg,'backup_error',json.loads(job['payload'])['path'].removesuffix('hd'))
         else:
             with self.db() as db:
@@ -668,7 +744,7 @@ class Advanced:
         offset = data.get('offset', 0)
         if type(limit) is not int or not 1 <= limit <= 200 or type(offset) is not int or not 0 <= offset <= 1000000:
             raise ValueError('Invalid history page')
-        hidden_count = None
+        deleted_count = None
         with self.db() as db:
             if op=='test' and data.get('name') in targets:
                 name=data['name']
@@ -689,22 +765,12 @@ class Advanced:
             elif op=='clear-archive-history':
                 if kind!='archive' or data.get('confirm')!='CLEAR':
                     raise ValueError('Confirm removal from backup history')
-                # Retain active work, failed jobs for retry and deduplication records.
-                cur=db.execute("""UPDATE jobs SET history_hidden=1
-                                  WHERE history_hidden=0
-                                  AND kind IN ('archive','archive-check','archive-delete')
-                                  AND state IN ('done','cancelled','expired')""")
-                hidden_count=cur.rowcount
+                deleted_count=self.delete_archive_history(db)
             elif op=='hide-history':
                 job_id=data.get('id')
                 if kind!='archive' or data.get('confirm')!='HIDE' or type(job_id) is not int or not 0<job_id<2**63:
                     raise ValueError('Confirm removal from backup history')
-                # Retain the job and its deduplication key when removing it from the UI.
-                cur=db.execute("""UPDATE jobs SET history_hidden=1
-                                  WHERE id=? AND history_hidden=0
-                                  AND kind IN ('archive','archive-check','archive-delete')
-                                  AND state IN ('done','cancelled')""",(job_id,))
-                hidden_count=cur.rowcount
+                deleted_count=self.delete_archive_history(db,job_id=job_id)
             elif op!='history':
                 raise ValueError('Unknown operation or destination')
             if kind=='archive':
@@ -756,6 +822,6 @@ class Advanced:
                      'progress':self.upload_progress.get(row['id'],0)}
                     for row in uploads
                 ]
-            if hidden_count is not None:
-                result['hidden']=hidden_count
+            if deleted_count is not None:
+                result.update(deleted=deleted_count,hidden=deleted_count)
             return result

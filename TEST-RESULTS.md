@@ -1,5 +1,39 @@
 # Kiểm thử Mini NVR
 
+## Trạng thái dịch vụ trên thanh bên v3.1.3
+
+- **PASS** Chromium và Edge, 360×800 đến 1440×900 với trạng thái giả lập và video chuyển động tổng hợp. Phân biệt MediaMTX mất kết nối với Mini NVR mất kết nối, kiểm tra đếm ngược và bấm Enter để cập nhật ngay. Phiên phát vẫn giữ khi làm mới số liệu.
+- **PASS** Vòng đếm ngược chỉ hiện khi sidebar mở. Thanh tài nguyên dưới màn hình trên mobile và khi thu gọn sidebar giữ đủ ba lối tắt, không chứa vòng đếm ngược.
+
+## Khóa phiên Admin và bản dịch v3.1.3
+
+- **PASS** HTTP loopback trên WSL2 AMD64. Thử mặc định 60 phút, lựa chọn 30/90 phút và tắt khóa khi không thao tác. Thiết lập giữ sau khởi tạo lại. Cập nhật định kỳ MQTT, lịch sử và nhật ký không làm mới phiên. Thao tác có xác thực gia hạn cửa sổ chờ, giữ giới hạn tuyệt đối 8 giờ và xác minh CSRF.
+- **PASS** Chromium và Edge với API giả lập. Đổi VI/EN để kiểm tra sidebar và nút Kiểm tra ISAPI. Lưu thiết lập khóa Admin qua bàn phím, tải lại và kiểm tra nhãn theo hai ngôn ngữ. Tên camera do người dùng đặt vẫn giữ nguyên.
+
+## Sao lưu video v3.1.3
+
+- **PASS** WSL2 AMD64 với SQLite và kho giả lập. Xóa thật dòng kết thúc, giữ tác vụ còn thử lại, biên nhận SHA-256 và khóa chống upload trùng. Giữ log thành công khi bản sao còn tồn tại dù log đã cũ. Lỗi mạng không được coi là xóa bản sao.
+- **PASS** Retry sau lần lỗi thứ sáu khi còn quota, hoãn khi quota còn đầy bởi bản cũ, bỏ qua bản quá tuổi hoặc ngoài cửa sổ quota, và hủy khi backend xác nhận clip đã mất trên kho local đang hoạt động. Storage Guard từ chối mount lỗi, tác vụ không bị hủy vì mất mount. Giữ ID tác vụ khi chính sách bắt buộc cần xử lý lại.
+- **NOT RUN** Google Drive/NAS thực tế, Safari và HA1 production cho các thay đổi sao lưu này.
+
+## Kiểm tra kết nối Google Drive trực tiếp
+
+Ứng viên v3.1.3 dựa trên v3.1.2. WSL2 AMD64, nhà cung cấp giả lập.
+
+- **PASS** Backend trả kết quả Drive trực tiếp khi đích đang tạm dừng hoặc khi tác vụ sao lưu giữ khóa đích. Hai yêu cầu đồng thời chỉ phát một kiểm tra. Hết quyền và lỗi kết nối đều trả thất bại, không lộ nội dung lỗi riêng tư của nhà cung cấp.
+- **PASS** Không thêm hoặc đổi các dòng tác vụ trong SQLite khi bấm kiểm tra. Hồi quy sao lưu, thử lại, dọn lịch sử và Remote Playback đạt.
+- **PASS** Chromium và Edge ở 360, 390 và 1440 px. Chỉ hiện Kết nối thành công hoặc Kết nối thất bại dưới nút và trong thông báo nổi trên popup. Lịch sử tác vụ và chuông thông báo không có mục mới.
+- **NOT RUN** Kiểm tra trực tiếp với tài khoản Google Drive thật, HAOS Supervisor thật và HA1 production cho bản vá này.
+
+## Lưu lựa chọn SD/HD trên Trực tiếp
+
+Ứng viên v3.1.3 dựa trên v3.1.2. WSL2 AMD64, API và luồng HLS giả lập.
+
+- **FAIL trên tag v3.1.2** Chromium mở SD sau tải lại dù Mặc định Live đã lưu HD. Khi chưa có danh sách camera, bộ điều khiển đã ghi đè HD trong phiên.
+- **PASS với bản vá** Chromium và Edge qua URL trực tiếp và đường dẫn Ingress giả lập. Chọn HD ở Cài đặt chung rồi mở Live, xác nhận nút hiển thị HD và tile chọn luồng HD ngay cũng như sau tải lại. Đổi SD/HD từ thanh Live rồi tải lại vẫn giữ lựa chọn.
+- **PASS với bản vá** Camera chỉ có SD dùng SD mà vẫn giữ lựa chọn HD. Sang trang có camera HD, luồng HD được chọn lại.
+- **NOT RUN với bản vá** HAOS Supervisor thật và HA1 production.
+
 ## Điều hướng tài nguyên, nút Live và cập nhật mật khẩu Viewer
 
 Ứng viên v3.1.2 dựa trên v3.1.1. Kiểm tra cục bộ trên WSL2 AMD64.

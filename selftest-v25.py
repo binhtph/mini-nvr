@@ -3,6 +3,7 @@
 import hashlib,json,os,tempfile,time,threading,urllib.request,urllib.error,subprocess
 from pathlib import Path
 from http.cookies import SimpleCookie
+from unittest.mock import patch
 import server
 with tempfile.TemporaryDirectory() as tmp:
     d=Path(tmp); (d/'rec').mkdir(); (d/'lock').touch()
@@ -50,6 +51,46 @@ with tempfile.TemporaryDirectory() as tmp:
         k=hashlib.sha256(token.encode()).hexdigest();app.admin_sessions[k]=(time.monotonic()-1,time.monotonic()+1000);assert not post('auth/status',cookie=cookie)[0]['active']
         _,h=post('auth/login',{'adminPassword':'test-password'});cookie=h['Set-Cookie'].split(';',1)[0]
         print('PASS admin session login, reuse, logout, expiry, viewer rejection, CSRF')
+        token=cookie.split('=',1)[1]
+        k=hashlib.sha256(token.encode()).hexdigest()
+        absolute=app.admin_sessions[k][1]
+        assert post('auth/status',cookie=cookie)[0]['idleMinutes']==60
+        assert post('auth/activity')[0]['active'] is False
+        reject('auth/idle-timeout',{'minutes':0},403)
+        reject('auth/idle-timeout',{'minutes':0},403,cookie,'http://other.example')
+        for invalid in (True,15,'60',None):
+            reject('auth/idle-timeout',{'minutes':invalid},400,cookie)
+        for minutes in (90,30,0):
+            assert post('auth/idle-timeout',{'minutes':minutes},cookie)[0]=={'idleMinutes':minutes}
+            idle,existing_absolute=app.admin_sessions[k]
+            assert existing_absolute==absolute
+            assert minutes*60-3<=idle-time.monotonic()<=minutes*60
+            assert server.NVR(cfg).admin_idle_minutes()==minutes
+        app.admin_sessions[k]=(time.monotonic()-7200,absolute)
+        assert post('auth/status',cookie=cookie)[0]['active']
+        assert post('auth/idle-timeout',{'minutes':30},cookie)[0]['idleMinutes']==30
+        app.admin_sessions[k]=(time.monotonic()+5,absolute)
+        unchanged=app.admin_sessions[k]
+        assert post('auth/status',cookie=cookie)[0]['active']
+        assert post('advanced',{'action':'history','kind':'archive'},cookie)[0]['total']==0
+        post('integration/mqtt',cookie=cookie)
+        with patch('server.system_logs',return_value={'sections':[]}):
+            post('system/logs',cookie=cookie)
+        assert app.admin_sessions[k]==unchanged  # Passive polling cannot keep Admin unlocked.
+        assert post('auth/activity',cookie=cookie)[0]['active']
+        assert app.admin_sessions[k][0]>unchanged[0]+60
+        app.admin_sessions[k]=(time.monotonic()-1,absolute)
+        assert post('auth/activity',cookie=cookie)[0]['active'] is False
+        _,h=post('auth/login',{'adminPassword':'test-password'})
+        cookie=h['Set-Cookie'].split(';',1)[0]
+        k=hashlib.sha256(cookie.split('=',1)[1].encode()).hexdigest()
+        post('auth/idle-timeout',{'minutes':0},cookie)
+        app.admin_sessions[k]=(time.monotonic()-7200,time.monotonic()-1)
+        reject('auth/idle-timeout',{'minutes':60},403,cookie)
+        _,h=post('auth/login',{'adminPassword':'test-password'})
+        cookie=h['Set-Cookie'].split(';',1)[0]
+        post('auth/idle-timeout',{'minutes':60},cookie)
+        print('PASS Admin idle choices, persisted policy, passive polling, active touch, and absolute expiry')
         reject('cameras/delete',{'camera':c,'confirm':'DELETE CAMERA','deleteRecordings':True},409,cookie)
         folder=d/'rec'/c;folder.mkdir();f=folder/'2026-01-01_10-00-00-000001_+0700.mp4';f.write_bytes(b'example');os.utime(f,(time.time()-200,)*2)
         post('cameras/archive',{'camera':c,'confirm':'ARCHIVE'},cookie);assert f.exists() and c not in paths
