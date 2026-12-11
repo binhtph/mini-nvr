@@ -1,5 +1,13 @@
 # Kiểm thử Mini NVR
 
+## Hàng trạng thái thu gọn và bản dịch EN v3.1.4
+
+Mốc đối chiếu v3.1.3. Kiểm tra cục bộ trên WSL2 với API giả lập và video tổng hợp.
+
+- **PASS** Chromium và Edge (selftest-ui-mobile.py). Ba điều khiển cùng hàng trên sidebar mở. Vòng 16 px không chứa chữ hoặc số, Enter làm mới mà vẫn giữ iframe Live. Hai tên dịch vụ mở đúng mục trong System Overview và không gửi yêu cầu restart. Kiểm tra ở 360, 390, 768 và 1440 px. Thanh tài nguyên khi thu gọn chỉ có CPU, RAM, nhiệt độ và lưu trữ.
+- **PASS** Chromium và Edge (selftest-ui-language.py). Kiểm tra Apply, Event snapshots, số đích sao lưu, cả nhãn và đơn vị thời gian ước tính, nút và kết quả restart, trạng thái Diagnostics. Báo cáo Diagnostics gốc không đổi khi chuyển VI/EN.
+- **PASS** Chromium (selftest-ui-v281.py và selftest-ui-v283.py). Hồi quy xác nhận Admin, khóa thao tác song song, phục hồi trạng thái restart, Diagnostics và reconnect trên fixture.
+
 ## Trạng thái dịch vụ trên thanh bên v3.1.3
 
 - **PASS** Chromium và Edge, 360×800 đến 1440×900 với trạng thái giả lập và video chuyển động tổng hợp. Phân biệt MediaMTX mất kết nối với Mini NVR mất kết nối, kiểm tra đếm ngược và bấm Enter để cập nhật ngay. Phiên phát vẫn giữ khi làm mới số liệu.

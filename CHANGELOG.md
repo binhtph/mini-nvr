@@ -2,6 +2,12 @@
 
 Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiểm thử và phạm vi nghiệm thu được ghi riêng theo môi trường. [TEST-RESULTS.md](TEST-RESULTS.md)
 
+## v3.1.4
+
+- **Thanh bên / Sidebar** — Mini NVR, MediaMTX và vòng đếm ngược 16 px nằm trên một hàng khi mở thanh bên. Bấm tên dịch vụ để mở nút khởi động lại tương ứng trong Hệ thống. Bấm vòng để làm mới ngay. / Put Mini NVR, MediaMTX and the 16 px countdown ring on one row in the expanded sidebar. Select a service to open its restart controls or select the ring to refresh immediately.
+- **Thanh tài nguyên / Resource strip** — Khi thanh bên thu gọn hoặc trên mobile, chỉ hiện CPU, RAM, nhiệt độ và dung lượng lưu trữ. / The collapsed and mobile views show only CPU, RAM, temperature and storage.
+- **VI/EN** — Hoàn thiện bản dịch trong bộ lọc Live, Ảnh sự kiện, Tích hợp, Lưu trữ, kết quả khởi động lại và trạng thái Diagnostics. Báo cáo Diagnostics giữ nội dung gốc. / Complete translations in Live filters, Event snapshots, Integrations, Storage, restart results and Diagnostics status. Diagnostic reports retain their original text.
+
 ## v3.1.3
 
 - **Thanh bên / Sidebar** — Hiển thị riêng trạng thái Mini NVR và MediaMTX. Khi mở sidebar, vòng đếm ngược cho phép làm mới ngay bằng chuột hoặc bàn phím. / Show separate Mini NVR and MediaMTX states. The expanded sidebar includes a clickable countdown that refreshes status immediately.
