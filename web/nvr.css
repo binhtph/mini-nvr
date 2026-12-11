@@ -697,16 +697,52 @@ button:is(.danger, [data-remove])::before {
 [data-m-metric][data-tone="unknown"] .sb-meter i { width: 0 !important; }
 
 .sb-conn {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 7px;
-  font-size: 12px;
-  color: var(--muted);
+  gap: 4px 5px;
+  font-size: 11.5px;
 }
+.sb-service { grid-column: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 5px; }
 .sb-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--muted); }
-.sb-dot.ok { background: var(--ok); }
-.sb-dot.bad { background: var(--bad); }
-.sb-conn-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-service[data-state="online"] .sb-dot { background: var(--ok); }
+.sb-service[data-state="offline"] .sb-dot { background: var(--bad); }
+.sb-service-state { color: var(--muted); font-size: 10.5px; }
+.sb-service[data-state="offline"] .sb-service-state { color: var(--bad); }
+.app-nav .sb-status-refresh {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  margin: 0;
+  border-radius: 50%;
+}
+.sb-refresh-ring {
+  --status-fill: 100%;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: conic-gradient(var(--accent) var(--status-fill), var(--line) var(--status-fill));
+  color: var(--text);
+}
+.sb-refresh-ring > span {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--surface);
+  font: 11px/1 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+@media (pointer: coarse) {
+  .app-nav .sb-status-refresh { width: 44px; height: 44px; }
+}
 .sb-clock {
   margin-top: 6px;
   font-family: var(--mono);
@@ -777,13 +813,8 @@ button:is(.danger, [data-remove])::before {
 .nav-collapsed { --side-w: 56px; }
 .nav-collapsed .nav-caption,
 .nav-collapsed .nav-label,
-.nav-collapsed .sb-stats-head,
-.nav-collapsed .sb-stats,
-.nav-collapsed .sb-conn-text,
-.nav-collapsed .sb-clock,
-.nav-collapsed .sb-update-wrap { display: none; }
+.nav-collapsed .sb-footer { display: none; }
 .nav-collapsed .app-nav button { justify-content: center; padding: 0; }
-.nav-collapsed .sb-footer { display: flex; justify-content: center; padding: 12px 0; }
 .nav-collapsed .mobile-stats {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 3fr) minmax(0, 1fr);

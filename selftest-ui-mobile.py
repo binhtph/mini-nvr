@@ -62,7 +62,7 @@ def live_action_boxes(page, width):
 
 
 def check_resource_navigation(page, resource, touch=False):
-    expect(resource.get_by_role('button')).to_have_count(3)
+    expect(resource.locator('.resource-shortcut')).to_have_count(3)
     camera = resource.get_by_role('button', name='Open camera settings')
     system = resource.get_by_role('button', name='Open system overview')
     disk = resource.get_by_role('button', name='Open recording disk')
@@ -112,6 +112,9 @@ with sync_playwright() as pw:
             page.screenshot(path=folder/f"{'before' if baseline else 'after'}-{width}.png")
         print(f"{width}x{height} first tile y={tile['y']:.0f}", flush=True)
         if not baseline:
+            if width<=720:
+                expect(page.locator('#sbStatusRefresh')).to_be_hidden()
+                expect(page.locator('#mobileStats #sbStatusRefresh')).to_have_count(0)
             assert tile["y"] + 100 < height
             heading = page.get_by_role("heading", name="Trực tiếp")
             expect(heading).to_be_visible()
@@ -257,9 +260,44 @@ with sync_playwright() as pw:
             expect(page.locator('#mqttPass')).to_have_value('')
             print('Reproduced baseline: stored fields are absent until manual status read', flush=True)
         if width == 1440 and not baseline:
+            refresh = page.locator('#sbStatusRefresh')
+            backend = page.locator('#sbBackend')
+            mediamtx = page.locator('#sbMediaMTX')
+            expect(refresh).to_be_visible()
+            expect(backend).to_have_attribute('data-state','online')
+            expect(mediamtx).to_have_attribute('data-state','online')
+            page.wait_for_function('Number(document.getElementById("sbStatusSeconds").textContent) < 10')
+            page.evaluate('window.beforeStatusRefresh = document.querySelector("#liveGrid iframe")')
+            fixture['api']=False
+            try:
+                with page.expect_response(lambda res: res.url.endswith('/nvr/status') and res.ok):
+                    refresh.press('Enter')
+                expect(backend).to_have_attribute('data-state','online')
+                expect(mediamtx).to_have_attribute('data-state','offline')
+                expect(page.locator('#sbStatusSeconds')).to_have_text('10')
+                assert page.evaluate('window.beforeStatusRefresh === document.querySelector("#liveGrid iframe")')
+            finally:
+                fixture['api']=True
+
+            status_url='http://nvr.test/nvr/status'
+            def unavailable(route):
+                route.fulfill(status=503,json={'error':'Fixture backend unavailable'})
+            page.route(status_url,unavailable)
+            try:
+                refresh.press('Enter')
+                expect(backend).to_have_attribute('data-state','offline')
+                expect(mediamtx).to_have_attribute('data-state','unknown')
+            finally:
+                page.unroute(status_url,unavailable)
+            refresh.press('Enter')
+            expect(backend).to_have_attribute('data-state','online')
+            expect(mediamtx).to_have_attribute('data-state','online')
+
             page.locator("#uiNavToggle").click()
             expect(page.locator("#mobileStats")).to_be_visible()
+            expect(refresh).to_be_hidden()
             page.locator("#uiNavToggle").click()
+            expect(refresh).to_be_visible()
         if width == 360 and not baseline:
             page.locator('[data-tab=playback]').click()
             expect(page.locator('#playback')).to_be_visible()

@@ -41,7 +41,11 @@
           <span class="sb-stat" data-metric="storage" id="sbStorageMetric" data-tone="unknown"><span class="sb-stat-top"><span class="sb-stat-label">Lưu trữ</span><strong class="sb-stat-val" id="summaryStorage">—</strong></span><span class="sb-meter"><i id="storeBar"></i></span></span>
         </button>
       </div>
-      <div class="sb-conn"><span class="sb-dot" id="sbConnDot"></span><span class="sb-conn-text" id="sbConnText">Đang kết nối</span></div>
+      <div class="sb-conn">
+        <div class="sb-service" id="sbBackend" data-state="unknown"><span class="sb-dot" aria-hidden="true"></span><span>Mini NVR</span><span class="sb-service-state">Chưa xác định</span></div>
+        <div class="sb-service" id="sbMediaMTX" data-state="unknown"><span class="sb-dot" aria-hidden="true"></span><span>MediaMTX</span><span class="sb-service-state">Chưa xác định</span></div>
+        <button class="sb-status-refresh" id="sbStatusRefresh" type="button" title="Làm mới trạng thái ngay" aria-label="Làm mới trạng thái ngay"><span class="sb-refresh-ring" aria-hidden="true"><span id="sbStatusSeconds">10</span></span></button>
+      </div>
       <div class="sb-clock" id="clock"></div>
       <div class="sb-update-wrap" id="sbUpdateWrap" hidden>
         <a class="sb-update-btn" id="headerUpdate" hidden target="_blank" rel="noopener noreferrer"></a>

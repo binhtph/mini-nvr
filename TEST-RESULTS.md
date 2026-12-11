@@ -1,5 +1,10 @@
 # Kiểm thử Mini NVR
 
+## Trạng thái dịch vụ trên thanh bên v3.1.3
+
+- **PASS** Chromium và Edge, 360×800 đến 1440×900 với trạng thái giả lập và video chuyển động tổng hợp. Phân biệt MediaMTX mất kết nối với Mini NVR mất kết nối, kiểm tra đếm ngược và bấm Enter để cập nhật ngay. Phiên phát vẫn giữ khi làm mới số liệu.
+- **PASS** Vòng đếm ngược chỉ hiện khi sidebar mở. Thanh tài nguyên dưới màn hình trên mobile và khi thu gọn sidebar giữ đủ ba lối tắt, không chứa vòng đếm ngược.
+
 ## Khóa phiên Admin và bản dịch v3.1.3
 
 - **PASS** HTTP loopback trên WSL2 AMD64. Thử mặc định 60 phút, lựa chọn 30/90 phút và tắt khóa khi không thao tác. Thiết lập giữ sau khởi tạo lại. Cập nhật định kỳ MQTT, lịch sử và nhật ký không làm mới phiên. Thao tác có xác thực gia hạn cửa sổ chờ, giữ giới hạn tuyệt đối 8 giờ và xác minh CSRF.

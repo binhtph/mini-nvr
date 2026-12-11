@@ -4,6 +4,7 @@ Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiể
 
 ## v3.1.3
 
+- **Thanh bên / Sidebar** — Hiển thị riêng trạng thái Mini NVR và MediaMTX. Khi mở sidebar, vòng đếm ngược cho phép làm mới ngay bằng chuột hoặc bàn phím. / Show separate Mini NVR and MediaMTX states. The expanded sidebar includes a clickable countdown that refreshes status immediately.
 - **Phiên Admin / Admin session** — Chọn tự khóa sau 30, 60 hoặc 90 phút không thao tác, hoặc tắt tự khóa khi không thao tác. Giới hạn tuyệt đối 8 giờ vẫn áp dụng. / Choose a 30, 60 or 90 minute idle lock or disable the idle lock. Sessions still end after 8 hours.
 - **VI/EN** — Bổ sung bản dịch cho menu bên trái, kiểm tra ISAPI, thông tin hệ thống và các nhãn cài đặt. / Complete translations for sidebar entries, ISAPI checks, system information and settings labels.
 
