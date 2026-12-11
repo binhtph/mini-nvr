@@ -41,6 +41,7 @@ history_jobs=[{'id':i,'created':1796600000,'dest':dest,'state':state,'payload':{
 history_jobs.append({'id':5,'created':1796600001,'dest':ids[1],'state':'running','progress':28,
                      'payload':{'path':'cam01','file':'2026-12-01_12-00-00.mp4','size':14700}})
 hidden_jobs=set()
+drive_check={'ok':True}
 
 
 def mock(route):
@@ -68,7 +69,11 @@ def mock(route):
     elif path=='/nvr/advanced' and route.request.post_data_json.get('action')=='archive-save':
         route.fulfill(json={'id':route.request.post_data_json['name'] or ids[1]})
     elif path=='/nvr/advanced' and route.request.post_data_json.get('action') in ('archive-check','test-archive'):
-        route.fulfill(json={'ok':True})
+        request=route.request.post_data_json
+        if request['action']=='archive-check' and request['name']==ids[1]:
+            route.fulfill(json=drive_check)
+        else:
+            route.fulfill(json={'ok':True})
     elif path=='/nvr/advanced' and route.request.post_data_json.get('action')=='archive-oauth':
         assert route.request.post_data_json['name']==ids[1]
         route.fulfill(json={'authorizationUrl':google_authorization})
@@ -393,6 +398,22 @@ with sync_playwright() as playwright:
         connect=editor.locator('button.archive-drive-connect')
         expect(account.locator('.dest-connection')).to_have_text('Đã kết nối')
         expect(connect).to_be_hidden()
+        drive_button=account.get_by_role('button',name='Kiểm tra kết nối',exact=True)
+        row_count=history.locator('tbody tr').count()
+        for ok,message in ((True,'Kết nối thành công'),(False,'Kết nối thất bại')):
+            drive_check['ok']=ok
+            drive_button.click()
+            expect(account.get_by_role('status')).to_have_text(message)
+            toast=settings_dialog.locator('#notice')
+            expect(toast).to_have_text(message)
+            assert toast.evaluate('''e => {
+                const box = e.getBoundingClientRect();
+                return e.contains(document.elementFromPoint(box.x+box.width/2, box.y+box.height/2));
+            }''')
+            expect(history.locator('tbody tr')).to_have_count(row_count)
+            expect(page.locator('#uiBellList').get_by_text(message,exact=True)).to_have_count(0)
+            settings_dialog.locator('#uiDismiss').click()
+        drive_check['ok']=True
         destinations[1]['status']='needs-authorization'
         refresh_status(page)
         expect(connect).to_be_visible()
@@ -919,7 +940,7 @@ with sync_playwright() as playwright:
                 orphan_mode['cleared']=True
                 route.fulfill(json={'archives':ids,'archiveDestinations':destinations,'jobs':[
                     {'id':102,'created':1796600011,'dest':ids[0],'state':'queued','payload':{'path':'cam01','file':'valid.mp4'}}
-                ],'total':1,'limit':50,'offset':0,'hasMore':False,'hidden':1})
+                ],'total':1,'limit':50,'offset':0,'hasMore':False,'deleted':1})
                 return
         mock(route)
     page.route('http://localhost:8088/**',mock_history)
@@ -961,7 +982,7 @@ with sync_playwright() as playwright:
     page.once('dialog',lambda d:d.accept())
     hist_panel.locator('[data-history-menu]').click()
     hist_panel.get_by_role('button',name='Xóa lịch sử đã kết thúc').click()
-    expect(hist_panel.locator('[data-history-status]')).to_contain_text('Đã ẩn 1 tác vụ đã kết thúc')
+    expect(hist_panel.locator('[data-history-status]')).to_contain_text('Đã xóa 1 tác vụ đã kết thúc')
     expect(hist_panel.locator('tbody tr')).to_have_count(1)
     hist_panel.locator('[data-history-menu]').click()
     hist_panel.get_by_role('button',name='Dọn tác vụ mất đích').click()

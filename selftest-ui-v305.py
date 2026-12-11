@@ -117,6 +117,63 @@ with sync_playwright() as pw:
         launch["executable_path"] = os.getenv("CHROMIUM", "/usr/bin/chromium")
     browser = pw.chromium.launch(**launch)
     page = browser.new_page(viewport={"width": 1440, "height": 940})
+    def check_live_quality(view, url):
+        view.route("**/*", mock)
+        view.goto(url)
+        camera = status["cameras"][0]
+        assert camera["name"] == "cam01" and camera["hasHD"]
+        view.evaluate("""() => {
+            localStorage.setItem('mini-nvr-ui-defaultLayout', '1');
+            localStorage.setItem('mini-nvr-ui-defaultQuality', 'hd');
+        }""")
+        quality = view.locator("#liveQuality")
+        tile = view.locator("#liveGrid iframe")
+        view.reload()
+        expect(quality).to_have_attribute("data-quality", "hd")
+        expect(tile).to_have_attribute("data-quality", "hd")
+        quality.click()
+        view.reload()
+        expect(tile).to_have_attribute("data-quality", "sd")
+        quality.click()
+        view.reload()
+        expect(tile).to_have_attribute("data-quality", "hd")
+        camera["hasHD"] = False
+        try:
+            view.reload()
+            expect(tile).to_have_attribute("data-quality", "sd")
+            expect(quality).to_be_disabled()
+            view.locator("#liveNext").click()
+            expect(tile).to_have_attribute("data-quality", "hd")
+            view.locator("#livePrev").click()
+            expect(tile).to_have_attribute("data-quality", "sd")
+            assert view.evaluate("localStorage.getItem('mini-nvr-ui-defaultQuality')") == "hd"
+        finally:
+            camera["hasHD"] = True
+        view.reload()
+        expect(tile).to_have_attribute("data-quality", "hd")
+        view.locator('[data-tab="system"]').click()
+        view.locator("#systemSettings").click()
+        expect(view.locator("#defaultQuality")).to_have_value("hd")
+        view.locator("#defaultQuality").select_option("sd")
+        view.locator('[data-tab="live"]').click()
+        expect(tile).to_have_attribute("data-quality", "sd")
+        view.reload()
+        expect(tile).to_have_attribute("data-quality", "sd")
+        view.locator('[data-tab="system"]').click()
+        view.locator("#systemSettings").click()
+        view.locator("#defaultQuality").select_option("hd")
+        view.locator('[data-tab="live"]').click()
+        expect(quality).to_have_attribute("data-quality", "hd")
+        expect(tile).to_have_attribute("data-quality", "hd")
+        view.reload()
+        expect(tile).to_have_attribute("data-quality", "hd")
+
+    for url in ("http://nvr.test/", "http://ha.test/api/hassio_ingress/fixture/"):
+        quality_page = browser.new_page(viewport={"width": 1440, "height": 940})
+        check_live_quality(quality_page, url)
+        quality_page.close()
+    print("PASS direct and Ingress fixture SD/HD preferences across reload and SD-only fallback")
+
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.route("**/*", mock)
     page.add_init_script("localStorage.setItem('mini-nvr-ui-defaultLayout','8')")

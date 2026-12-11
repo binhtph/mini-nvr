@@ -151,6 +151,7 @@ class ArchiveManager:
         self.flows={}
         self.summary=[]
         self.read_slots=threading.BoundedSemaphore(3)
+        self.drive_check_lock=threading.Lock()
 
     def secrets(self):
         try:
@@ -601,6 +602,9 @@ class ArchiveManager:
             with self.ops.db() as db:
                 db.execute('UPDATE archive_copies SET availability=? WHERE recording=? AND dest=? AND identity=?',
                            (available,row['recording'],name,identity))
+                if available=='missing':
+                    endpoint=self.ops.job_identity('archive',target)
+                    self.ops.delete_archive_history(db,missing_copy=f"archive/{name}/{endpoint}/{row['recording']}")
         with self.ops.db() as db:
             db.execute('INSERT OR REPLACE INTO observed VALUES(?,?,?)',
                        (cursor_key,rows[-1]['recording'] if len(rows)==3 else '',time.time()))
@@ -661,6 +665,16 @@ class ArchiveManager:
         if not target or target.get('disconnected'):
             raise ValueError('Archive destination unavailable')
         if op=='archive-check':
+            if target['kind']=='drive':
+                if not self.drive_check_lock.acquire(blocking=False):
+                    return {'ok':False}
+                try:
+                    self.backend(name,target).test()
+                    return {'ok':True}
+                except (OSError,ValueError,KeyError,ImportError):
+                    return {'ok':False}
+                finally:
+                    self.drive_check_lock.release()
             with self.ops.db() as db:
                 self.ops.enqueue(db,'archive-check',name,target,{'test':True},'manual/'+str(int(time.time()//15)))
             return {'queued':True}

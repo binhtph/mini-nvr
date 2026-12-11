@@ -18,8 +18,8 @@ from unittest.mock import patch
 
 from nvr_features.advanced import Advanced
 from nvr_features.archive_catalog import leased, storage_identity
-from nvr_features.archive_drive import API, FOLDER, UPLOAD, hold_folders
-from server import Handler, Server, atomic_json
+from nvr_features.archive_drive import API, FOLDER, UPLOAD, AuthorizationRequired, hold_folders
+from server import Handler, Problem, Server, atomic_json
 
 
 class Provider:
@@ -50,6 +50,136 @@ class Provider:
 
     def delete(self, recording, digest, locator, mode):
         self.storage.pop(locator['key'], None)
+
+
+def test_direct_drive_check(root):
+    nvr=SimpleNamespace(state=root,cams=['cam01'],lock=threading.RLock())
+    ops=Advanced(nvr,None,atomic_json)
+    target={'kind':'drive','accountId':'fixture','folderId':'folder-fixture',
+            'managed':True,'backup_enabled':False,'enabled':True}
+    atomic_json(ops.path, {'archives':{'drive':target}})
+    action={'action':'archive-check','name':'drive','confirm':'archive-check'}
+    with ops.db() as db:
+        ops.enqueue(db,'archive-check','drive',target,{},'scheduled')
+        jobs=[tuple(row) for row in db.execute('SELECT * FROM jobs')]
+
+    entered,release=threading.Event(),threading.Event()
+    responses=[]
+    def check(provider):
+        assert provider.folder=='folder-fixture'
+        entered.set()
+        assert release.wait(5)
+    # Uploads and scheduled maintenance hold this gate while doing provider I/O.
+    with ops.archive.hold('drive'), patch('nvr_features.archive_drive.Drive.test',autospec=True,side_effect=check):
+        worker=threading.Thread(target=lambda:responses.append(ops.action(action,'admin-fixture')))
+        worker.start()
+        try:
+            assert entered.wait(5)
+            assert ops.action(action,'admin-fixture')=={'ok':False}
+        finally:
+            release.set()
+            worker.join(5)
+    assert responses==[{'ok':True}]
+
+    for problem in (AuthorizationRequired('private fixture payload'),OSError('private fixture payload'),None):
+        with patch('nvr_features.archive_drive.Drive.test',side_effect=problem):
+            assert ops.action(action,'admin-fixture')=={'ok':problem is None}
+    with ops.db() as db:
+        assert [tuple(row) for row in db.execute('SELECT * FROM jobs')]==jobs
+
+
+def test_retry_and_copy_history(root):
+    now=time.time()
+    original=root/'payload.mp4'
+    original.write_bytes(b'synthetic clip')
+    row={'id':'a'*32,'path':'cam01','file':original.name,'size':original.stat().st_size,
+         'mtime_ns':original.stat().st_mtime_ns,'start':now-300,'mtime':now-300,
+         'duration':2,'protected':False,'playable':True}
+    nvr=SimpleNamespace(state=root,cams=['cam01'],lock=threading.RLock(),
+                        cleanup_lock=contextlib.nullcontext, guard=lambda:None,
+                        find=lambda _:row, probe=lambda _: (2,'h264',None),
+                        open_record=lambda _:original.open('rb'))
+    ops=Advanced(nvr,None,atomic_json)
+    names={'drive':{'kind':'drive','accountId':'fixture','folderId':'folder','managed':True,'backup_enabled':True},
+           'nas':{'kind':'nas','mount':'/mnt/fixture','source':'fixture','managed':True,'backup_enabled':True}}
+    cfg={'archives':names}
+    atomic_json(ops.path,cfg)
+    provider=Provider({})
+
+    def seed_failed(name,clip,error='OSError'):
+        with ops.db() as db:
+            ops.enqueue_archive(db,name,names[name],clip,'sd')
+            job_id=db.execute('SELECT last_insert_rowid()').fetchone()[0]
+            db.execute("UPDATE jobs SET state='failed',error=?,attempts=6,due=?,created=? WHERE id=?",
+                       (error,now-1,now-3*86400,job_id))
+            return job_id
+
+    def job(job_id):
+        with ops.db() as db:
+            return db.execute('SELECT * FROM jobs WHERE id=?',(job_id,)).fetchone()
+
+    recovery=seed_failed('drive',row)
+    with patch.object(ops.archive,'backend',return_value=provider):
+        assert ops.process(cfg,'archive','cloud')
+    assert job(recovery)['state']=='done' and len(provider.storage)==1
+    with ops.db() as db:
+        assert ops.delete_archive_history(db,automatic=True)==0
+    assert job(recovery)['state']=='done'  # old history stays when the file is present
+    with patch.object(provider,'media',side_effect=OSError('Temporary transport failure')):
+        ops.archive.reconcile(provider,'drive',names['drive'])
+    assert job(recovery)['state']=='done'
+
+    older=dict(row,id='b'*32,start=now-3*86400)
+    names['drive']['quotaBytes']=row['size']
+    atomic_json(ops.path,cfg)
+    outside=seed_failed('drive',older)
+    with patch.object(nvr,'find',return_value=older), patch.object(ops.archive,'backend',return_value=provider):
+        assert ops.process(cfg,'archive','cloud')
+    assert job(outside)['state']=='expired' and len(provider.storage)==1
+
+    newer=dict(row,id='c'*32,start=now-200)
+    wait_for_quota=seed_failed('drive',newer)
+    with patch.object(nvr,'find',return_value=newer), patch.object(ops.archive,'backend',return_value=provider):
+        assert ops.process(cfg,'archive','cloud')
+        assert job(wait_for_quota)['state']=='failed' and job(wait_for_quota)['due']>now
+        assert not ops.process(cfg,'archive','cloud')
+    with patch.object(provider,'media',side_effect=FileNotFoundError):
+        ops.archive.reconcile(provider,'drive',names['drive'])
+    assert job(recovery) is None
+    with ops.db() as db:
+        assert db.execute("SELECT availability FROM archive_copies WHERE recording=?",(row['id'],)).fetchone()[0]=='missing'
+        db.execute("UPDATE jobs SET due=? WHERE id=?",(now-1,wait_for_quota))
+    with patch.object(nvr,'find',return_value=newer), patch.object(ops.archive,'backend',return_value=provider):
+        assert ops.process(cfg,'archive','cloud')
+    assert job(wait_for_quota)['state']=='done'
+
+    absent=seed_failed('nas',dict(row,id='d'*32))
+    with patch.object(ops.archive,'backend',return_value=provider):
+        with patch.object(nvr,'guard',side_effect=Problem('Mount error',409)):
+            assert ops.process(cfg,'archive','mounted')
+        assert job(absent)['state']=='failed'
+        with ops.db() as db:
+            db.execute('UPDATE jobs SET due=? WHERE id=?',(now-1,absent))
+        with patch.object(nvr,'find',side_effect=Problem('Clip missing',404)):
+            assert ops.process(cfg,'archive','mounted')
+    assert job(absent)['state']=='expired'
+
+    names['nas']['days']=2
+    aged=seed_failed('nas',dict(row,id='e'*32,start=now-3*86400),'AuthorizationRequired')
+    auth=seed_failed('nas',dict(row,id='f'*32),'AuthorizationRequired')
+    max_job_id=auth
+    with ops.db() as db:
+        ops.expire_archive_uploads(db,cfg,now)
+        assert ops.delete_archive_history(db,automatic=True)==3
+        assert db.execute("SELECT COUNT(*) FROM archive_copies").fetchone()[0]==2
+        ops.enqueue_archive(db,'nas',names['nas'],older,'sd')
+        assert db.execute('SELECT MAX(id) FROM jobs').fetchone()[0]>max_job_id
+        ops.enqueue_archive(db,'drive',dict(names['drive'],required=True),older,'sd')
+        assert db.execute("SELECT state FROM jobs WHERE id=?",(outside,)).fetchone()[0]=='queued'
+    assert job(aged) is None and job(absent) is None
+    assert job(auth)['state']=='failed'
+    assert ops.action({'action':'retry','kind':'archive','id':auth})['jobs']
+    assert job(auth)['state']=='queued'
 
 
 def test_oauth(root):
@@ -518,9 +648,9 @@ def test_orphan_jobs_and_removal(root):
         assert db.execute("SELECT state FROM jobs WHERE dest=?",(id_keep,)).fetchone()[0]=='queued'
         assert db.execute("SELECT COUNT(*) FROM archive_copies").fetchone()[0]==1
     cleared=ops.action({'action':'clear-archive-history','kind':'archive','confirm':'CLEAR'})
-    assert cleared['hidden']==3  # 1 from race + 2 from orphan cancel
+    assert cleared['deleted']==3  # 1 from race + 2 from orphan cancel
     with ops.db() as db:
-        assert db.execute("SELECT COUNT(*) FROM jobs WHERE dest='legacy-gone'").fetchone()[0]==2
+        assert db.execute("SELECT COUNT(*) FROM jobs WHERE dest='legacy-gone'").fetchone()[0]==0
     # archive-disable stops backup, cancels & hides all jobs and clears delivery logs for that destination.
     ops.archive.change_state(id_keep,'archive-disable')
     with ops.db() as db:
@@ -640,11 +770,17 @@ if __name__=='__main__':
     with tempfile.TemporaryDirectory() as directory:
         test(Path(directory))
     with tempfile.TemporaryDirectory() as directory:
+        test_direct_drive_check(Path(directory))
+    with tempfile.TemporaryDirectory() as directory:
+        test_retry_and_copy_history(Path(directory))
+    with tempfile.TemporaryDirectory() as directory:
         test_oauth(Path(directory))
     with tempfile.TemporaryDirectory() as directory:
         test_drive_stream_folders(Path(directory))
     with tempfile.TemporaryDirectory() as directory:
         test_orphan_jobs_and_removal(Path(directory))
     print('PASS old jobs, three destinations, stalled NAS, lost upload response, recovery, remote-only Range/playback, fallback, concurrent readers and scoped deletion')
+    print('PASS retry eligibility, quota expiry, missing local vs mount error, verified-copy history and stable task IDs')
+    print('PASS immediate Drive check while an upload holds the destination gate, without writing job rows (mock provider)')
     print('PASS Drive callback rejects logout, binds browser state and isolates credentials (mock provider)')
     print('PASS Drive original names, cam/YYYY/MM/DD tree, legacy playback, safe empty folder pruning and orphan job cleanup (mock provider)')

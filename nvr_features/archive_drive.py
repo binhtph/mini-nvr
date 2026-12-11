@@ -38,6 +38,10 @@ class _FolderTrashed(OSError):
     pass
 
 
+class _FileTrashed(OSError):
+    pass
+
+
 def _valid_filename(name):
     if not isinstance(name, str) or not 1 <= len(name) <= 255:
         return False
@@ -309,8 +313,10 @@ class Drive:
                     if not isinstance(month, str) or not MONTH.fullmatch(month):
                         raise OSError('Drive recording month is invalid')
                     expected['nvr_month'] = month
-        if (info.get('trashed') and not allow_trashed or properties != expected or info.get('sha256Checksum') != digest):
+        if properties != expected or info.get('sha256Checksum') != digest:
             raise OSError('Drive object failed identity or checksum verification')
+        if info.get('trashed') and not allow_trashed:
+            raise _FileTrashed('Drive file is in Trash')
         if layout == 'date':
             year, month_num, day_num = expected['nvr_date'].split('-')
             camera = expected['nvr_camera']
@@ -427,7 +433,11 @@ class Drive:
     @contextlib.contextmanager
     def media(self, recording, digest, locator, start, length, size):
         key = locator['key']
-        if int(self.owned(key, recording, digest)['size']) != size:
+        try:
+            stored_size = int(self.owned(key, recording, digest)['size'])
+        except (_FileTrashed, _FolderTrashed) as error:
+            raise FileNotFoundError('Drive copy is in Trash') from error
+        if stored_size != size:
             raise OSError('Drive object size changed')
         end = start + length - 1
         with self.request('GET', API + '/files/' + key, params={'alt': 'media'}, stream=True,

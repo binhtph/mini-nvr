@@ -2,6 +2,13 @@
 
 Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiểm thử và phạm vi nghiệm thu được ghi riêng theo môi trường. [TEST-RESULTS.md](TEST-RESULTS.md)
 
+## v3.1.3
+
+- **Trực tiếp / Live View** — Giữ lựa chọn SD/HD của trình duyệt sau khi tải lại. Camera thiếu HD dùng luồng SD. / Preserve the browser's SD/HD selection across reloads and use SD for cameras without HD.
+- **Kiểm tra Google Drive / Google Drive connection check** — Trả thành công hoặc thất bại ngay trong giao diện, không thêm dòng vào hàng đợi, lịch sử hoặc chuông thông báo. / Show success or failure directly without adding queue, history or notification entries.
+- **Lịch sử sao lưu / Backup history** — Giữ log upload thành công khi bản sao còn ở đích. Tự dọn khi xác nhận bản sao đã bị xóa, đưa vào thùng rác hoặc không còn. Xóa lịch sử đã kết thúc xóa dòng tác vụ và giữ clip cùng biên nhận xác minh. / Keep successful upload history while the copy exists. Delete matching history after confirmed removal. Clearing completed history preserves clips and verification receipts.
+- **Thử lại upload / Upload retries** — Lỗi còn đủ điều kiện tự thử lại và vẫn có nút Thử lại. Tác vụ tùy chọn được bỏ qua khi clip hết tuổi, ngoài cửa sổ quota của bản sao mới hơn hoặc đã mất ở kho local đang hoạt động. Đích bắt buộc tiếp tục bảo vệ clip local. / Eligible failures retry automatically and keep manual Retry. Obsolete optional uploads are skipped. Required destinations retain local clip protection.
+
 ## v3.1.2
 
 - **Điều hướng / Navigation:** nhấp số camera để mở Cấu hình camera, CPU/RAM/nhiệt độ để mở Tổng quan, hoặc dung lượng để mở Ổ ghi. / Resource shortcuts open camera settings, system overview or the recording disk.
