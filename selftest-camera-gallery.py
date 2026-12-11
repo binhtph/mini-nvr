@@ -2,6 +2,7 @@
 import errno
 import os
 import socket
+import subprocess
 import tempfile
 import threading
 import time
@@ -12,7 +13,7 @@ from unittest.mock import patch
 
 from nvr_features.gallery import Gallery
 from nvr_features.wizard import Wizard, profiles
-from server import atomic_json
+from server import Problem, atomic_json, camera_snapshot
 
 
 def test_wizard_interfaces(wizard):
@@ -51,6 +52,57 @@ def soap(cfg,url,action,body):
     return ET.fromstring('<r><Uri>rtsp://192.168.5.7/'+profile+'</Uri></r>')
 
 
+def test_snapshot_preroll(root):
+    scene = root / "snapshot.mkv"
+    run_ffmpeg = subprocess.run
+    run_ffmpeg([
+        "ffmpeg", "-v", "error",
+        "-f", "lavfi", "-i", "color=gray:size=160x96:rate=10:duration=1",
+        "-f", "lavfi", "-i", "testsrc2=size=160x96:rate=10:duration=3",
+        "-filter_complex", "[1:v]hue=s=0[ir];[0:v][ir]concat=n=2:v=1:a=0",
+        "-c:v", "libx264", "-g", "10", "-bf", "0", "-threads", "1",
+        "-force_key_frames", "expr:gte(t,n_forced)", str(scene),
+    ], check=True)
+
+    def decode_gray(data):
+        return run_ffmpeg([
+            "ffmpeg", "-v", "error", "-i", "pipe:0", "-frames:v", "1",
+            "-vf", "scale=32:18", "-pix_fmt", "gray", "-threads", "1",
+            "-f", "rawvideo", "pipe:1",
+        ], input=data, capture_output=True, timeout=10, check=True).stdout
+
+    old_jpeg = run_ffmpeg([
+        "ffmpeg", "-v", "error", "-i", str(scene), "-frames:v", "1",
+        "-threads", "1", "-c:v", "mjpeg", "-f", "image2pipe", "pipe:1",
+    ], capture_output=True, timeout=10, check=True).stdout
+    old_pixels = decode_gray(old_jpeg)
+    assert len(old_pixels) == 32 * 18 and max(old_pixels) - min(old_pixels) < 4
+
+    nvr = SimpleNamespace(paths={"cam01"}, registry={})
+    # Replace only the transport and URL. Run the actual snapshot options
+    # in FFmpeg on a stream with a flat first GOP and valid monochrome detail.
+    def read_fixture(args, **kwargs):
+        assert kwargs["timeout"] == 10
+        transport = args.index("-rtsp_transport")
+        args = args[:transport] + args[transport + 2:]
+        args[args.index("-i") + 1] = str(scene)
+        return run_ffmpeg(args, **kwargs)
+
+    with patch("server.subprocess.run", side_effect=read_fixture):
+        jpeg = camera_snapshot(nvr, "cam01")
+    pixels = decode_gray(jpeg)
+    assert len(pixels) == 32 * 18 and max(pixels) - min(pixels) > 50
+
+    with patch("server.subprocess.run", return_value=SimpleNamespace(returncode=0, stdout=b"broken\xff\xd9")):
+        try:
+            camera_snapshot(nvr, "cam01")
+        except Problem as error:
+            assert str(error) == "Snapshot unavailable"
+        else:
+            raise AssertionError("An invalid JPEG was accepted")
+    print("PASS JPEG preroll skips gray first GOP and preserves real monochrome detail; invalid JPEG rejected")
+
+
 def run(root):
     fixture={'url':'http://192.168.5.7/device','username':'test','password':'fixture'}
     mapping=profiles(fixture,soap)
@@ -68,6 +120,7 @@ def run(root):
             pass
         else:
             raise AssertionError('Duplicate camera accepted')
+    test_snapshot_preroll(root)
     now=time.time()
     event={'start':now-1,'end':now,'provider':'manual'}
     n=SimpleNamespace(root=root,state=root,storage_ok=lambda:True,guard=lambda:None,

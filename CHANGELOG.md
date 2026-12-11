@@ -2,6 +2,10 @@
 
 Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiểm thử và phạm vi nghiệm thu được ghi riêng theo môi trường. [TEST-RESULTS.md](TEST-RESULTS.md)
 
+## v3.2.1
+
+- **Ảnh sự kiện / Event JPEG** — Bỏ qua khung hình khởi động và gói lỗi, chờ một keyframe giải mã được trước khi tạo JPEG. Dùng chung cho MANUAL, Software Motion và ảnh chụp trực tiếp. / Skip startup frames and corrupt packets, then wait for a decodable keyframe before creating the JPEG. Applies to manual events, Software Motion and on-demand snapshots.
+
 ## v3.2.0
 
 - **MediaMTX** — Nâng lên 1.22.1 cho Docker, Home Assistant App và Standalone cài mới. Với Standalone đang chạy, nâng MediaMTX riêng trong cửa sổ bảo trì. / Bump MediaMTX to 1.22.1 for Docker, Home Assistant App and new Standalone installs. Upgrade MediaMTX separately during maintenance on an existing Standalone host. [Triển khai / Deployment](DEPLOYMENT.md#nâng-riêng-mediamtx-trên-standalone--standalone-mediamtx-upgrade)

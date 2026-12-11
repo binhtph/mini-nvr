@@ -1,5 +1,11 @@
 # Kiểm thử Mini NVR
 
+## v3.2.1 — JPEG sự kiện
+
+- **FAIL · baseline v3.2.0, HAOS thật, MediaMTX v1.22.1** — H8C Live SD/HLS chạy 768×432. JPEG MANUAL 640×360 lúc 22:58:36 vẫn xám khi mở riêng.
+- **PASS · WSL2 AMD64, FFmpeg 6.1** — selftest-camera-gallery.py tái hiện khung đầu GOP xám bằng H.264 tổng hợp. Đường chụp v3.2.1 thu được chi tiết hồng ngoại đơn sắc ở keyframe kế tiếp và từ chối JPEG thiếu dấu mở. Hồi quy Gallery, Storage Guard và lựa chọn clip hiện có chạy cùng bộ test.
+- Điều kiện công bố stable là JPEG mới từ MANUAL và Software Motion trên H8C thật qua HAOS, cùng CI của commit phát hành. Xem release notes để đối chiếu kết quả nghiệm thu sau cùng.
+
 ## Nghiệm thu v3.2.0 — MediaMTX 1.22.1
 
 Baseline Mini NVR v3.1.5 (`1c02e34`), MediaMTX 1.21.4. Các bài hồi quy ứng viên dùng RTSP test pattern và ổ ghi riêng.
