@@ -38,15 +38,17 @@ RUNTIME_DIR=/opt/mini-nvr
 sudo bash fresh-install.sh --project-dir "$RUNTIME_DIR"
 ```
 
-Chọn một thư mục runtime mới, tuyệt đối, không có khoảng trắng hoặc symlink, nằm ngoài thư mục giải nén. Gõ `FRESH`, chọn kho ghi trống, hard cap và thời gian lưu. Nếu dùng ổ rời, mount ổ trước rồi nhập thư mục trống trên ổ đó. Tạo hai mật khẩu khác nhau cho viewer và Admin. Bỏ qua preset DVR nếu định thêm từng camera.
+Chọn một thư mục runtime mới, tuyệt đối, không có khoảng trắng hoặc symlink, nằm ngoài thư mục giải nén. Gõ `FRESH`, chọn kho ghi trống, hard cap và thời gian lưu. Nếu dùng ổ rời, mount ổ trước rồi nhập thư mục trống trên ổ đó. Đặt mật khẩu Admin. Nhập mật khẩu Viewer hoặc để trống cả hai lần để mở trang xem trực tiếp. Bỏ qua preset DVR nếu định thêm từng camera.
 
 FRESH kiểm tra runtime, cổng và kho ghi trước khi cài gói hoặc tạo thư mục ghi. Quota gợi ý tối đa 1 GiB trên ổ hệ thống và 20 GiB trên kho gắn riêng. Installer chừa 3 GiB trên ổ hệ thống và 2 GiB trên ổ ghi riêng. Sau khi xác nhận `FRESH` và kiểm tra quota, installer dùng APT để cài `python3-paho-mqtt` nếu Python hệ thống chưa import được Paho. Chuẩn bị quyền truy cập kho APT nếu thiếu gói. Bật và cấu hình MQTT Discovery sau khi đăng nhập Admin. [Thiết lập MQTT](INTEGRATIONS.md) FRESH cũng tự cài thư viện Google Drive, S3 và SMB. Chuẩn bị kết nối APT và PyPI. [Đích sao lưu](ARCHIVE-STORAGE.vi.md)
 
-Mở `http://<may-nvr>:8088` trong trình duyệt. Đăng nhập hộp thoại bằng tên `viewer` và mật khẩu viewer. Chọn **Đăng nhập Admin (Admin Login)** trên thanh trên cùng và nhập mật khẩu Mini NVR Admin để thay đổi cấu hình.
+Mở `http://<may-nvr>:8088` trong trình duyệt. Nếu đã đặt mật khẩu Viewer, nhập tên `viewer` và mật khẩu đó khi trình duyệt hỏi. Nếu để trống ở bước cài, trang xem mở trực tiếp và lựa chọn này được giữ khi nâng cấp. Chọn **Đăng nhập Admin (Admin Login)** trên thanh trên cùng và nhập mật khẩu Mini NVR Admin để thay đổi cấu hình.
+
+Trong **Hệ thống → Cài đặt chung**, nhập mật khẩu Viewer mới ở một ô rồi bấm **Lưu** trong phiên Admin. Trên Standalone có thể chuyển giữa Viewer có mật khẩu và mở trang xem trực tiếp tại đây.
 
 ### Docker Compose
 
-Giải nén ZIP đã kiểm SHA-256 hoặc checkout đúng commit. Chuẩn bị hai tệp riêng tư ngoài checkout, mỗi tệp chứa một mật khẩu khác nhau dài 10–256 ký tự. Giới hạn quyền truy cập tệp và thay các đường dẫn ví dụ bằng đường dẫn thật. Tên project Compose phải giống nhau khi chạy lại hoặc nâng cấp.
+Giải nén ZIP đã kiểm SHA-256 hoặc checkout đúng commit. Chuẩn bị hai tệp riêng tư ngoài checkout. Mật khẩu Admin bắt buộc. Nếu tệp Viewer trống, Basic Auth vẫn dùng tên `viewer` với mật khẩu trống. Giới hạn quyền truy cập tệp và thay các đường dẫn ví dụ bằng đường dẫn thật. Mật khẩu Viewer đã lưu trong Cài đặt chung được ưu tiên hơn tệp Docker ban đầu hoặc tùy chọn truy cập trực tiếp của Home Assistant. Tên project Compose phải giống nhau khi chạy lại hoặc nâng cấp.
 
 ```bash
 export RECORDINGS_DIR=/mnt/nvr-media/recordings
@@ -64,7 +66,7 @@ docker compose -p mini-nvr -f deploy/docker/compose.yaml ps
 ### Home Assistant App
 
 1. Trong **Settings → Apps → App Store → Repositories**, thêm repo catalog rồi làm mới cửa hàng. Chọn **Mini NVR** và kiểm tra phiên bản catalog trước khi bấm **Install**. [Catalog](https://github.com/binhtph/ha-addons/tree/main/mini-nvr)
-2. Trong **Configuration** của App, đặt `admin_password` dài 10–256 ký tự, `quota_gib` phù hợp dung lượng và `timezone` theo IANA nếu cần. Giữ `direct_web: false` khi dùng Ingress.
+2. Trong **Configuration** của App, đặt `admin_password` có giá trị, `quota_gib` phù hợp dung lượng và `timezone` theo IANA nếu cần. Khi dùng Ingress, giữ `direct_web: false` và để trống `viewer_password`.
 3. Bấm **Start**, bật **Show in sidebar** nếu muốn, rồi mở **Open Web UI**. Phiên Home Assistant cho phép xem qua Ingress. Chọn **Admin Login** bên trong Mini NVR để thêm camera và đổi mode.
 
 Catalog và test Supervisor được theo dõi theo từng phiên bản. Nếu phiên bản bàn giao chưa có trong catalog, dùng ứng viên trên lab riêng theo hướng dẫn kỹ thuật. [Home Assistant](HOME-ASSISTANT.md)

@@ -10,7 +10,7 @@ python3 - "$work/data" <<'PY'
 import json, secrets, sys, time
 from pathlib import Path
 root=Path(sys.argv[1])
-(root/'options.json').write_text(json.dumps({'admin_password':secrets.token_urlsafe(24)}))
+(root/'options.json').write_text(json.dumps({'admin_password':secrets.token_hex(2)}))
 stamp=time.time()-300
 (root/'config/web-service-job.json').write_text(json.dumps(
     dict(id=secrets.token_hex(12),target='mediamtx',state='unknown',created=stamp,updated=stamp)))

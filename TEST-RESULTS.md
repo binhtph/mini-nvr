@@ -1,5 +1,17 @@
 # Kiểm thử Mini NVR
 
+## Điều hướng tài nguyên, nút Live và cập nhật mật khẩu Viewer
+
+Ứng viên v3.1.2 dựa trên v3.1.1. Kiểm tra cục bộ trên WSL2 AMD64.
+
+- **PASS** Chromium và Edge, 360, 390, 768 và 1440 px. Ba vùng tài nguyên mở đúng Camera, Tổng quan và Ổ ghi, kể cả khi trước đó đang mở tab con khác. Thử sidebar mở, thu gọn, thao tác bàn phím và chạm.
+- **PASS** Chromium và Edge với video tổng hợp. Công tắc nút điều khiển và thông tin camera hoạt động riêng, không tạo lại trình phát và giữ lựa chọn sau tải lại ở VI/EN.
+- **PASS** Chromium và Edge với API giả lập. Một ô đổi Viewer dùng phiên Admin hiện tại, ẩn khi chỉ dùng Ingress. HTTP loopback từ chối đổi Viewer khi chưa có phiên Admin, chấp nhận Admin một ký tự và từ chối giá trị trống.
+- **PASS** Nginx cô lập dùng cấu hình Standalone. Viewer trống trả HTTP 200, cấu hình có mật khẩu trả 401 khi không có xác thực. Kiểm tra đổi mật khẩu trực tiếp, chuyển từ có mật khẩu sang mở và ngược lại, phục hồi cấu hình khi thử reload lỗi.
+- **PASS** Docker AMD64. Viewer ngắn và trống, Admin ngắn, đổi Viewer qua API, mật khẩu cũ bị từ chối và mật khẩu mới giữ sau recreate.
+- **PASS** image Home Assistant AMD64. Fixture Ingress chạy khi thiếu Viewer và từ chối đổi Viewer khi chưa bật cổng trực tiếp. Cổng trực tiếp nhận Viewer mới và lưu qua recreate.
+- **NOT RUN** Cài mới và nâng cấp Standalone toàn trình trên VM trống, Supervisor trên HAOS thật và HA1 production cho các thay đổi này. Bài cài mới và nâng cấp Standalone toàn trình nằm trong `deploy/standalone/test-install.py candidate`.
+
 ## Tinh chỉnh giao diện Trực tiếp, Nguồn sự kiện và đích sao lưu
 
 Ứng viên v3.1.1 dựa trên v3.1.0. Các bài hồi quy cục bộ chạy trên WSL2 AMD64 với camera, API và nhà cung cấp giả lập.

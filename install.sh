@@ -118,11 +118,11 @@ except FileNotFoundError: pass
 if old.get('adminHash'):
     p['adminHash']=old['adminHash']
 else:
-    print('Create a separate Mini NVR admin password (minimum 10 characters).',flush=True)
+    print('Set the Mini NVR Admin password.',flush=True)
     while True:
         password=getpass.getpass('Admin password: ')
-        if not 10<=len(password)<=256:
-            print('Password must be 10–256 characters. Try again.',flush=True); continue
+        if not 1<=len(password)<=256:
+            print('Admin password is required and may contain up to 256 characters. Try again.',flush=True); continue
         if password!=getpass.getpass('Confirm password: '):
             print('Passwords do not match. Try again.',flush=True); continue
         break
@@ -157,7 +157,7 @@ UMask=0077
 RuntimeDirectory=mini-nvr
 RuntimeDirectoryMode=0700
 ProtectSystem=strict
-ReadWritePaths=$REC $CONFIG /run/camera-backup.lock
+ReadWritePaths=$REC $CONFIG $WEB/nginx.conf $WEB/.htpasswd /run/camera-backup.lock /run/mini-nvr-maintenance.lock
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectKernelTunables=true
@@ -200,15 +200,25 @@ install -m 644 "$SRC/web/nvr.css" "$WEB/html/nvr.css"
 install -m 644 "$SRC/web/nvr.js" "$WEB/html/nvr.js"
 install -d -m 755 "$WEB/html/fonts"
 install -m 644 "$SRC"/web/fonts/*.woff2 "$SRC"/web/fonts/*LICENSE.txt "$SRC"/web/fonts/*OFL.txt "$WEB/html/fonts/"
-install -m 644 "$SRC/nginx.conf" "$WEB/nginx.conf"
+expected_web=401
+if grep -Fxq '    auth_basic off; # mini-nvr: open-viewer' "$WEB/nginx.conf"; then
+  expected_web=200
+fi
+# Keep the file inode visible through the backend unit's ReadWritePaths bind.
+if [[ "$expected_web" == 200 ]]; then
+  sed 's/^    auth_basic "Camera Backup";$/    auth_basic off; # mini-nvr: open-viewer/' "$SRC/nginx.conf" > "$WEB/nginx.conf"
+else
+  cat "$SRC/nginx.conf" > "$WEB/nginx.conf"
+fi
+chmod 644 "$WEB/nginx.conf"
 docker compose -p camera-webui run --rm --no-deps webui nginx -t
 docker compose -p camera-webui up -d --force-recreate webui
 for i in {1..10}; do
   code=$(curl -s --max-time 2 -o /dev/null -w '%{http_code}' http://127.0.0.1:8088/ || true)
-  [[ "$code" == 401 ]] && break
+  [[ "$code" == "$expected_web" ]] && break
   sleep 1
 done
-[[ "$code" == 401 ]] || { echo "Expected WebUI Basic Auth 401, got $code"; false; }
+[[ "$code" == "$expected_web" ]] || { echo "Expected Web UI HTTP $expected_web without credentials, got $code"; false; }
 install -m 644 "$SRC/README.md" "$BASE/README.md"
 install -m 644 "$SRC/TEST-RESULTS.md" "$BASE/TEST-RESULTS.md"
 install -m 700 "$SRC/backup-project.sh" "$BASE/backup-project.sh"

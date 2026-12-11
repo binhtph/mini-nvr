@@ -47,6 +47,13 @@ with tempfile.TemporaryDirectory() as tmp:
         conf.clear(); (d/'rec2').mkdir();cfg2={**cfg,'recordings':str(d/'rec2'),'state':str(d/'config2'),'_configFile':str(d/'config2/mini-nvr.json')}; app2=server.NVR(cfg2);srv.nvr=app2
         post('config/import',{'backup':pack,'backupPassword':'strong-backup-pass','confirm':'RESTORE'}); assert app2.registry[c]['label']=='Gate' and 'fake-secret' in app2.registry[c]['sd'] and conf[c]['sourceOnDemand']
         assert app2.registry_file.stat().st_mode&0o777==0o600 and server.NVR(cfg2).registry[c]['label']=='Gate';print('PASS restore into empty project; collision rejection, persistence, permissions')
-        post('config/password',{'newPassword':'new-password-123','confirm':'CHANGE'});reject('config/export',{'backupPassword':'strong-backup-pass'},403)
-        post('config/export',{'backupPassword':'strong-backup-pass'},'new-password-123'); assert json.loads(Path(cfg2['_configFile']).read_text())['adminHash']==app2.cfg['adminHash'];print('PASS password change persisted')
+        for invalid in (None, ''):
+            reject('config/password',{'newPassword':invalid,'confirm':'CHANGE'},400)
+        post('config/password',{'newPassword':'7','confirm':'CHANGE'})
+        for invalid in (None, '', 'old-password'):
+            reject('auth/login',{},403,invalid)
+        assert post('auth/login',{},'7')['ok']
+        post('config/export',{'backupPassword':'strong-backup-pass'},'7')
+        assert json.loads(Path(cfg2['_configFile']).read_text())['adminHash']==app2.cfg['adminHash']
+        print('PASS short Admin password, empty and missing value rejection, persistence and privileged request')
     finally:srv.shutdown();srv.server_close()

@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 
 from platform_runtime import fd_mount_id, mount_identity, storage_safe
 from server import atomic_json
+from nvr_features.viewer_auth import CONTAINER_AUTH, VIEWER_OVERRIDE, viewer_hash, write_hash
 
 os.umask(0o077)
 profile = os.environ['MINI_NVR_RUNTIME']
@@ -112,8 +113,10 @@ if identity:
 
 def password(role):
     value = opts.get(role+'_password','') if ha else Path('/run/secrets',role+'_password').read_text().rstrip('\r\n')
-    if not 10 <= len(value) <= 256 or '\n' in value or '\r' in value:
-        raise SystemExit('Configure a password of 10–256 characters for '+role)
+    if not isinstance(value, str) or len(value) > 256 or any(char in value for char in '\r\n\0'):
+        raise SystemExit('Configure a single-line '+role+' password of at most 256 characters')
+    if not value and (role == 'admin' or ha):
+        raise SystemExit('Configure a non-empty password for '+role)
     return value
 
 if not cfg.get('adminHash'):
@@ -125,6 +128,7 @@ if not math.isfinite(hard) or hard < 0.05:
     raise SystemExit('Invalid hard quota')
 cfg.update(recordings=str(root),mount=str(mount),mountID=identity,state=str(state),cache=str(runtime/'cache'),lock='/run/camera-backup.lock',hardGiB=hard,fresh=True)
 cfg['haDedicatedMedia'] = bool(dedicated_media)
+cfg['directWeb'] = not ha or opts.get('direct_web') is True
 try:
     cfg['recordingInode'] = root.stat().st_ino if identity and root.is_dir() and root.resolve() == root else None
 except OSError:
@@ -137,13 +141,10 @@ if hosts := webrtc_hosts():
     mtx += '\nwebrtcIPsFromInterfaces: false\nwebrtcAdditionalHosts: '+json.dumps(hosts)+'\n'
 (runtime/'mediamtx.yml').write_text(mtx)
 base = Path('nginx.conf').read_text()
-if not ha or opts.get('direct_web',False):
-    ht = subprocess.run(['htpasswd','-niB','viewer'],input=password('viewer')+'\n',text=True,capture_output=True,check=True)
-    auth = Path('/etc/nginx/.htpasswd')
-    auth.write_text(ht.stdout)
-    import grp
-    os.chown(auth,-1,grp.getgrnam('www-data').gr_gid)
-    auth.chmod(0o640)
+if cfg['directWeb']:
+    override = state / VIEWER_OVERRIDE
+    entry = override.read_bytes() if override.exists() else viewer_hash(password('viewer'))
+    write_hash(CONTAINER_AUTH, entry, live=True)
     direct = base
 else:
     direct = ''

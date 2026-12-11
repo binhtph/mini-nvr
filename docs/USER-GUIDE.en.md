@@ -38,15 +38,17 @@ RUNTIME_DIR=/opt/mini-nvr
 sudo bash fresh-install.sh --project-dir "$RUNTIME_DIR"
 ```
 
-Choose a new absolute runtime directory outside the extracted ZIP, with no spaces or symlinks. Type `FRESH`, then select an empty recording directory, a hard cap and a retention period. For a separate disk, mount it first and enter an empty directory on it. Set different viewer and Admin passwords. Skip the DVR preset if you plan to add cameras individually.
+Choose a new absolute runtime directory outside the extracted ZIP, with no spaces or symlinks. Type `FRESH`, then select an empty recording directory, a hard cap and a retention period. For a separate disk, mount it first and enter an empty directory on it. Set an Admin password. Enter a Viewer password, or leave both Viewer prompts blank for viewing without a login. Skip the DVR preset if you plan to add cameras individually.
 
 FRESH checks the runtime, ports and recording path before installing packages or creating the recording directory. The suggested quota is capped at 1 GiB on the system filesystem and 20 GiB on a separate mount. It reserves 3 GiB on the system filesystem and 2 GiB on a separate recording disk. After `FRESH` confirmation and quota validation, the installer uses APT to install `python3-paho-mqtt` if the system Python cannot import Paho. Ensure that APT can reach its repositories if the package is missing. Enable and configure MQTT Discovery after signing in as Admin. [MQTT setup](INTEGRATIONS.md) FRESH also installs Google Drive, S3 and SMB libraries. Ensure access to APT and PyPI. [Backup destinations](ARCHIVE-STORAGE.en.md)
 
-Open `http://<nvr-host>:8088` in a browser. In the browser sign-in prompt, use `viewer` and the viewer password. Select **Admin Login** in the top bar and enter the Mini NVR Admin password to make changes.
+Open `http://<nvr-host>:8088` in a browser. If you set a Viewer password, use it with the username `viewer` in the browser sign-in prompt. A blank Viewer configuration opens the viewer directly and is preserved on upgrade. Select **Admin Login** in the top bar and enter the Mini NVR Admin password to make changes.
+
+In **System → General Settings**, use **Change Viewer password** and **Save** while signed in as Admin. The Standalone Viewer can be switched to or from viewing without a login there.
 
 ### Docker Compose
 
-Extract the checksum-verified ZIP or check out the exact commit. Prepare two private files outside the checkout, each holding a different 10–256 character password. Restrict file access and replace these example paths with your own. Use the same Compose project name when restarting or upgrading.
+Extract the checksum-verified ZIP or check out the exact commit. Prepare two private files outside the checkout. The Admin password is required. An empty Viewer file keeps Basic Auth with the username `viewer` and a blank password. Restrict file access and replace these example paths with your own. A Viewer password saved in General Settings takes precedence over the initial Docker secret or Home Assistant direct-access option. Use the same Compose project name when restarting or upgrading.
 
 ```bash
 export RECORDINGS_DIR=/mnt/nvr-media/recordings
@@ -64,7 +66,7 @@ Sign in as `viewer` at `http://127.0.0.1:8088` and then choose **Admin Login**. 
 ### Home Assistant App
 
 1. In **Settings → Apps → App Store → Repositories**, add the catalog repository and refresh the store. Select **Mini NVR** and check the catalog version before selecting **Install**. [Catalog](https://github.com/binhtph/ha-addons/tree/main/mini-nvr)
-2. In the App **Configuration**, set a 10–256 character `admin_password`, a `quota_gib` appropriate for the available space, and an IANA `timezone` if needed. Keep `direct_web: false` for Ingress.
+2. In the App **Configuration**, set a nonempty `admin_password`, a `quota_gib` appropriate for the available space, and an IANA `timezone` if needed. Keep `direct_web: false` for Ingress and leave `viewer_password` unset.
 3. Select **Start**, optionally enable **Show in sidebar**, and select **Open Web UI**. Your Home Assistant session grants viewer access through Ingress. Use Mini NVR **Admin Login** to add cameras and change recording modes.
 
 The catalog and Supervisor tests are tracked per version. If the handoff version is pending in the catalog, use the candidate in an isolated lab as described in the technical guide. [Home Assistant guide](HOME-ASSISTANT.md)
