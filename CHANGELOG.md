@@ -2,6 +2,10 @@
 
 Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiểm thử và phạm vi nghiệm thu được ghi riêng theo môi trường. [TEST-RESULTS.md](TEST-RESULTS.md)
 
+## v3.2.0
+
+- **MediaMTX** — Nâng lên 1.22.1 cho Docker, Home Assistant App và Standalone cài mới. Với Standalone đang chạy, nâng MediaMTX riêng trong cửa sổ bảo trì. / Bump MediaMTX to 1.22.1 for Docker, Home Assistant App and new Standalone installs. Upgrade MediaMTX separately during maintenance on an existing Standalone host. [Triển khai / Deployment](DEPLOYMENT.md#nâng-riêng-mediamtx-trên-standalone--standalone-mediamtx-upgrade)
+
 ## v3.1.5
 
 - **Tự dọn bản sao / Automatic archive cleanup** — Lọc camera và loại clip trước khi lấy lô 100. Kiểm tra lại tuổi, quota, chế độ xóa và bảo vệ trước khi thực hiện. Tác vụ xóa cũ thiếu dấu xác nhận được xét theo chính sách tự dọn hiện tại. Xem trước và xác nhận lại yêu cầu xóa thủ công cũ. / Filter before taking the batch and recheck age, quota, deletion mode and protection at execution. Old jobs without a recorded confirmation follow the current cleanup policy. Preview and confirm those manual requests again.

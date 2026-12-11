@@ -54,6 +54,30 @@ Systemd unit, cron, compose, MediaMTX YAML và JSON runtime được tạo hoặ
 
 `resume-install.sh` chạy từ bundle release khi cài bị gián đoạn và bộ tệp runtime đã đủ. `restore-project.sh` giải mã vào staging mới để xem xét trước khi phục hồi riêng. Xem README để biết yêu cầu của từng chế độ.
 
+## Nâng riêng MediaMTX trên Standalone / Standalone MediaMTX upgrade
+
+**VI.** Từ v3.2.0, cài mới dùng MediaMTX 1.22.1. Với runtime hiện có, chạy bộ cài Mini NVR như trên rồi nâng MediaMTX trong cửa sổ bảo trì riêng. Giữ nguyên cấu hình camera, mount kho ghi và các giá trị WebRTC trong Compose override.
+
+**EN.** New Standalone installs use MediaMTX 1.22.1. On an existing runtime, run the Mini NVR installer as above and switch MediaMTX during a maintenance window. Preserve camera configuration, the recording mount and the Compose WebRTC override.
+
+1. Sao lưu Compose và override bên ngoài runtime nếu có. / Back up the Compose file and any override outside the runtime.
+2. Trong `services.mediamtx.image` của tệp Compose có hiệu lực, đổi tag sang `bluenviron/mediamtx:1.22.1`. Giữ mount và biến môi trường hiện tại. / Change the effective image tag and retain the current mounts and environment.
+3. Chạy lệnh bên dưới từ runtime đã xác minh với quyền Docker. Chỉ tạo lại container sau khi kiểm tra cấu hình đạt. / Run the commands from the verified runtime with Docker access. Recreate the container after configuration validation succeeds.
+
+```bash
+cd "$RUNTIME_DIR"
+docker compose config --images
+docker compose pull mediamtx
+docker compose run --rm --no-deps -T mediamtx --validate-conf=/mediamtx.yml
+docker compose up -d --no-deps --force-recreate mediamtx
+curl -fsS --max-time 5 http://127.0.0.1:9997/v3/info
+curl -fsS --max-time 5 http://127.0.0.1:8091/nvr/storage-health
+```
+
+**VI.** Xác nhận image có hiệu lực là `bluenviron/mediamtx:1.22.1` trước khi tạo lại container. Live và ghi hình sẽ gián đoạn trong lúc kết nối lại. Sau đó kiểm tra `v1.22.1`, `storageOK=true`, Live SD/HD, một clip REC SD và một clip EVENT HD mới. Nếu cần quay lại, phục hồi Compose đã sao lưu và tạo lại riêng MediaMTX. Snapshot của bộ cài Mini NVR và rollback image MediaMTX là hai bước riêng.
+
+**EN.** Confirm the effective image shows `bluenviron/mediamtx:1.22.1` before recreating the container. Live viewing and recording pause while sources reconnect. Verify `v1.22.1`, `storageOK=true`, SD/HD Live, a new SD recording and a new EVENT HD clip. To roll back, restore the saved Compose configuration and recreate MediaMTX. The Mini NVR installer snapshot and the MediaMTX image rollback are separate steps.
+
 ## Rollback
 
 1. Dừng nghiệm thu khi version lệch, health/Storage Guard lỗi, mất ghi hình hoặc có hồi quy nghiêm trọng. Lưu bằng chứng đã lọc rồi xác định snapshot từ đúng lần nâng cấp. Kiểm tra `paths`, marker `was-active`/`was-enabled`, trạng thái mount và `VERSION` bên trong snapshot. Snapshot của lần nâng lại HA1 lên `2.9.1` đã được xác nhận chứa `2.9.0`. [Bằng chứng snapshot HA1](TEST-RESULTS.md#kiểm-tra-chỉ-đọc-sau-khi-nâng-lại-v291)

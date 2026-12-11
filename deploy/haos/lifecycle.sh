@@ -18,8 +18,8 @@ cleanup() {
 }
 trap cleanup EXIT
 candidate=${NVR_HA_VERSION:?}
-baseline=3.0.5.2
-baseline_digest=sha256:350977b70967dba65cc4be0a3b177acc1aeea494e26e6de67b53293c18bb2de3
+baseline=3.1.5
+baseline_digest=sha256:41f4ff39715c4e290a85f9278d3ab1f33e63275cf39df4595ca17961c59063c3
 image=ghcr.io/binhtph/mini-nvr-ha
 source_ssh=25221
 target_ssh=25222
@@ -141,6 +141,11 @@ verify_image() {
   app=$(find_app "$port")
   [[ "$(guest "$port" "docker exec '$app' cat /opt/mini-nvr/VERSION")" == "$expected" ]]
   echo "PASS running App $image:$expected $expected_digest"
+  if [[ "$expected" == "$candidate" ]]; then
+    guest "$port" "docker exec '$app' curl -fsS http://127.0.0.1:9997/v3/info" |
+      jq -e '.version == "v1.22.1"' >/dev/null
+    echo 'PASS HAOS running MediaMTX v1.22.1'
+  fi
 }
 backup() {
   local port=$1 name=$2 backup_slug path
@@ -165,7 +170,7 @@ restore() {
   fi
 }
 
-curl -fsSL "https://raw.githubusercontent.com/binhtph/ha-addons/bd2f06598c749aebb912e9308f99bc90c8ad49f8/mini-nvr/config.yaml" > catalog.yaml
+curl -fsSL "https://raw.githubusercontent.com/binhtph/ha-addons/6557a0884fd5a3be7ae7c35ff14422f4b4aef0fb/mini-nvr/config.yaml" > catalog.yaml
 ip tuntap add dev "$ice_tap" mode tap
 ice_tap_added=true
 ip addr add "$ice_host/24" dev "$ice_tap"

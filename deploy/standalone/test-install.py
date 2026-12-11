@@ -30,6 +30,41 @@ def health():
     raise AssertionError("Standalone storage health did not recover")
 
 
+def running_mediamtx():
+    for _ in range(20):
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:9997/v3/info", timeout=2) as response:
+                return json.load(response)["version"]
+        except OSError:
+            time.sleep(1)
+    raise AssertionError("MediaMTX Control API did not recover")
+
+
+def exercise_mediamtx_upgrade(runtime):
+    compose_file = runtime / "docker-compose.yml"
+    original = compose_file.read_text()
+    old_tag = "bluenviron/mediamtx:1.21.4"
+    new_tag = "bluenviron/mediamtx:1.22.1"
+    assert running_mediamtx() == "v1.21.4"
+    assert original.count(old_tag) == 1
+    config = runtime / "mediamtx.yml"
+    subprocess.run(["docker", "run", "--rm", "--network", "none",
+                    "-v", f"{config}:/mediamtx.yml:ro", new_tag,
+                    "--validate-conf=/mediamtx.yml"], check=True)
+    compose = ["docker", "compose", "up", "-d", "--no-deps", "--force-recreate", "mediamtx"]
+    try:
+        compose_file.write_text(original.replace(old_tag, new_tag))
+        subprocess.run(compose, cwd=runtime, check=True)
+        assert running_mediamtx() == "v1.22.1"
+        health()
+    finally:
+        compose_file.write_text(original)
+        subprocess.run(compose, cwd=runtime, check=True)
+    assert running_mediamtx() == "v1.21.4"
+    health()
+    print("PASS Standalone existing MediaMTX configuration, deliberate upgrade to v1.22.1 and rollback to v1.21.4")
+
+
 def exercise_webrtc(source, runtime):
     def live_config():
         for _ in range(15):
@@ -228,7 +263,7 @@ def exercise_snapshots(runtime):
 if __name__ == "__main__":
     candidate = Path(__file__).resolve().parents[2]
     mode = sys.argv[1]
-    if os.geteuid() != 0 or mode not in {"candidate", "v314", "v312", "v311", "baseline", "beta3", "v291", "v294", "v295", "v296", "v297", "v298", "v299", "v2910", "v29101", "v29102", "v2911", "v2912", "v300", "v301", "v302", "v303", "v304", "v305", "v3051", "v3052"}:
+    if os.geteuid() != 0 or mode not in {"candidate", "v315", "v314", "v312", "v311", "baseline", "beta3", "v291", "v294", "v295", "v296", "v297", "v298", "v299", "v2910", "v29101", "v29102", "v2911", "v2912", "v300", "v301", "v302", "v303", "v304", "v305", "v3051", "v3052"}:
         sys.exit("Requires root on a disposable VM and a candidate or configured baseline argument")
     initial = candidate if mode == "candidate" else candidate / "baseline"
     runtime = Path(tempfile.mkdtemp(prefix="mini-nvr-install-", dir="/opt")) / "runtime"
@@ -271,6 +306,7 @@ if __name__ == "__main__":
                                  input="FRESH\n", text=True, capture_output=True, timeout=30)
         assert refused.returncode == 1 and "Existing Mini NVR" in refused.stderr and not unrelated.exists()
         print("PASS FRESH quota, cancellation, invalid quota and existing-instance refusal; confirmed install has Paho")
+        assert running_mediamtx() == "v1.22.1"
         exercise_webrtc(candidate, runtime)
         subprocess.run(["bash", candidate / "install.sh", "--project-dir", runtime], check=True)
         with urllib.request.urlopen("http://127.0.0.1:8088/", timeout=5) as response:
@@ -282,7 +318,7 @@ if __name__ == "__main__":
         (runtime / "recordings/preservation.fixture").write_bytes(secrets.token_bytes(128))
         expected = persisted(runtime)
         discovery = runtime / "config/mqtt-discovery.json"
-        mqtt_baselines = {"v314", "v312", "v311", "v294", "v295", "v296", "v297", "v298", "v299", "v2910", "v29101", "v29102", "v2911", "v2912", "v300", "v301", "v302", "v303", "v304", "v305", "v3051", "v3052"}
+        mqtt_baselines = {"v315", "v314", "v312", "v311", "v294", "v295", "v296", "v297", "v298", "v299", "v2910", "v29101", "v29102", "v2911", "v2912", "v300", "v301", "v302", "v303", "v304", "v305", "v3051", "v3052"}
         if mode in mqtt_baselines:
             discovery.write_text(json.dumps({"enabled":False, "host":"broker.example.invalid",
                                              "port":1883, "tls":False, "id":secrets.token_hex(16)}))
@@ -290,6 +326,9 @@ if __name__ == "__main__":
         subprocess.run(["bash", candidate / "install.sh", "--project-dir", runtime], check=True)
         verify(runtime, candidate)
         assert persisted(runtime) == expected
+        if mode == "v315":
+            exercise_mediamtx_upgrade(runtime)
+            assert persisted(runtime) == expected
         if mode in mqtt_baselines:
             assert discovery.read_bytes() == old_discovery
         if mode in ({"beta3", "v291"} | mqtt_baselines):

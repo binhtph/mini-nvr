@@ -1,4 +1,4 @@
-# Mini NVR v3.1.5
+# Mini NVR v3.2.0
 
 Giao diện **Soft Flat** tinh gọn khớp chuẩn bản demo trên cả 3 nền tảng (Standalone, Docker Compose, Home Assistant OS App) với **6 màn hình hợp nhất** chia làm 2 nhóm (**GIÁM SÁT / QUẢN LÝ**), đầu trang 1 hàng hiển thị tên máy chủ + phiên bản hiện tại + huy hiệu bản mới ngay bên cạnh, **3 màu nhấn** (**Đơn sắc / Xanh / Hổ phách**), Sáng/Tối/Hệ thống, hộp thoại modal thay cho các khối xổ xuống rườm rà, thanh **TÀI NGUYÊN** **Xanh/Vàng/Đỏ** ở chân sidebar (tự chuyển xuống dưới khi thu gọn sidebar hoặc trên mobile kèm thanh 6 tab cố định dưới đáy), cùng hiệu ứng phản hồi nhấn nút; giữ nguyên 100% tính năng ghi hình, phát lại, sự kiện và sao lưu nhiều đích.
 
@@ -82,11 +82,11 @@ systemctl is-active mini-nvr cron
 
 Installed HTML: `$BASE/webui/html/index.html` (source: `web/index.html`). Nếu không có sensor, kiểm tra `for z in /sys/class/thermal/thermal_zone*; do echo "$z"; cat "$z/type" "$z/temp" 2>/dev/null; done`. Giá trị sysfs thường là milli°C. Không đổi quyền /sys hoặc ghi vào sensor. Rollback: `sudo bash /home/binh/mini-nvr/backend/rollback.sh` (xem snapshot thực tế).
 
-## Cơ chế Reconnect (MediaMTX 1.21.4)
+## Cơ chế Reconnect
 
 POST `/nvr/cameras/reconnect` với Admin cookie, X-NVR-Action và Origin check hiện có, path allowlist `camNN`/`camNNhd` tồn tại và không archive, confirm `RECONNECT <path>`. Dùng maintenance lock và mode lock; cooldown 20s, kiểm tra storage/mount cho path đang ghi. Không chạy shell tùy ý, không sửa URL hoặc codec. Dựa trên source MediaMTX 1.21.4 `internal/core/path_manager.go` (`pathConfCanBeUpdated`, `doReloadConf`): đổi `sourceOnDemandCloseAfter` tạm thời rồi khôi phục giá trị gốc bằng hai PATCH đúng path. Không thay đổi `record`, `sourceOnDemand` hoặc settings/mode của Mini NVR. Hai lần reload cấu hình có thể làm stream được chọn ngắt/reconnect hai lần; live, audio relay hoặc bản ghi event có thể gián đoạn ngắn. Các camera khác không chủ động reset; nghiệm thu trên HA1 để xác minh. Không dùng khi đang có upgrade/restart; không tự reconnect định kỳ. Mode lock được nhả trước khi chờ online. FFmpeg detector hiện có tự reconnect theo logic cũ; không thêm worker. Không đảm bảo mọi lỗi HLS được sửa bằng reconnect.
 
-UI chỉ thông báo `online` khi API cho thấy phiên mới online; `ondemand` khi cấu hình đã khôi phục nhưng chưa thấy phiên mới trên path OnDemand (mở Live View); `unverified` khi chưa xác nhận phiên mới. Không đồng nghĩa HLS/recorder đã hoạt động. Nếu PATCH/restore mất phản hồi, không tự retry; xem Backend log và kiểm tra path qua SSH. Có thể còn giá trị close timeout tạm thời nếu restore thất bại; `record`/`sourceOnDemand` không bị thao tác này sửa. Không xóa bản ghi. Không đổi MediaMTX image/firmware. Thiết kế dựa trên 1.21.4; chưa kiểm thử hành vi trên phiên bản MediaMTX khác.
+UI chỉ thông báo `online` khi API cho thấy phiên mới online; `ondemand` khi cấu hình đã khôi phục nhưng chưa thấy phiên mới trên path OnDemand (mở Live View); `unverified` khi chưa xác nhận phiên mới. Không đồng nghĩa HLS/recorder đã hoạt động. Nếu PATCH/restore mất phản hồi, không tự retry; xem Backend log và kiểm tra path qua SSH. Có thể còn giá trị close timeout tạm thời nếu restore thất bại; `record`/`sourceOnDemand` không bị thao tác này sửa. Không xóa bản ghi. Không đổi MediaMTX image/firmware. Cơ chế được thiết kế từ MediaMTX 1.21.4. Xem kết quả hồi quy của phiên bản đi kèm ở [TEST-RESULTS.md](TEST-RESULTS.md).
 
 Nghiệm thu: khi CAM10 đang hoạt động, lưu ý khoảng gián đoạn; chọn Reconnect SD, xác minh `cam10` mới online, HLS xem được, Recording Mode vẫn EVENT_SD, software motion worker reconnect, tạo motion và kiểm tra file Playback. Sau đó thử HD; xác minh các camera còn lại không có path reset. Nếu lỗi timestamp quay lại, dùng Logs shortcut và lưu báo cáo, không restart hàng loạt. Kiểm tra nhiệt độ thực tế và không nhầm sensor SoC với CPU. Kiểm tra Safari/iPhone riêng.
 

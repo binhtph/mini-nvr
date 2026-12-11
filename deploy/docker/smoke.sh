@@ -26,7 +26,7 @@ with urlopen("http://127.0.0.1:8091/nvr/system/services", timeout=5) as response
 with urlopen("http://127.0.0.1:9997/v3/info", timeout=5) as response:
     mtx = json.load(response)
 assert services["backendVersion"] == Path("/opt/mini-nvr/VERSION").read_text().strip()
-assert services["mediamtxVersion"] == mtx["version"]
+assert services["mediamtxVersion"] == mtx["version"] == "v1.22.1"
 print("PASS Docker service versions from running Backend and MediaMTX")
 '
 check_viewer() {
