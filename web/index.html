@@ -5,7 +5,7 @@
     <button aria-controls="nav" aria-expanded="true" aria-label="Thu gọn / mở menu" class="icon-btn" id="uiNavToggle" title="Thu gọn menu" type="button"><svg aria-hidden="true" class="ui-icon" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" viewbox="0 0 24 24"><rect height="16" rx="2" width="18" x="3" y="4"></rect><path d="M9 4v16"></path></svg></button>
     <span class="wordmark">mini nvr</span>
     <span class="host-pill" id="host">—</span>
-    <span class="ver-tag" id="releaseVersion">3.1.1</span>
+    <span class="ver-tag" id="releaseVersion">3.1.2</span>
   </div>
   <div class="headstatus">
     <div class="ui-swatches" id="uiSwatches" role="group" aria-label="Màu nhấn"><button type="button" class="swatch-btn" data-accent-choice="mono" aria-pressed="true" aria-label="Đơn sắc" title="Đơn sắc"><span class="swatch-dot" data-dot="mono"></span></button><button type="button" class="swatch-btn" data-accent-choice="blue" aria-pressed="false" aria-label="Xanh" title="Xanh"><span class="swatch-dot" data-dot="blue"></span></button><button type="button" class="swatch-btn" data-accent-choice="amber" aria-pressed="false" aria-label="Hổ phách" title="Hổ phách"><span class="swatch-dot" data-dot="amber"></span></button></div>
@@ -27,15 +27,19 @@
     <button aria-label="Tích hợp" data-tab="integrations" title="Tích hợp"><svg aria-hidden="true" class="ui-icon" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" viewbox="0 0 24 24"><path d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8z"></path></svg><span class="nav-label">Tích hợp</span></button>
     <button aria-label="Hệ thống" data-tab="system" title="Hệ thống"><svg aria-hidden="true" class="ui-icon" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" viewbox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"></path></svg><span class="nav-label">Hệ thống</span></button>
     <div class="sb-footer" id="sbFooter">
-      <div class="sb-stats-head">
+      <button type="button" class="resource-shortcut sb-stats-head" data-resource-tab="cameras" aria-describedby="summaryOnline" title="Mở cấu hình camera" aria-label="Mở cấu hình camera">
         <span class="sb-stats-cap">CAMERAS</span>
         <span class="sb-cams" data-metric="camera" data-tone="unknown" title="Cameras online"><strong id="summaryOnline">—</strong></span>
-      </div>
+      </button>
       <div class="sb-stats">
-        <div class="sb-stat" data-metric="cpu" data-tone="unknown"><div class="sb-stat-top"><label class="sb-stat-label">CPU</label><strong class="sb-stat-val" id="summaryCpu">—</strong></div><div class="sb-meter"><i id="cpuBar"></i></div></div>
-        <div class="sb-stat" data-metric="ram" data-tone="unknown"><div class="sb-stat-top"><label class="sb-stat-label">RAM</label><strong class="sb-stat-val" id="summaryRam">—</strong></div><div class="sb-meter"><i id="ramBar"></i></div></div>
-        <div class="sb-stat" data-metric="temperature" data-tone="unknown" title="Nhiệt độ CPU · cảnh báo ≥70°C, cao ≥80°C"><div class="sb-stat-top"><label class="sb-stat-label" id="tempLabel">Nhiệt độ</label><strong class="sb-stat-val" id="summaryTemp">—</strong></div><div class="sb-meter"><i id="tempBar"></i></div></div>
-        <div class="sb-stat" data-metric="storage" data-tone="unknown"><div class="sb-stat-top"><label class="sb-stat-label">Lưu trữ</label><strong class="sb-stat-val" id="summaryStorage">—</strong></div><div class="sb-meter"><i id="storeBar"></i></div></div>
+        <button type="button" class="resource-shortcut sb-host-stats" data-resource-tab="system" aria-describedby="sbCpuMetric sbRamMetric sbTempMetric" title="Mở tổng quan hệ thống" aria-label="Mở tổng quan hệ thống">
+          <span class="sb-stat" data-metric="cpu" id="sbCpuMetric" data-tone="unknown"><span class="sb-stat-top"><span class="sb-stat-label">CPU</span><strong class="sb-stat-val" id="summaryCpu">—</strong></span><span class="sb-meter"><i id="cpuBar"></i></span></span>
+          <span class="sb-stat" data-metric="ram" id="sbRamMetric" data-tone="unknown"><span class="sb-stat-top"><span class="sb-stat-label">RAM</span><strong class="sb-stat-val" id="summaryRam">—</strong></span><span class="sb-meter"><i id="ramBar"></i></span></span>
+          <span class="sb-stat" data-metric="temperature" id="sbTempMetric" data-tone="unknown" title="Nhiệt độ CPU · cảnh báo ≥70°C, cao ≥80°C"><span class="sb-stat-top"><span class="sb-stat-label" id="tempLabel">Nhiệt độ</span><strong class="sb-stat-val" id="summaryTemp">—</strong></span><span class="sb-meter"><i id="tempBar"></i></span></span>
+        </button>
+        <button type="button" class="resource-shortcut" data-resource-tab="storage" aria-describedby="sbStorageMetric" title="Mở ổ ghi" aria-label="Mở ổ ghi">
+          <span class="sb-stat" data-metric="storage" id="sbStorageMetric" data-tone="unknown"><span class="sb-stat-top"><span class="sb-stat-label">Lưu trữ</span><strong class="sb-stat-val" id="summaryStorage">—</strong></span><span class="sb-meter"><i id="storeBar"></i></span></span>
+        </button>
       </div>
       <div class="sb-conn"><span class="sb-dot" id="sbConnDot"></span><span class="sb-conn-text" id="sbConnText">Đang kết nối</span></div>
       <div class="sb-clock" id="clock"></div>
@@ -76,7 +80,7 @@
             <select id="liveFilter" aria-label="Lọc camera"><option value="all">Tất cả</option><option value="online">Online</option><option value="record">Recording enabled</option><option value="event">Event mode</option><option value="motion">Event / Post</option><option value="audio">Có audio (đã phát hiện)</option><option value="error">Fallback / Offline</option></select>
             <button type="button" class="icon-btn" id="liveFilterMoreBtn" aria-expanded="false" aria-controls="liveFilterPopover" title="Bộ lọc nâng cao" aria-label="Bộ lọc nâng cao"><svg aria-hidden="true" class="ui-icon i-sm" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/></svg></button>
             <div class="popover-panel" id="liveFilterPopover" hidden>
-              <div class="controls"><label>Nguồn Event<select id="liveSource"><option value="all">All sources</option><option value="none">Không gán nguồn</option></select></label><label>Sắp xếp<select id="liveGroup"><option value="id">Camera ID</option><option value="source">Theo nguồn Event</option></select></label><label class="live-tile-info-toggle"><input id="liveTileInfo" type="checkbox" role="switch" checked>Hiện thông tin camera</label><button id="applyLiveFilter" class="primary">Áp dụng</button></div>
+              <div class="controls"><label>Nguồn Event<select id="liveSource"><option value="all">All sources</option><option value="none">Không gán nguồn</option></select></label><label>Sắp xếp<select id="liveGroup"><option value="id">Camera ID</option><option value="source">Theo nguồn Event</option></select></label><label class="live-tile-toggle"><input id="liveTileInfo" type="checkbox" role="switch" checked>Hiện thông tin camera</label><label class="live-tile-toggle"><input id="liveTileActions" type="checkbox" role="switch" checked>Hiện nút điều khiển camera</label><button id="applyLiveFilter" class="primary">Áp dụng</button></div>
             </div>
           </div>
           <div id="livePager" hidden><button id="livePrev" title="Trang trước" aria-label="Trang trước">‹</button><span id="livePageInfo"></span><button id="liveNext" title="Trang sau" aria-label="Trang sau">›</button></div>
@@ -186,7 +190,7 @@
     <!-- 3. CAMERA & GHI HÌNH -->
     <section class="tab" hidden="" id="cameras">
       <div class="page-head">
-        <h2 class="page-title">Camera &amp; Ghi hình</h2>
+        <h2 class="page-title" tabindex="-1">Camera &amp; Ghi hình</h2>
       </div>
       <div class="subtabs" data-subtab="cameras" role="group" aria-label="Camera &amp; Ghi hình">
         <button type="button" class="active" data-sub="cam-list" aria-pressed="true">Camera</button>
@@ -230,7 +234,7 @@
     <section class="tab" hidden="" id="storage">
       <div class="page-head">
         <div>
-          <h2 class="page-title">Lưu trữ &amp; Sao lưu</h2>
+          <h2 class="page-title" tabindex="-1">Lưu trữ &amp; Sao lưu</h2>
           <p class="page-meta" id="storageMeta">—</p>
         </div>
       </div>
@@ -330,7 +334,7 @@
     <section class="tab" hidden="" id="system">
       <div class="page-head">
         <div>
-          <h2 class="page-title">Hệ thống</h2>
+          <h2 class="page-title" tabindex="-1">Hệ thống</h2>
           <p class="page-meta" id="systemMeta">—</p>
         </div>
       </div>
@@ -371,21 +375,29 @@
           <fieldset class="ui-typography" id="uiTypography"><legend>Font chữ &amp; Cỡ chữ</legend></fieldset>
           <div class="form-row"><label for="globalAspect">Tỷ lệ khung hình mặc định</label><div class="toolbar-group"><select id="globalAspect"><option value="auto">Original / Auto</option><option value="16:9">Force 16:9</option><option value="4:3">Force 4:3</option><option value="crop">Crop / Cover</option></select><span class="muted" id="displayCurrent"></span></div></div>
           <div class="form-row"><span>Mặc định Live</span><div class="toolbar-group"><select id="defaultLayout" aria-label="Số ô"><option>1</option><option>4</option><option>9</option><option>12</option></select><select id="defaultQuality" aria-label="Stream"><option value="sd">SD</option><option value="hd">HD</option></select><select id="defaultProtocol" aria-label="Smart Live"><option value="default">Auto (platform)</option><option value="auto">Auto</option><option value="rtc">WebRTC</option><option value="hls">HLS</option></select></div></div>
-          <div class="form-row"><label for="newAdminPassword">Đổi mật khẩu Admin</label><div class="toolbar-group"><input autocomplete="new-password" id="newAdminPassword" maxlength="256" minlength="10" placeholder="Mật khẩu mới (≥ 10 ký tự)" type="password"/><input autocomplete="new-password" id="confirmAdminPassword" maxlength="256" minlength="10" placeholder="Nhập lại" type="password"/><button class="primary" id="changeAdmin">Lưu</button></div></div>
-          <div class="form-row"><span>Sao lưu cấu hình mã hóa</span><div class="toolbar-group"><input autocomplete="new-password" id="backupPassword" maxlength="256" minlength="12" placeholder="Mật khẩu mã hóa (≥ 12 ký tự)" type="password"/><button id="exportConfig"><svg aria-hidden="true" class="ui-icon i-sm" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>Xuất backup</button><input accept=".json,.nvrbackup" id="importFile" type="file" aria-label="Chọn file backup" hidden=""/><button id="importConfig"><svg aria-hidden="true" class="ui-icon i-sm" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>Nhập backup</button></div></div>
+          <div class="form-row"><label for="newAdminPassword">Đổi mật khẩu Admin</label><div class="toolbar-group"><input autocomplete="new-password" id="newAdminPassword" maxlength="256" placeholder="Mật khẩu mới" type="password"/><input autocomplete="new-password" id="confirmAdminPassword" maxlength="256" placeholder="Nhập lại" type="password"/><button class="primary" id="changeAdmin">Lưu</button></div></div>
+          <div class="form-row" id="viewerPasswordSettings" hidden><label for="newViewerPassword">Đổi mật khẩu Viewer</label><div class="toolbar-group"><input autocomplete="new-password" id="newViewerPassword" maxlength="72" placeholder="Mật khẩu mới" type="password"/><button id="changeViewer">Lưu</button></div></div>
+          <div class="form-row"><span>Sao lưu cấu hình</span><div class="toolbar-group"><input autocomplete="new-password" id="backupPassword" maxlength="256" minlength="12" title="Mật khẩu mã hóa (tùy chọn)" aria-label="Mật khẩu mã hóa (tùy chọn)" placeholder="Mật khẩu mã hóa (tùy chọn)" type="password"/><button id="exportConfig"><svg aria-hidden="true" class="ui-icon i-sm" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>Xuất backup</button><input accept=".json,.nvrbackup" id="importFile" type="file" aria-label="Chọn file backup" hidden=""/><button id="importConfig"><svg aria-hidden="true" class="ui-icon i-sm" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>Nhập backup</button></div></div>
         </div>
       </div>
     </section>
 
     <!-- Bottom Resource Strip (visible on mobile <=720px and when desktop sidebar collapsed) -->
     <section class="mobile-stats" id="mobileStats" aria-label="Tài nguyên">
-      <div class="m-stat" data-m-metric="cpu" data-tone="unknown"><div class="m-stat-top"><span>CPU</span><strong id="mCpuVal">—</strong></div><div class="sb-meter"><i id="mCpuBar"></i></div></div>
-      <div class="m-stat" data-m-metric="ram" data-tone="unknown"><div class="m-stat-top"><span>RAM</span><strong id="mRamVal">—</strong></div><div class="sb-meter"><i id="mRamBar"></i></div></div>
-      <div class="m-stat" data-m-metric="temperature" data-tone="unknown"><div class="m-stat-top"><span id="mTempLabel">Nhiệt độ</span><strong id="mTempVal">—</strong></div><div class="sb-meter"><i id="mTempBar"></i></div></div>
-      <div class="m-stat" data-m-metric="storage" data-tone="unknown"><div class="m-stat-top"><span>Lưu trữ</span><strong id="mStoreVal">—</strong></div><div class="sb-meter"><i id="mStoreBar"></i></div></div>
+      <button type="button" class="resource-shortcut" data-resource-tab="cameras" aria-describedby="mCamsVal" title="Mở cấu hình camera" aria-label="Mở cấu hình camera">
+        <span class="m-stat"><span class="m-stat-top"><span>CAMERAS</span><span class="sb-cams" data-m-metric="camera" data-tone="unknown" title="Cameras online"><strong id="mCamsVal">—</strong></span></span></span>
+      </button>
+      <button type="button" class="resource-shortcut m-host-stats" data-resource-tab="system" aria-describedby="mCpuMetric mRamMetric mTempMetric" title="Mở tổng quan hệ thống" aria-label="Mở tổng quan hệ thống">
+        <span class="m-stat" data-m-metric="cpu" id="mCpuMetric" data-tone="unknown"><span class="m-stat-top"><span>CPU</span><strong id="mCpuVal">—</strong></span><span class="sb-meter"><i id="mCpuBar"></i></span></span>
+        <span class="m-stat" data-m-metric="ram" id="mRamMetric" data-tone="unknown"><span class="m-stat-top"><span>RAM</span><strong id="mRamVal">—</strong></span><span class="sb-meter"><i id="mRamBar"></i></span></span>
+        <span class="m-stat" data-m-metric="temperature" id="mTempMetric" data-tone="unknown"><span class="m-stat-top"><span id="mTempLabel">Nhiệt độ</span><strong id="mTempVal">—</strong></span><span class="sb-meter"><i id="mTempBar"></i></span></span>
+      </button>
+      <button type="button" class="resource-shortcut" data-resource-tab="storage" aria-describedby="mStorageMetric" title="Mở ổ ghi" aria-label="Mở ổ ghi">
+        <span class="m-stat" data-m-metric="storage" id="mStorageMetric" data-tone="unknown"><span class="m-stat-top"><span>Lưu trữ</span><strong id="mStoreVal">—</strong></span><span class="sb-meter"><i id="mStoreBar"></i></span></span>
+      </button>
     </section>
 
-    <footer class="sr-only"><span class="pill" id="apiState">Đang kết nối</span> · Mini NVR <span id="footerVersion">3.1.1</span> · Recording Engine 2.7.3.1 · GMT+7 · LAN/VPN only</footer>
+    <footer class="sr-only"><span class="pill" id="apiState">Đang kết nối</span> · Mini NVR <span id="footerVersion">3.1.2</span> · Recording Engine 2.7.3.1 · GMT+7 · LAN/VPN only</footer>
   </main>
 </div>
 

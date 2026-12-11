@@ -1,4 +1,4 @@
-# Mini NVR v3.1.1
+# Mini NVR v3.1.2
 
 Giao diện **Soft Flat** tinh gọn khớp chuẩn bản demo trên cả 3 nền tảng (Standalone, Docker Compose, Home Assistant OS App) với **6 màn hình hợp nhất** chia làm 2 nhóm (**GIÁM SÁT / QUẢN LÝ**), đầu trang 1 hàng hiển thị tên máy chủ + phiên bản hiện tại + huy hiệu bản mới ngay bên cạnh, **3 màu nhấn** (**Đơn sắc / Xanh / Hổ phách**), Sáng/Tối/Hệ thống, hộp thoại modal thay cho các khối xổ xuống rườm rà, thanh **TÀI NGUYÊN** **Xanh/Vàng/Đỏ** ở chân sidebar (tự chuyển xuống dưới khi thu gọn sidebar hoặc trên mobile kèm thanh 6 tab cố định dưới đáy), cùng hiệu ứng phản hồi nhấn nút; giữ nguyên 100% tính năng ghi hình, phát lại, sự kiện và sao lưu nhiều đích.
 
@@ -289,7 +289,7 @@ Passwords are distinct:
 | Mini NVR Admin | Management functions, PBKDF2 hash, session 30 min idle / 8 h absolute |
 | RTSP camera/DVR | Video stream credentials in registry |
 | ISAPI per source | DVR/camera account that can read events (not Hik-Connect cloud password) |
-| Backup password | Encrypt `.nvrbackup`, minimum 12 characters; age passphrase/key is separate |
+| Backup password | Optional for Web UI `.nvrbackup`. Enter at least 12 characters to encrypt, or confirm an unencrypted download. The age passphrase/key is separate. |
 
 Root-owned project/config/backups (0700), JSON and `.env` (0600). RTSP/ISAPI credentials are readable by root at rest; never publish runtime, backups or credentials to GitHub. Viewer status does not return passwords or ISAPI URL. Admin source details omit passwords. Blank password on edit retains existing only if origin/user unchanged. Admin session expires on backend restart or password change. Source config is `config/event-source-<id>.json`; original single v2.7 uses `config/event-source.json` with ID `legacy`, recognized automatically. Event histories use corresponding `event-history*.json` files.
 
@@ -329,7 +329,7 @@ cd /tmp/mini-nvr-273/mini-nvr
 bash fresh-install.sh --project-dir /home/binh/mini-nvr
 ```
 
-Fresh prompts: type `FRESH`, recording directory `/mnt/sdcard/recordings` (must be empty), hard cap `20` GiB (default on external disk min(20, available−2 GiB), on root 1 GiB), maximum age `48h` (external default; root 30m), viewer password, optional 8-channel Hikvision preset (channels 1–7,9), admin password 10–256 characters. Choose preset **N** when restoring backup. Portable default project path `/opt/mini-nvr` if not specified. Fresh refuses existing same-name containers, service/cron, legacy state or nonempty runtime directory; it no longer automatically replaces other instances. Use upgrade/resume or deliberate uninstall of old instance instead. No recordings deleted by installer.
+Fresh prompts: type `FRESH`, recording directory `/mnt/sdcard/recordings` (must be empty), hard cap `20` GiB (default on external disk min(20, available−2 GiB), on root 1 GiB), maximum age `48h` (external default; root 30m), viewer password, optional 8-channel Hikvision preset (channels 1–7,9), a required Admin password. Leave both Viewer prompts blank to allow viewing without a login. Choose preset **N** when restoring backup. Portable default project path `/opt/mini-nvr` if not specified. Fresh refuses existing same-name containers, service/cron, legacy state or nonempty runtime directory; it no longer automatically replaces other instances. Use upgrade/resume or deliberate uninstall of old instance instead. No recordings deleted by installer.
 
 Installer creates compose/YAML, `.env`, registry/config, cron guard, Nginx Basic Auth and backend unit. MediaMTX images pulled via Docker. External mount must be correct and pre-mounted; `.storage-mount` records mountpoint. Configure sources and recording modes manually after fresh install; no automatic Motion Detection changes on DVR.
 

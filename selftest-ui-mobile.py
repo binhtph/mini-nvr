@@ -61,6 +61,42 @@ def live_action_boxes(page, width):
     return boxes
 
 
+def check_resource_navigation(page, resource, touch=False):
+    expect(resource.get_by_role('button')).to_have_count(3)
+    camera = resource.get_by_role('button', name='Open camera settings')
+    system = resource.get_by_role('button', name='Open system overview')
+    disk = resource.get_by_role('button', name='Open recording disk')
+    expect(camera).to_have_accessible_description('10/10')
+
+    page.locator('button[data-tab="cameras"]').click()
+    page.locator('[data-sub="cam-events"]').click()
+    if touch:
+        camera.tap()
+    else:
+        camera.press('Enter')
+    expect(page.locator('#cameras [data-subpanel="cam-list"]')).to_be_visible()
+    expect(page.locator('#cameras .page-title')).to_be_focused()
+
+    for metric in ('cpu', 'ram', 'temperature'):
+        page.locator('button[data-tab="system"]').click()
+        page.locator('#systemLogsView').click()
+        row = system.locator(f'[data-metric="{metric}"], [data-m-metric="{metric}"]')
+        if touch:
+            row.tap()
+        else:
+            row.click()
+        expect(page.locator('#systemOverview')).to_have_attribute('aria-pressed', 'true')
+        expect(page.locator('#hostDetails')).to_be_visible()
+        expect(page.locator('#system .page-title')).to_be_focused()
+
+    page.locator('button[data-tab="storage"]').click()
+    page.locator('[data-sub="st-backup"]').click()
+    disk.press('Space')
+    expect(page.locator('#storage [data-subpanel="st-overview"]')).to_be_visible()
+    expect(page.locator('#storage .page-title')).to_be_focused()
+    page.wait_for_function('window.scrollY === 0')
+
+
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM", "/usr/bin/chromium"),
                                  args=["--no-sandbox", "--autoplay-policy=no-user-gesture-required"])
@@ -109,7 +145,9 @@ with sync_playwright() as pw:
             popup = page.locator('#liveFilterPopover').bounding_box()
             assert popup['x'] >= 0 and popup['x'] + popup['width'] <= width, popup
             show_info = page.get_by_role('switch',name='Hiện thông tin camera')
+            show_actions = page.get_by_role('switch', name='Hiện nút điều khiển camera')
             expect(show_info).to_be_checked()
+            expect(show_actions).to_be_checked()
             show_info.press('Space')
             expect(overlay).to_be_hidden()
             expect(flags).to_be_hidden()
@@ -132,21 +170,37 @@ with sync_playwright() as pw:
                 page.wait_for_function('document.fullscreenElement?.id === "liveGrid"')
                 expect(flags).to_be_hidden()
                 page.evaluate('document.exitFullscreen()')
+            visible_actions = page.locator('#liveGrid .tilehead > :is(button, .stream-actions):visible')
+            page.locator('#liveFilterMoreBtn').click()
+            show_actions.press('Space')
+            page.keyboard.press('Escape')
+            page.locator('#liveGrid .tile').first.hover()
+            expect(visible_actions).to_have_count(0)
+            page.wait_for_function("document.querySelector('.tile iframe').contentDocument.querySelector('video')===originalVideo && originalVideo.currentTime>overlayChangeTime+.2")
             page.reload()
             page.wait_for_function("document.querySelector('.tile iframe')?.contentDocument?.querySelector('video')?.currentTime > .2")
             expect(overlay).to_be_hidden()
             expect(flags).to_be_hidden()
+            expect(visible_actions).to_have_count(0)
             page.locator('#liveFilterMoreBtn').click()
             expect(show_info).not_to_be_checked()
+            expect(show_actions).not_to_be_checked()
             show_info.press('Space')
-            page.keyboard.press('Escape')
             expect(overlay).to_be_visible()
             expect(flags).to_be_visible()
+            expect(visible_actions).to_have_count(0)
+            show_actions.press('Space')
+            page.keyboard.press('Escape')
+            assert live_action_boxes(page, width) == actions_with_info
             if width in (390, 1440):
                 page.locator("button[data-layout='9']").click()
                 page.wait_for_function("document.querySelectorAll('#liveGrid iframe').length > 1")
                 actions_with_info = live_action_boxes(page, width)
                 page.locator('#liveFilterMoreBtn').click()
+                show_actions.press('Space')
+                expect(flags).to_be_visible()
+                expect(visible_actions).to_have_count(0)
+                show_actions.press('Space')
                 show_info.press('Space')
                 page.keyboard.press('Escape')
                 expect(flags).to_be_hidden()
@@ -171,6 +225,9 @@ with sync_playwright() as pw:
             page.evaluate("window.playing=document.querySelector('.tile iframe').contentDocument.querySelector('video');window.start=playing.currentTime")
             page.locator("#uiLanguage").press("Enter")
             expect(page.get_by_role("heading", name="Live View")).to_be_visible()
+            page.locator('#liveFilterMoreBtn').click()
+            expect(page.get_by_role('switch', name='Show camera controls')).to_be_checked()
+            page.keyboard.press('Escape')
             page.locator("#uiThemeButton").click()
             page.locator('[data-theme-choice=dark]').click()
             page.set_viewport_size({"width":width+1,"height":height})
@@ -227,5 +284,15 @@ with sync_playwright() as pw:
             page.locator('[data-subtab=storage] [data-sub=st-backup]').click()
             page.reload()
             expect(page.locator('#storage [data-subpanel=st-backup]')).to_be_visible()
+        if not baseline:
+            resources = page.locator('#mobileStats' if width <= 720 else '#sbFooter')
+            check_resource_navigation(page, resources, touch=width == 390)
+            if width == 1440:
+                page.locator('#uiNavToggle').click()
+                expect(page.locator('#sbFooter [data-resource-tab="cameras"]')).to_be_hidden()
+                check_resource_navigation(page, page.locator('#mobileStats'))
+                page.locator('#uiLanguage').click()
+                for label in ('Mở cấu hình camera', 'Mở tổng quan hệ thống', 'Mở ổ ghi'):
+                    expect(page.locator('#mobileStats').get_by_role('button', name=label)).to_be_visible()
         page.close()
     browser.close()

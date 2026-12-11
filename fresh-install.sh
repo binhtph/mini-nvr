@@ -160,8 +160,11 @@ EOF
 install -m 644 "$SRC/nginx.conf" "$WEB/nginx.conf"
 # Temporary page before the backend installation; still behind Basic Auth.
 printf '<!doctype html><title>Mini NVR</title><p>Installation in progress</p>\n' > "$WEB/html/index.html"; chmod 644 "$WEB/html/index.html"
-echo 'Set Web UI login password for viewer:'
+echo 'Set Web UI login password for viewer. Leave both prompts blank for viewing without a login.'
 htpasswd -c -m "$WEB/.htpasswd" viewer
+if htpasswd -vb "$WEB/.htpasswd" viewer '' >/dev/null 2>&1; then
+  sed -i 's/^    auth_basic "Camera Backup";$/    auth_basic off; # mini-nvr: open-viewer/' "$WEB/nginx.conf"
+fi
 chmod 644 "$WEB/.htpasswd"
 # Optional preset: credentials never echoed or placed on shell command line.
 read -rp 'Configure Hikvision 8-camera preset (channels 1-7,9)? [y/N]: ' preset

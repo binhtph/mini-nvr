@@ -54,6 +54,13 @@ with request(prefix+'/nvr/auth/login',{'adminPassword':password}) as response:
     authenticated={'Cookie':f'{session.key}={session.value}'}
 with request(prefix+'/nvr/auth/status',{},authenticated) as response:
     assert json.load(response)['active'] is True
+with request(prefix+'/nvr/system/services') as response:
+    assert json.load(response)['viewerPasswordEditable'] is False
+try:
+    request(prefix+'/nvr/config/viewer-password',{'newPassword':'fixture'},authenticated)
+    raise AssertionError('Ingress-only Viewer password change accepted')
+except HTTPError as error:
+    assert error.code==409
 with request(prefix+'/nvr/auth/logout',{},authenticated) as response:
     cleared=SimpleCookie()
     cleared.load(response.headers['Set-Cookie'])

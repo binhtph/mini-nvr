@@ -9,12 +9,24 @@ with sync_playwright() as p:
     b=p.chromium.launch(executable_path=os.environ.get('CHROMIUM','/usr/bin/chromium'),headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
     page=b.new_page(viewport={'width':1440,'height':900});page.set_default_timeout(10000);errs=[];page.on('pageerror',lambda e:errs.append(str(e)))
     html=Path('web/index.html').read_text().replace('<script defer src="/nvr.js"></script>','').replace('<link rel="stylesheet" href="/nvr.css">','')
-    page.set_content(html);page.add_style_tag(content=Path('web/nvr.css').read_text());page.evaluate('''data=>{window.fixture=data;window.job={state:'idle'};window.calls=[];window.down=0;window.mtxVersion="v1.21.4";window.jobReads=0;window.session=false;window.loginAttempts=0;window.acknowledgements=0;window.rejectAction=false;window.fetch=async(url,opts={})=>{
+    page.set_content(html);page.add_style_tag(content=Path('web/nvr.css').read_text());page.evaluate('''data=>{window.fixture=data;window.job={state:'idle'};window.calls=[];window.down=0;window.viewerEditable=true;window.viewerWrites=[];window.backupWrites=[];window.mtxVersion="v1.21.4";window.jobReads=0;window.session=false;window.loginAttempts=0;window.acknowledgements=0;window.rejectAction=false;window.fetch=async(url,opts={})=>{
         const reply=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json'}});
         if(url==='/nvr/status')return reply(window.fixture);
         if(url==='/nvr/auth/status')return reply({active:window.session});
         if(url==='/nvr/auth/login'){window.loginAttempts++;window.session=true;return reply({ok:true});}
-        if(url==='/nvr/system/services'){if(window.down>0){window.down--;return reply({},502);}if(window.job.state==='queued'&&++window.jobReads>=2)window.job={...window.job,state:'succeeded',updated:Date.now()/1000-20,message:'Mock recovery confirmed'};return reply({...window.job,backendVersion:"3.1.7",mediamtxVersion:window.mtxVersion});}
+        if(url==='/nvr/system/services'){if(window.down>0){window.down--;return reply({},502);}if(window.job.state==='queued'&&++window.jobReads>=2)window.job={...window.job,state:'succeeded',updated:Date.now()/1000-20,message:'Mock recovery confirmed'};return reply({...window.job,backendVersion:"3.1.7",mediamtxVersion:window.mtxVersion,viewerPasswordEditable:window.viewerEditable});}
+        if(url==='/nvr/config/export'){
+            window.backupWrites.push(JSON.parse(opts.body));
+            return reply({format:'mini-nvr-unencrypted-v1',data:{version:2}});
+        }
+        if(url==='/nvr/config/import'){
+            window.backupWrites.push(JSON.parse(opts.body));
+            return reply({count:0});
+        }
+        if(url==='/nvr/config/viewer-password'){
+            window.viewerWrites.push(JSON.parse(opts.body));
+            return reply({ok:true});
+        }
         if(url==='/nvr/system/maintenance/acknowledge'){
             const body=JSON.parse(opts.body);
             if(body.id!==window.job.id||body.confirm!=='ACKNOWLEDGE MAINTENANCE')return reply({},409);
@@ -72,4 +84,30 @@ with sync_playwright() as p:
     page.wait_for_function('acknowledgements===1 && !document.getElementById("restartMediaMTX").disabled')
     assert page.evaluate('calls.length')==1
     print('PASS server-clock cooldown and App unlock without an extra restart request')
+    page.locator('#systemSettings').click()
+    assert page.locator('#viewerPasswordSettings input[type="password"]').count()==1
+    attempts=page.evaluate('window.loginAttempts')
+    page.locator('#newViewerPassword').fill('7')
+    page.locator('#changeViewer').click()
+    page.wait_for_function('viewerWrites.length===1 && document.getElementById("newViewerPassword").value===""')
+    assert page.evaluate('viewerWrites[0]')=={'newPassword':'7'}
+    assert page.evaluate('window.loginAttempts')==attempts
+    page.evaluate('window.viewerEditable=false; refreshServiceJob()')
+    page.wait_for_function('document.getElementById("viewerPasswordSettings").hidden')
+    print('PASS one Viewer field, existing Admin session, and hidden on Ingress-only')
+    with page.expect_download() as exported:
+        page.locator('#exportConfig').click()
+    assert exported.value.suggested_filename.endswith('-unencrypted.nvrbackup')
+    assert page.evaluate('backupWrites[0]')=={'backupPassword':'','confirm':'EXPORT UNENCRYPTED'}
+    plain={'format':'mini-nvr-unencrypted-v1','data':{'version':2}}
+    page.locator('#importFile').set_input_files({'name':'fixture.nvrbackup','mimeType':'application/json',
+                                                'buffer':json.dumps(plain).encode()})
+    page.wait_for_function('backupWrites.length===2')
+    assert page.evaluate('backupWrites[1]')=={'backup':plain,'backupPassword':'','confirm':'RESTORE'}
+    encrypted={'format':'mini-nvr-encrypted-v1','data':'fixture'}
+    page.locator('#importFile').set_input_files({'name':'fixture.nvrbackup','mimeType':'application/json',
+                                                'buffer':json.dumps(encrypted).encode()})
+    page.wait_for_function('document.activeElement.id==="backupPassword"')
+    assert page.evaluate('backupWrites.length')==2
+    print('PASS opt-in unencrypted export/download and import, encrypted file still requires password')
     page.evaluate('window.job={state:"running",id:"b".repeat(24),target:"mediamtx",message:"Running"};refreshServiceJob()');page.wait_for_function('document.getElementById("serviceJobStatus").dataset.state==="running"');assert page.locator('#restartBackend').is_disabled() and page.locator('#restartMediaMTX').is_disabled();page.set_viewport_size({'width':390,'height':844});page.evaluate('uiNav(true)');assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1');assert not errs,errs;print('PASS mock Chromium: external pending job blocks actions, compact mobile layout');b.close()

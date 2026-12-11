@@ -2,7 +2,7 @@
 
 Take a configuration backup before upgrading. [Home Assistant](INTEGRATIONS.md) · [Smart Live](SMART-LIVE.md) · [Camera, retention and video archives](OPERATIONS.md)
 
-Use Debian/Ubuntu with Docker Engine and Compose v2. Create a dedicated recording directory on a mounted writable filesystem and two private files containing separate viewer and administrator passwords (10–256 characters). Assign their absolute paths to RECORDINGS_DIR, VIEWER_PASSWORD_FILE and ADMIN_PASSWORD_FILE. Use an IANA timezone in TZ. Run from the repository root:
+Use Debian/Ubuntu with Docker Engine and Compose v2. Create a dedicated recording directory on a mounted writable filesystem and two private files for Viewer and Admin. The Admin password is required. An empty Viewer file still uses Basic Auth with username `viewer` and a blank password. Assign their absolute paths to RECORDINGS_DIR, VIEWER_PASSWORD_FILE and ADMIN_PASSWORD_FILE. Use an IANA timezone in TZ. Run from the repository root:
 
 ```bash
 docker compose -f deploy/docker/compose.yaml config --quiet

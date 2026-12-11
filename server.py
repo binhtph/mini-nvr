@@ -1464,18 +1464,30 @@ class NVR:
                             'eventSources':self.events.export(),'portableSettings':export_settings(self)},
                            ensure_ascii=False).encode()
         if len(raw)+44>350000: raise Problem('Cấu hình vượt giới hạn dung lượng gói backup.')
-        encrypted=AESGCM(self.backup_key(data.get('backupPassword'),salt)).encrypt(nonce,raw,b'MiniNVR-config-v1')
+        password=data.get('backupPassword')
+        if password in (None,'') and data.get('confirm')=='EXPORT UNENCRYPTED':
+            return {'format':'mini-nvr-unencrypted-v1','data':json.loads(raw)}
+        encrypted=AESGCM(self.backup_key(password,salt)).encrypt(nonce,raw,b'MiniNVR-config-v1')
         return {'format':'mini-nvr-encrypted-v1','data':base64.b64encode(salt+nonce+encrypted).decode()}
     def import_config(self,data):
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
         if data.get('confirm')!='RESTORE' or self.legacy: raise Problem('Chỉ restore registry động; cần xác nhận RESTORE.')
         pack=data.get('backup'); password=data.get('backupPassword')
-        if not isinstance(pack,dict) or pack.get('format')!='mini-nvr-encrypted-v1' or not isinstance(pack.get('data'),str): raise Problem('Định dạng backup không hợp lệ.')
-        try:
-            blob=base64.b64decode(pack['data'],validate=True)
-            if not 44<=len(blob)<=350000: raise ValueError()
-            obj=json.loads(AESGCM(self.backup_key(password,blob[:16])).decrypt(blob[16:28],blob[28:],b'MiniNVR-config-v1'))
-        except Exception: raise Problem('Không giải mã được backup; sai mật khẩu hoặc file bị thay đổi.')
+        if not isinstance(pack,dict): raise Problem('Định dạng backup không hợp lệ.')
+        kind=pack.get('format')
+        payload=pack.get('data')
+        if kind=='mini-nvr-unencrypted-v1' and isinstance(payload,dict):
+            obj=payload
+            if len(json.dumps(obj,ensure_ascii=False).encode())+44>350000:
+                raise Problem('Cấu hình vượt giới hạn dung lượng gói backup.')
+        elif kind=='mini-nvr-encrypted-v1' and isinstance(payload,str):
+            try:
+                blob=base64.b64decode(payload,validate=True)
+                if not 44<=len(blob)<=350000: raise ValueError()
+                obj=json.loads(AESGCM(self.backup_key(password,blob[:16])).decrypt(blob[16:28],blob[28:],b'MiniNVR-config-v1'))
+            except Exception: raise Problem('Không giải mã được backup; sai mật khẩu hoặc file bị thay đổi.') from None
+        else:
+            raise Problem('Định dạng backup không hợp lệ.')
         if not isinstance(obj,dict) or obj.get('version') not in (1,2) or not isinstance(obj.get('cameras'),dict) or not isinstance(obj.get('settings'),dict): raise Problem('Nội dung backup không hợp lệ.')
         imported=obj['cameras']; cfg=obj['settings']; clean={}; modes={}; quotas={}
         if not isinstance(cfg.get('modes'),dict) or not isinstance(cfg.get('cameraGiB'),dict): raise Problem('Thiếu recording mode hoặc quota.')
@@ -1534,9 +1546,38 @@ class NVR:
                 for path, value in files.items():
                     atomic_json(path,value)
         with self.mode_lock: return {**self.sync_result(),'count':len(clean),**event_result,**portable_result}
+    def viewer_password_editable(self):
+        return bool(self.cfg.get('_configFile')) if RUNTIME == 'standalone' else self.cfg.get('directWeb') is True
+
+    def change_viewer_password(self,data):
+        from nvr_features.viewer_auth import update_container, update_standalone, viewer_hash
+        if not self.viewer_password_editable():
+            raise Problem('Viewer riêng chỉ dùng khi bật truy cập trực tiếp.',409)
+        password = data.get('newPassword')
+        if not isinstance(password,str) or any(char in password for char in '\r\n\0') or len(password.encode())>72:
+            raise Problem('Mật khẩu Viewer phải nằm trên một dòng và không quá 72 byte.')
+        if RUNTIME == 'homeassistant' and not password:
+            raise Problem('Cần mật khẩu Viewer khi bật truy cập trực tiếp trên Home Assistant.')
+        try:
+            with open(SERVICE_MAINT_LOCK,'a') as lock:
+                fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                if service_job(self.cfg).get('state') in ('queued','running','unknown'):
+                    raise Problem('Đang có tác vụ bảo trì. Thử lại sau.',409)
+                entry = viewer_hash(password)
+                if RUNTIME == 'standalone':
+                    web = Path(self.cfg['_configFile']).resolve().parent.parent / 'webui'
+                    update_standalone(web,entry,not password,service_cmd)
+                else:
+                    update_container(Path(self.cfg['state']),entry)
+        except BlockingIOError:
+            raise Problem('Đang có tác vụ bảo trì. Thử lại sau.',409) from None
+        except (OSError,ValueError,subprocess.SubprocessError):
+            raise Problem('Không lưu được mật khẩu Viewer.',503) from None
+        return {'ok':True}
+
     def change_password(self,data):
         new=data.get('newPassword'); path=self.cfg.get('_configFile')
-        if data.get('confirm')!='CHANGE' or not isinstance(new,str) or not 10<=len(new)<=256 or not path: raise Problem('Mật khẩu mới 10–256 ký tự; cần xác nhận CHANGE.')
+        if data.get('confirm')!='CHANGE' or not isinstance(new,str) or not 1<=len(new)<=256 or not path: raise Problem('Cần mật khẩu mới từ 1 đến 256 ký tự và xác nhận CHANGE.')
         with self.lock:
             salt=secrets.token_bytes(16); value=salt.hex()+':'+hashlib.pbkdf2_hmac('sha256',new.encode(),salt,300000).hex()
             cfg={k:v for k,v in self.cfg.items() if k!='_configFile'}; cfg['adminHash']=value
@@ -2397,6 +2438,7 @@ class Handler(BaseHTTPRequestHandler):
                 version = info.get('version') if isinstance(info, dict) else None
                 status = job | {
                     'cooldownSeconds': service_cooldown(job),
+                    'viewerPasswordEditable': self.n.viewer_password_editable(),
                     'backendVersion': self.n.backend_version if self.n.backend_version != '0.0.0' else None,
                     'mediamtxVersion': version if isinstance(version, str) and re.fullmatch(r'v?[0-9][0-9A-Za-z.+-]{0,63}', version) else None,
                 }
@@ -2578,6 +2620,10 @@ class Handler(BaseHTTPRequestHandler):
             if p=='/nvr/cameras/test': return self.send_data(self.n.test_camera(data))
             if p=='/nvr/config/export': return self.send_data(self.n.export_config(data))
             if p=='/nvr/config/import': return self.send_data(self.n.import_config(data))
+            if p=='/nvr/config/viewer-password':
+                if not self.n.admin_session(self.admin_cookie(),True):
+                    raise Problem('Cần đăng nhập Admin để đổi mật khẩu Viewer.',403)
+                return self.send_data(self.n.change_viewer_password(data))
             if p=='/nvr/config/password': return self.send_data(self.n.change_password(data))
         raise Problem('Endpoint không tồn tại.',404)
     def dispatch(self):

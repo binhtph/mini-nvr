@@ -5,7 +5,7 @@ name=mini-nvr-test-${RANDOM}-$$
 volume="$name-data"
 trap 'docker rm -f "$name" >/dev/null 2>&1 || true; docker volume rm "$volume" >/dev/null 2>&1 || true; rm -rf -- "$work"' EXIT
 mkdir "$work/rec" "$work/secrets"
-for role in viewer admin; do openssl rand -hex 24 > "$work/secrets/${role}_password"; done
+for role in viewer admin; do openssl rand -hex 2 > "$work/secrets/${role}_password"; done
 start() {
   docker run -d --name "$name" -v "$volume:/data" -v "$work/rec:/recordings" -v "$work/secrets:/run/secrets:ro" mini-nvr:docker
   for attempt in {1..45}; do
@@ -29,12 +29,70 @@ assert services["backendVersion"] == Path("/opt/mini-nvr/VERSION").read_text().s
 assert services["mediamtxVersion"] == mtx["version"]
 print("PASS Docker service versions from running Backend and MediaMTX")
 '
-test "$(docker exec "$name" curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8088/)" = 401
+check_viewer() {
+  docker exec "$name" python3 -c '
+import base64
+import json
+import sys
+from http.cookies import SimpleCookie
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+root = "http://127.0.0.1:8088/"
+secrets = Path("/run/secrets")
+viewer = sys.argv[1].encode() if len(sys.argv) > 1 else (secrets / "viewer_password").read_bytes().rstrip(b"\r\n")
+admin = (secrets / "admin_password").read_text().rstrip("\r\n")
+try:
+    urlopen(root, timeout=5)
+except HTTPError as error:
+    assert error.code == 401
+else:
+    raise AssertionError("Viewer Basic Auth is missing")
+auth = "Basic " + base64.b64encode(b"viewer:" + viewer).decode()
+with urlopen(Request(root, headers={"Authorization": auth}), timeout=5) as response:
+    assert response.status == 200
+request = Request(root + "nvr/auth/login", json.dumps({"adminPassword": admin}).encode(),
+                  {"Authorization": auth, "Content-Type": "application/json", "X-NVR-Action": "1"})
+with urlopen(request, timeout=5) as response:
+    assert json.load(response)["ok"]
+    cookie = SimpleCookie(response.headers["Set-Cookie"])
+if len(sys.argv) > 2:
+    change = {"newPassword":sys.argv[2]}
+    headers = {"Authorization":auth,"Content-Type":"application/json","X-NVR-Action":"1"}
+    route = root + "nvr/config/viewer-password"
+    try:
+        urlopen(Request(route, json.dumps(change).encode(), headers), timeout=5)
+    except HTTPError as error:
+        assert error.code == 403
+    else:
+        raise AssertionError("Viewer changed password without an Admin session")
+    headers["Cookie"] = "; ".join(f"{name}={item.value}" for name, item in cookie.items())
+    with urlopen(Request(route, json.dumps(change).encode(), headers), timeout=5) as response:
+        assert json.load(response)["ok"]
+    try:
+        urlopen(Request(root,headers={"Authorization":auth}), timeout=5)
+    except HTTPError as error:
+        assert error.code == 401
+    else:
+        raise AssertionError("Previous Viewer password is still accepted")
+' "$@"
+}
+check_viewer
 fingerprint() {
   docker exec "$name" python3 -c 'import hashlib,json; from pathlib import Path; p=Path("/data/config"); print(hashlib.sha256(json.loads((p/"mini-nvr.json").read_text())["adminHash"].encode()+(p/"cameras.json").read_bytes()+(p/"settings.json").read_bytes()).hexdigest())'
 }
 before=$(fingerprint)
 docker stop --time 25 "$name"
 docker rm "$name"
+: > "$work/secrets/viewer_password"
 start
 test "$before" = "$(fingerprint)"
+check_viewer '' ui-fixture
+check_viewer ui-fixture
+docker stop --time 25 "$name"
+docker rm "$name"
+start
+test "$before" = "$(fingerprint)"
+check_viewer ui-fixture
+echo "PASS Docker short Admin, short and empty Viewer, authenticated change and persistence across recreate"

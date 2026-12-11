@@ -78,7 +78,7 @@ class Report:
         self.say('OVERALL: '+('FAIL' if self.count['FAIL'] else 'WARN' if self.count['WARN'] else 'PASS'))
         return 2 if self.count['FAIL'] else 1 if self.count['WARN'] else 0
 
-def services(r):
+def services(r,base):
     r.section('SERVICES / CONTAINERS / PORTS')
     for unit in ('mini-nvr','cron','docker'):
         rc,out=cmd(['systemctl','is-active',unit]); r.check(rc==0 and out=='active',unit,out)
@@ -107,7 +107,14 @@ def services(r):
             with socket.create_connection(('127.0.0.1',port),timeout=2): pass
             r.result('PASS',f'{name} TCP {port}','listening')
         except OSError: r.result('FAIL',f'{name} TCP {port}','not reachable locally')
-    code=http_code(8088); r.check(code==401,'Web UI authentication',f'HTTP {code}; expected 401 without credentials')
+    expected=401
+    if base:
+        try:
+            if '    auth_basic off; # mini-nvr: open-viewer' in (base/'webui/nginx.conf').read_text().splitlines():
+                expected=200
+        except OSError:
+            pass
+    code=http_code(8088); r.check(code==expected,'Web UI authentication',f'HTTP {code}; expected {expected} without credentials')
     # No request to an actual HLS camera: it could activate a stream.
     try:
         d=get_json(9997,'/v3/paths/list?itemsPerPage=100'); r.result('PASS','MediaMTX runtime API',f"paths={len(d.get('items') or [])}")
@@ -325,7 +332,7 @@ def main():
                 except OSError: r.result('WARN','VERSION','not readable')
             else: r.result('WARN','Runtime unknown','specify --project-dir')
             if os.geteuid()!=0: r.result('WARN','Privileges','run with sudo for journal / Docker / live bind checks')
-            services(r); host(r)
+            services(r,base); host(r)
             try:
                 s=get_json(8091,'/nvr/status',20)
                 if not isinstance(s,dict): raise ValueError()

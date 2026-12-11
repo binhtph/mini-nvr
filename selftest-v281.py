@@ -21,7 +21,7 @@ with tempfile.TemporaryDirectory() as tmp:
     action={'target':'backend','confirm':'RESTART BACKEND'}
     try:
         backend = Path('VERSION').read_text().strip()
-        idle = {'state':'idle','cooldownSeconds':0,'backendVersion':backend,'mediamtxVersion':None}
+        idle = {'state':'idle','cooldownSeconds':0,'backendVersion':backend,'mediamtxVersion':None,'viewerPasswordEditable':True}
         with patch.object(server,'mtx',return_value={'version':'v1.21.4','started':'fixture'}) as info:
             assert req('system/services')[:2]==(200,{**idle,'mediamtxVersion':'v1.21.4'})
             info.assert_called_once_with('/info',timeout=1)
@@ -30,6 +30,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 assert req('system/services')[:2]==(200,idle)
         with patch.object(server,'mtx',side_effect=server.Problem('offline',503)):
             assert req('system/services')[:2]==(200,idle)
+        assert req('config/viewer-password',{'newPassword':'changed','adminPassword':'test-password'})[0]==403
         assert req('system/restart',action)[0]==403
         assert req('system/restart',{**action,'adminPassword':'test-password'})[0]==403
         _,_,h=req('auth/login',{'adminPassword':'test-password'});cookie=h['Set-Cookie'].split(';')[0]
@@ -44,6 +45,7 @@ with tempfile.TemporaryDirectory() as tmp:
         with patch.object(server,'mtx',side_effect=server.Problem('offline',503)):
             state = req('system/services')[1]
         assert state.pop('backendVersion')==backend and state.pop('mediamtxVersion') is None
+        assert state.pop('viewerPasswordEditable') is True
         assert 0 < state.pop('cooldownSeconds') <= server.SERVICE_JOB_COOLDOWN
         assert state == j
         assert server.service_job(cfg)==j and server.service_job_path(cfg).stat().st_mode&0o777==0o600
