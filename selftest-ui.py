@@ -53,7 +53,11 @@ with sync_playwright() as p:
     page.evaluate('window.fixture.cameras[0].streams[0].tracks=["H265","G722"]; refreshStatus()')
     expect(badge).to_have_attribute('title', 'SD · Codec nguồn G.722 · Âm thanh chưa phát')
     assert page.locator('.tile-status').nth(1).inner_text().find('FB')>=0
-    assert page.locator('.tilehead > button').first.evaluate('(e)=>getComputedStyle(e).gridRowStart')=='1'
+    tile = page.locator('.tile').first
+    tile_box = tile.bounding_box()
+    expand_box = tile.locator('.tilehead > button').bounding_box()
+    assert abs(tile_box['x'] + tile_box['width'] - (expand_box['x'] + expand_box['width']) - 8) < 1
+    assert abs(tile_box['y'] + tile_box['height'] - (expand_box['y'] + expand_box['height']) - 8) < 1
     assert page.locator('.tile-status').first.evaluate('(e)=>getComputedStyle(e).gridRowStart')=='2'
     page.evaluate('document.querySelector(".tile iframe").dataset.marker="preserve";window.fixture.events.cameras.cam01.phase="POST";refreshStatus()');page.wait_for_function('document.querySelector(".tile-status").innerText.includes("POST")');assert page.locator('.tile iframe').first.get_attribute('data-marker')=='preserve'
     page.evaluate('window.fixture.events.cameras.cam01={...window.fixture.events.cameras.cam01,active:0,health:{state:"DVR_OFF",motion:false,center:true,schedule:"ALWAYS",reason:"Motion OFF"},fallback:true};window.fixture.cameras[0].streams[1].recent=false;refreshStatus()');page.wait_for_function('document.querySelector(".tile-status").innerText.includes("EVT DIS")');assert 'REC SD' in page.locator('.tile-status').first.inner_text() and 'WAIT HD' in page.locator('.tile-status').first.inner_text() and 'FB' in page.locator('.tile-status').first.inner_text();assert page.locator('.tile iframe').first.get_attribute('data-marker')=='preserve'
