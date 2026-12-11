@@ -2245,11 +2245,15 @@ def camera_snapshot(nvr,path):
         raise Problem('Camera unavailable',404)
     if not SNAPSHOT_LOCK.acquire(blocking=False): raise Problem('Snapshot busy',429)
     try:
+        # A new RTSP reader can join mid-GOP. Accept a clean keyframe after
+        # a short preroll instead of encoding a partially concealed startup frame.
         proc=subprocess.run(['ffmpeg','-nostdin','-loglevel','error','-rtsp_transport','tcp',
-            '-i','rtsp://127.0.0.1:8554/'+path,'-an','-frames:v','1','-vf','scale=640:-2',
-            '-threads','1','-c:v','mjpeg','-f','image2pipe','-fs','512K','pipe:1'],
+            '-fflags','+discardcorrupt','-err_detect','explode','-skip_frame','nokey','-threads','1',
+            '-i','rtsp://127.0.0.1:8554/'+path,'-ss','1','-map','0:v:0','-frames:v','1',
+            '-vf','scale=640:-2','-threads','1','-c:v','mjpeg','-f','image2pipe','-fs','512K','pipe:1'],
             stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=10)
-        if proc.returncode or len(proc.stdout)>524288 or not proc.stdout.endswith(b'\xff\xd9'):
+        if (proc.returncode or len(proc.stdout)>524288 or
+                not proc.stdout.startswith(b'\xff\xd8') or not proc.stdout.endswith(b'\xff\xd9')):
             raise Problem('Snapshot unavailable',503)
         return proc.stdout
     except (OSError,subprocess.TimeoutExpired): raise Problem('Snapshot unavailable',503)
