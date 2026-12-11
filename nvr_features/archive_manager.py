@@ -14,7 +14,7 @@ import time
 from urllib.parse import unquote, urlsplit
 from uuid import uuid4
 
-from .archive import destination
+from .archive import destination, missing_object
 from .archive_catalog import CAMERA_PATH, DESTINATION_ID, RECORDING_ID, SECRET_FIELDS, matches, storage_identity, visible_copy
 
 
@@ -139,12 +139,16 @@ def validate_target(data, cameras):
     return target
 
 
+class ArchiveBusy(BlockingIOError):
+    """The request conflicts with a current archive operation."""
+
+
 class ArchiveManager:
     def __init__(self,ops):
         self.ops=ops
         self.secret_file=ops.nvr.state/'archive-credentials.json'
         self.lock=threading.RLock()
-        self.dest_locks={}
+        self.dest_operations={}
         self.dest_readers={}
         self.plans={}
         self.orphan_plans={}
@@ -162,29 +166,35 @@ class ArchiveManager:
             return {}
 
     @contextlib.contextmanager
-    def hold(self,name,allow_readers=False):
+    def hold(self,name,*,allow_readers=False,delete_recording=None):
         if not DESTINATION_ID.fullmatch(name):
             raise ValueError('Invalid destination ID')
         with self.lock:
-            gate, refs=self.dest_locks.get(name,(threading.RLock(),0))
-            self.dest_locks[name]=(gate,refs+1)
-        acquired=gate.acquire(blocking=False)
+            if name in self.dest_operations:
+                raise ArchiveBusy('Destination busy; try again')
+            if not allow_readers and any(
+                    dest==name and (delete_recording is None or recording==delete_recording)
+                    for dest,recording in self.dest_readers):
+                raise ArchiveBusy('Archive playback is active; try again')
+            self.dest_operations[name]=(allow_readers,delete_recording)
         try:
-            if not acquired:
-                raise BlockingIOError('Destination busy; try again')
-            with self.lock:
-                if not allow_readers and self.dest_readers.get(name):
-                    raise BlockingIOError('Archive playback is active; try again')
             yield
         finally:
-            if acquired:
-                gate.release()
             with self.lock:
-                gate, refs=self.dest_locks[name]
-                if refs==1:
-                    del self.dest_locks[name]
-                else:
-                    self.dest_locks[name]=(gate,refs-1)
+                del self.dest_operations[name]
+
+    @contextlib.contextmanager
+    def update_policy(self,name,recording=None):
+        # Keep short catalog/config edits atomic with admission of deletion and
+        # connection changes. An ongoing upload uses its captured settings.
+        with self.lock:
+            if self._blocks_read(name,recording):
+                raise ArchiveBusy('Destination busy; try again')
+            yield
+
+    def _blocks_read(self,name,recording):
+        allow_readers,delete_recording=self.dest_operations.get(name,(True,None))
+        return not allow_readers and (delete_recording is None or recording is None or delete_recording==recording)
 
     def reserve_drive_id(self,key,allocate):
         with self.ops.db() as db:
@@ -306,7 +316,7 @@ class ArchiveManager:
         if revised['kind'] not in provider_kinds():
             raise ValueError('Provider dependency unavailable')
         cleanup = self.ops.nvr.cleanup_lock() if revised['required'] else contextlib.nullcontext()
-        with self.hold(name), cleanup, self.lock, self.ops.nvr.lock:
+        with cleanup, self.lock, self.ops.nvr.lock:
             cfg=self.ops.config()
             targets=cfg.setdefault('archives',{})
             old=targets.get(name)
@@ -353,20 +363,29 @@ class ArchiveManager:
                 if draft['disconnected'] or not draft['backup_enabled']:
                     raise ValueError('Connect and enable backup before making the destination required')
                 self.ops.nvr.require_native_deletion_disabled()
-            store[ref]=entry
-            # Credentials are referenced only by this destination and never returned by the API.
-            self.ops.save(self.secret_file,store)
-            targets[name]=draft
-            self.ops.save(self.ops.path,cfg)
-            if old_ref in store and not any(t.get('credentialRef')==old_ref for t in targets.values()):
-                del store[old_ref]
-                self.ops.save(self.secret_file,store)
-            if old and changed:
-                with self.ops.db() as db:
-                    db.execute("UPDATE jobs SET state='paused',error='IdentityChanged' WHERE kind LIKE 'archive%' AND dest=? AND endpoint=? AND state IN ('queued','failed')",
-                               (name,storage_identity(old)))
-                    db.execute("UPDATE jobs SET state='queued',error=NULL,attempts=0,due=0 WHERE kind='archive' AND dest=? AND endpoint=? AND error='IdentityChanged'",
-                               (name,storage_identity(draft)))
+            same_connection=(not changed and old_ref and entry==store.get(old_ref)
+                             and bool(old.get('disconnected'))==draft['disconnected']
+                             and all(old.get(field)==draft.get(field)
+                                     for field in CONFIG_FIELDS[draft['kind']]-SECRET_FIELDS))
+            guard=self.update_policy(name) if same_connection else self.hold(name)
+            with guard:
+                if same_connection:
+                    draft['credentialRef']=old_ref
+                else:
+                    # Keep references stable for active readers when only policy changes.
+                    store[ref]=entry
+                    self.ops.save(self.secret_file,store)
+                targets[name]=draft
+                self.ops.save(self.ops.path,cfg)
+                if old_ref in store and not any(t.get('credentialRef')==old_ref for t in targets.values()):
+                    del store[old_ref]
+                    self.ops.save(self.secret_file,store)
+                if old and changed:
+                    with self.ops.db() as db:
+                        db.execute("UPDATE jobs SET state='paused',error='IdentityChanged' WHERE kind LIKE 'archive%' AND dest=? AND endpoint=? AND state IN ('queued','failed')",
+                                   (name,storage_identity(old)))
+                        db.execute("UPDATE jobs SET state='queued',error=NULL,attempts=0,due=0 WHERE kind='archive' AND dest=? AND endpoint=? AND error='IdentityChanged'",
+                                   (name,storage_identity(draft)))
         return {'id':name}
 
     def oauth_start(self,name,session):
@@ -443,11 +462,12 @@ class ArchiveManager:
                 latest['archives'][name]=target
                 self.ops.save(self.ops.path,latest)
             with self.ops.db() as db:
-                db.execute("UPDATE jobs SET state='queued',due=0,attempts=0 WHERE kind='archive' AND dest=? AND endpoint=? AND error='AuthorizationRequired'",
+                db.execute("UPDATE jobs SET state='queued',due=0,attempts=0 WHERE kind IN ('archive','archive-check','archive-delete') AND dest=? AND endpoint=? AND state='failed' AND error='AuthorizationRequired'",
                            (name,storage_identity(target)))
 
     def change_state(self,name,op):
-        with self.hold(name), self.lock, self.ops.nvr.lock:
+        guard=self.update_policy(name) if op in ('archive-pause','archive-resume') else self.hold(name)
+        with guard, self.lock, self.ops.nvr.lock:
             cfg=self.ops.config()
             target=cfg['archives'][name]
             if not target.get('managed'):
@@ -514,31 +534,42 @@ class ArchiveManager:
 
     @contextlib.contextmanager
     def media(self,row,start,length):
-        if not self.read_slots.acquire(blocking=False):
-            raise BlockingIOError('Archive playback is busy')
         name=row['dest']
+        if not DESTINATION_ID.fullmatch(name):
+            raise ValueError('Invalid destination ID')
+        if not self.read_slots.acquire(timeout=1):
+            raise ArchiveBusy('Archive playback is busy')
         claimed=False
+        reader=(name,row['recording'])
         try:
-            with self.hold(name,allow_readers=True):
-                target=self.ops.config().get('archives',{}).get(name)
-                if not target or not visible_copy(row,{name:target}):
-                    raise FileNotFoundError('Archive destination unavailable')
-                with self.ops.db() as db:
-                    current=db.execute('''SELECT * FROM archive_copies WHERE recording=? AND dest=? AND identity=?
-                                          AND availability='available' ''',(row['recording'],name,row['identity'])).fetchone()
-                if current is None or current['locator']!=row['locator']:
-                    raise FileNotFoundError('Archive copy changed')
-                with self.lock:
-                    self.dest_readers[name]=self.dest_readers.get(name,0)+1
-                    claimed=True
-            with self.backend(name,target).media(row['recording'],row['digest'],json.loads(row['locator']),start,length,row['size']) as stream:
+            with self.lock:
+                if self._blocks_read(*reader):
+                    raise ArchiveBusy('Destination busy; try again')
+                self.dest_readers[reader]=self.dest_readers.get(reader,0)+1
+                claimed=True
+            target=self.ops.config().get('archives',{}).get(name)
+            if not target or not visible_copy(row,{name:target}):
+                raise FileNotFoundError('Archive destination unavailable')
+            with self.ops.db() as db:
+                current=db.execute('''SELECT * FROM archive_copies WHERE recording=? AND dest=? AND identity=?
+                                      AND availability='available' ''',(row['recording'],name,row['identity'])).fetchone()
+            if current is None or current['locator']!=row['locator']:
+                raise FileNotFoundError('Archive copy changed')
+            backend=self.backend(name,target)
+            with contextlib.ExitStack() as stack:
+                try:
+                    stream=stack.enter_context(backend.media(row['recording'],row['digest'],json.loads(row['locator']),start,length,row['size']))
+                except Exception as error:
+                    if target['kind'] in ('drive','s3') and missing_object(error):
+                        self.record_availability(row,target,'missing')
+                    raise
                 yield stream
         finally:
             if claimed:
                 with self.lock:
-                    self.dest_readers[name]-=1
-                    if not self.dest_readers[name]:
-                        del self.dest_readers[name]
+                    self.dest_readers[reader]-=1
+                    if not self.dest_readers[reader]:
+                        del self.dest_readers[reader]
             self.read_slots.release()
 
     def refresh(self,db,cfg,daily_bytes):
@@ -577,10 +608,18 @@ class ArchiveManager:
                 self.retention(db,name,target,usage[0],now)
         self.summary=result
 
+    def record_availability(self,row,target,availability):
+        with self.ops.db() as db:
+            updated=db.execute('''UPDATE archive_copies SET availability=?
+                WHERE recording=? AND dest=? AND identity=? AND locator=?
+                AND availability IN ('available','missing')''',
+                (availability,row['recording'],row['dest'],row['identity'],row['locator']))
+            if updated.rowcount and availability=='missing':
+                endpoint=self.ops.job_identity('archive',target)
+                self.ops.delete_archive_history(db,missing_copy=f"archive/{row['dest']}/{endpoint}/{row['recording']}")
+
     def reconcile(self,backend,name,target):
         """Check a small page of catalogued copies without listing an entire provider."""
-        from .archive import missing_object
-
         identity=storage_identity(target)
         cursor_key='archive-reconcile/'+name+'/'+identity
         with self.ops.db() as db:
@@ -599,12 +638,7 @@ class ArchiveManager:
                 available='missing'
             else:
                 available='available'
-            with self.ops.db() as db:
-                db.execute('UPDATE archive_copies SET availability=? WHERE recording=? AND dest=? AND identity=?',
-                           (available,row['recording'],name,identity))
-                if available=='missing':
-                    endpoint=self.ops.job_identity('archive',target)
-                    self.ops.delete_archive_history(db,missing_copy=f"archive/{name}/{endpoint}/{row['recording']}")
+            self.record_availability(row,target,available)
         with self.ops.db() as db:
             db.execute('INSERT OR REPLACE INTO observed VALUES(?,?,?)',
                        (cursor_key,rows[-1]['recording'] if len(rows)==3 else '',time.time()))
@@ -624,22 +658,71 @@ class ArchiveManager:
                              AND start>=? AND start+duration<=? AND (?='' OR path IN (?,?)) ORDER BY start LIMIT 501''',
                           (name,storage_identity(target),start,end,camera,camera,camera+'hd')).fetchall()
 
-    def retention(self,db,name,target,used,now):
+    @staticmethod
+    def retention_mode(target):
         mode=target.get('deleteMode')
-        if mode not in MODES[target['kind']]:
+        if target.get('managed') and target.get('autoCleanup') and mode in MODES[target['kind']]:
+            return mode
+        return None
+
+    def retention_allows(self,db,name,target,row,now):
+        if not self.retention_mode(target) or not matches(target,row['path'],row['type']):
+            return False
+        days,quota=target.get('days',0),target.get('quotaBytes',0)
+        if days and row['start']<now-days*86400:
+            return True
+        if not quota:
+            return False
+        used=db.execute("SELECT COALESCE(SUM(size),0) FROM archive_copies WHERE dest=? AND identity=? AND availability='available'",
+                        (name,row['identity'])).fetchone()[0]
+        return used>quota
+
+    @staticmethod
+    def retention_scope(name,target):
+        query=["dest=?","identity=?","availability='available'","protected=0"]
+        params=[name,storage_identity(target)]
+        if target.get('cameras'):
+            paths=[path for cam in target['cameras'] for path in (cam,cam+'hd')]
+            query.append(f"path IN ({','.join('?' for _ in paths)})")
+            params.extend(paths)
+        if target.get('types'):
+            query.append(f"type IN ({','.join('?' for _ in target['types'])})")
+            params.extend(target['types'])
+        return query,params
+
+    def reclaimable_before(self,db,name,target,start):
+        if not self.retention_mode(target):
+            return 0
+        query,params=self.retention_scope(name,target)
+        query.append('start<?')
+        params.append(start)
+        return db.execute('SELECT COALESCE(SUM(size),0) FROM archive_copies WHERE '+' AND '.join(query),params).fetchone()[0]
+
+    def retention(self,db,name,target,used,now):
+        if not self.retention_mode(target):
             return
-        days,quota=target['days'],target['quotaBytes']
-        if not days and not quota:
+        days,quota=target.get('days',0),target.get('quotaBytes',0)
+        if not days and (not quota or used<=quota):
             return
         identity=storage_identity(target)
-        rows=db.execute("SELECT * FROM archive_copies WHERE dest=? AND identity=? AND availability='available' AND protected=0 ORDER BY start LIMIT 100",(name,identity)).fetchall()
+        query,params=self.retention_scope(name,target)
+        cutoff=now-days*86400 if days else None
+        if not quota or used<=quota:
+            query.append('start<?')
+            params.append(cutoff)
+        rows=db.execute('SELECT recording,size,start,verified_at FROM archive_copies WHERE '+
+                        ' AND '.join(query)+' ORDER BY start,recording LIMIT 100',params).fetchall()
         for row in rows:
-            if matches(target,row['path'],row['type']) and (days and row['start']<now-days*86400 or quota and used>quota):
-                payload={'id':row['recording'],'identity':identity,'mode':mode}
-                if target['kind']=='drive':
-                    payload['pruneEmptyFolders']=True
-                self.ops.enqueue(db,'archive-delete',name,target,payload,row['recording']+'/'+mode)
-                used-=row['size']
+            if (cutoff is None or row['start']>=cutoff) and (not quota or used<=quota):
+                break
+            recording=row['recording']
+            key=f"retention/{recording}/{row['verified_at']}"
+            payload={'id':recording,'identity':identity,'origin':'retention'}
+            self.ops.enqueue(db,'archive-delete',name,target,payload,key)
+            # A still-existing copy can become eligible again under a later policy.
+            db.execute("UPDATE jobs SET state='queued',attempts=0,due=0,error=NULL WHERE jobkey=? AND state='cancelled' AND error='ArchiveDeleteSkipped'",
+                       (f'archive-delete/{name}/{identity}/{key}',))
+            used-=row['size']
 
     def action(self,data,session):
         op=data['action']
@@ -682,9 +765,12 @@ class ArchiveManager:
             recording=data.get('id','')
             if not RECORDING_ID.fullmatch(recording) or type(data.get('protected')) is not bool:
                 raise ValueError('Invalid archive protection')
-            with self.hold(name), self.ops.db() as db:
+            with self.update_policy(name,recording), self.ops.db() as db:
+                latest=self.ops.config().get('archives',{}).get(name)
+                if not latest or latest.get('disconnected') or storage_identity(latest)!=storage_identity(target):
+                    raise ValueError('Archive destination unavailable')
                 db.execute('UPDATE archive_copies SET protected=? WHERE dest=? AND identity=? AND recording=?',
-                           (data['protected'],name,storage_identity(target),recording))
+                           (data['protected'],name,storage_identity(latest),recording))
             return {'ok':True}
         if op in ('archive-backfill-preview','archive-backfill'):
             return self.backfill(data,name,target)
@@ -718,7 +804,8 @@ class ArchiveManager:
                 raise ValueError('Preview has expired or destination changed')
             with self.ops.db() as db:
                 for recording in plan[5]:
-                    self.ops.enqueue(db,'archive-delete',name,target,{'id':recording,'identity':identity,'mode':plan[4]},recording+'/'+plan[4])
+                    payload={'id':recording,'identity':identity,'mode':plan[4],'origin':'manual'}
+                    self.ops.enqueue(db,'archive-delete',name,target,payload,'manual/'+recording+'/'+plan[4])
             return {'queued':len(plan[5])}
         raise ValueError('Unknown archive action')
 

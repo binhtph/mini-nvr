@@ -17,7 +17,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from unittest.mock import patch
 
 from nvr_features.advanced import Advanced
-from nvr_features.archive_catalog import leased, storage_identity
+from nvr_features.archive_catalog import leased, storage_identity, store_copy
 from nvr_features.archive_drive import API, FOLDER, UPLOAD, AuthorizationRequired, hold_folders
 from server import Handler, Problem, Server, atomic_json
 
@@ -754,16 +754,289 @@ def test(root):
         reply=ops.archive.action({'action':'archive-delete','name':s3,'token':preview['token'],'confirm':'DELETE'},'admin-fixture')
         assert reply['queued']==1
         remote=ops.archive.candidates(row['id'],s3)[0]
+        ops.archive.change_state(s3,'archive-pause')
         with ops.archive.media(remote,0,64) as first, ops.archive.media(remote,64,64) as second:
             assert ops.process(cfg,'archive','cloud')
             assert len(providers[s3].storage)==1
             assert first.read()==media[:64] and second.read()==media[64:128]
             with ops.db() as db:
-                assert db.execute("SELECT state FROM jobs WHERE kind='archive-delete'").fetchone()[0]=='queued'
+                job=db.execute("SELECT state,attempts,error FROM jobs WHERE kind='archive-delete'").fetchone()
+                assert tuple(job)==('queued',0,None)
                 db.execute("UPDATE jobs SET due=0 WHERE kind='archive-delete'")
         assert ops.process(cfg,'archive','cloud')
         assert len(providers[nas].storage)==len(providers[drive].storage)==1 and not providers[s3].storage
         assert {v['id'] for v in ops.archive.rows('cam01',now-1600,now)[0]['copies']}=={nas,drive}
+        remote=ops.archive.candidates(row['id'],drive)[0]
+        with patch.object(providers[drive],'media',side_effect=FileNotFoundError):
+            try:
+                with ops.archive.media(remote,0,1):
+                    raise AssertionError('Missing copy unexpectedly opened')
+            except FileNotFoundError:
+                pass
+        assert not ops.archive.candidates(row['id'],drive)
+        with ops.db() as db:
+            evidence=db.execute("SELECT availability,verification FROM archive_copies WHERE dest=?",(drive,)).fetchone()
+            assert tuple(evidence)==('missing','sha256-readback')
+
+
+
+
+def seed_cloud_copy(db,target,recording,start,*,path='cam01',kind='sd',size=1024):
+    row={'id':recording,'path':path,'start':start,'size':size}
+    store_copy(db,{'dest':'drive','endpoint':storage_identity(target)},
+               (row,kind,2,'h264','a'*64,{'key':recording}))
+
+
+def test_cloud_retention(root):
+    now=time.time()
+    nvr=SimpleNamespace(state=root,cams=['cam01','cam02'],lock=threading.RLock())
+    ops=Advanced(nvr,None,atomic_json)
+    target={'kind':'drive','managed':True,'accountId':'fixture','folderId':'fixture-folder',
+            'backup_enabled':False,'autoCleanup':True,'deleteMode':'permanent',
+            'days':1,'quotaBytes':0,'cameras':['cam01'],'types':['event_hd']}
+    cfg={'archives':{'drive':target}}
+    atomic_json(ops.path,cfg)
+
+    def plan():
+        with ops.db() as db:
+            used=db.execute("SELECT SUM(size) FROM archive_copies WHERE availability='available'").fetchone()[0]
+            ops.archive.retention(db,'drive',target,used,now)
+
+    first,second='e'*32,'f'*32
+    with ops.db() as db:
+        for i in range(200):
+            # Both camera and clip type are filtered before taking a batch.
+            seed_cloud_copy(db,target,f'{i:032x}',now-300000+i,
+                            path='cam02hd' if i<100 else 'cam01hd',
+                            kind='event_hd' if i<100 else 'hd')
+        seed_cloud_copy(db,target,first,now-200000,path='cam01hd',kind='event_hd')
+        seed_cloud_copy(db,target,second,now-190000,path='cam01hd',kind='event_hd')
+    plan()
+    with ops.db() as db:
+        assert {json.loads(r['payload'])['id'] for r in db.execute('SELECT payload FROM jobs')}=={first,second}
+
+    provider=SimpleNamespace(delete=lambda *args,**options: calls.append((args[0],args[-1],options)))
+    calls=[]
+    with patch.object(ops.archive,'backend',return_value=provider):
+        target['autoCleanup']=False
+        atomic_json(ops.path,cfg)
+        assert ops.process(cfg,'archive','cloud')
+        target.update(autoCleanup=True,days=90)
+        atomic_json(ops.path,cfg)
+        assert ops.process(cfg,'archive','cloud')
+        assert calls==[]
+        with ops.db() as db:
+            assert {row['state'] for row in db.execute('SELECT state FROM jobs')}=={'cancelled'}
+            assert ops.delete_archive_history(db)==2
+            # A job created before the origin marker follows current policy.
+            ops.enqueue(db,'archive-delete','drive',target,
+                        {'id':first,'identity':storage_identity(target),'mode':'permanent','pruneEmptyFolders':True},
+                        first+'/permanent')
+        target.update(days=1,deleteMode='trash')
+        atomic_json(ops.path,cfg)
+        assert ops.process(cfg,'archive','cloud')
+        assert calls==[(first,'trash',{'prune_empty':True})]
+
+        plan()
+        assert ops.archive.action({'action':'archive-protect','name':'drive','id':second,'protected':True},'admin')
+        assert ops.process(cfg,'archive','cloud')
+        assert len(calls)==1
+
+        assert ops.archive.action({'action':'archive-protect','name':'drive','id':second,'protected':False},'admin')
+        target.update(days=0,quotaBytes=200*1024)
+        atomic_json(ops.path,cfg)
+        plan()
+        # A different copy leaves the provider before the queued deletion starts.
+        with ops.db() as db:
+            db.execute("UPDATE archive_copies SET availability='missing' WHERE recording=?",('0'*32,))
+        assert ops.process(cfg,'archive','cloud')
+        assert len(calls)==1
+        with ops.db() as db:
+            assert db.execute("SELECT availability FROM archive_copies WHERE recording=?",(second,)).fetchone()[0]=='available'
+
+
+def test_cloud_upload_policy(root):
+    now=time.time()
+    source=root/'clip.mp4'
+    source.write_bytes(b'fixture video')
+    old_id,new_id,extra='1'*32,'2'*32,'3'*32
+    clip={'id':new_id,'path':'cam01','file':source.name,'start':now-500,'duration':2,
+          'mtime':now-400,'mtime_ns':source.stat().st_mtime_ns,'size':source.stat().st_size,
+          'protected':False,'playable':True}
+    nvr=SimpleNamespace(state=root,cams=['cam01','cam02'],lock=threading.RLock(),
+                        cleanup_lock=contextlib.nullcontext,guard=lambda:None,
+                        find=lambda _:clip,probe=lambda _: (2,'h264',None),open_record=lambda _:source.open('rb'))
+    ops=Advanced(nvr,None,atomic_json)
+    target={'kind':'drive','managed':True,'accountId':'fixture','folderId':'fixture-folder',
+            'backup_enabled':True,'cameras':['cam01'],'types':['sd'],'quotaBytes':clip['size']}
+    cfg={'archives':{'drive':target}}
+    atomic_json(ops.path,cfg)
+    with ops.db() as db:
+        ops.enqueue_archive(db,'drive',target,dict(clip,id=extra),'sd')
+    target['cameras']=['cam02']
+    atomic_json(ops.path,cfg)
+    provider=Provider({})
+    with patch.object(ops.archive,'backend',return_value=provider) as backend:
+        assert ops.process(cfg,'archive','cloud')
+        backend.assert_not_called()
+        target['cameras']=['cam01']
+        atomic_json(ops.path,cfg)
+        with ops.db() as db:
+            seed_cloud_copy(db,target,old_id,now-600,size=clip['size'])
+            ops.enqueue_archive(db,'drive',target,clip,'sd')
+        assert ops.process(cfg,'archive','cloud')
+        assert provider.storage=={}
+        with ops.db() as db:
+            assert db.execute("SELECT error FROM jobs WHERE state='failed'").fetchone()[0]=='ArchiveQuotaWaiting'
+            db.execute("UPDATE jobs SET due=? WHERE state='failed'",(now-1,))
+        target.update(autoCleanup=True,deleteMode='trash')
+        atomic_json(ops.path,cfg)
+
+        def pause_and_fail(*args):
+            ops.archive.change_state('drive','archive-pause')
+            raise OSError('Fixture upload interrupted')
+
+        with patch.object(provider,'put',side_effect=pause_and_fail):
+            assert ops.process(cfg,'archive','cloud')
+        with ops.db() as db:
+            row=db.execute("SELECT state,error,history_hidden FROM jobs WHERE json_extract(payload,'$.id')=?",(new_id,)).fetchone()
+            assert tuple(row)==('queued','OSError',0)
+            db.execute("UPDATE jobs SET due=0 WHERE state='queued'")
+        assert not ops.process(ops.config(),'archive','cloud')
+        ops.archive.change_state('drive','archive-resume')
+        assert ops.process(ops.config(),'archive','cloud')
+        assert len(provider.storage)==1
+        with ops.db() as db:
+            assert db.execute("SELECT state FROM jobs WHERE json_extract(payload,'$.id')=?",(new_id,)).fetchone()[0]=='done'
+
+
+
+def test_concurrent_archive(root):
+    recordings = {}
+    now = time.time()
+    for number in (1, 2):
+        clip = root/f"clip-{number}.mp4"
+        clip.write_bytes(bytes([number])*1024)
+        recording = f"{number:032x}"
+        row = {'id':recording,'path':'cam01','file':clip.name,'size':clip.stat().st_size,
+               'mtime_ns':clip.stat().st_mtime_ns,'start':now-600+number,'mtime':now-600,
+               'duration':2,'protected':False,'playable':True}
+        recordings[recording] = (row,clip)
+    first,second = recordings
+    archive_config = {'kind':'drive','label':'Fixture Drive','clientId':'fixture.apps.googleusercontent.com',
+                      'clientSecret':'fixture-secret','redirectUri':'http://localhost/nvr/archive/oauth',
+                      'folderId':'fixture-folder','backup_enabled':True}
+    nvr = SimpleNamespace(state=root,cams=['cam01'],lock=threading.RLock(),cleanup_lock=contextlib.nullcontext,
+                          guard=lambda:None, find=lambda key:recordings[key][0], probe=lambda _: (2,'h264',None),
+                          open_record=lambda row:recordings[row['id']][1].open('rb'))
+    ops = Advanced(nvr,lambda _: {'items':[]},atomic_json)
+    nvr.advanced = ops
+    with patch('nvr_features.archive_manager.provider_kinds',return_value=['drive']):
+        name = ops.archive.save_target('',archive_config)['id']
+        cfg = ops.config()
+        target = cfg['archives'][name]
+        ref = target['credentialRef']
+        target.update(disconnected=False,accountId='fixture-account')
+        atomic_json(ops.path,cfg)
+        secrets = ops.archive.secrets()
+        secrets[ref]['refreshToken'] = 'fixture-refresh'
+        atomic_json(ops.archive.secret_file,secrets)
+
+        provider = Provider({})
+        with patch.object(ops.archive,'backend',return_value=provider):
+            with ops.db() as db:
+                ops.enqueue_archive(db,name,target,recordings[first][0],'sd')
+            assert ops.process(cfg,'archive','cloud')
+            with ops.db() as db:
+                ops.enqueue_archive(db,name,target,recordings[second][0],'sd')
+            provider.entered,provider.release = threading.Event(),threading.Event()
+            with Server(('127.0.0.1',0),Handler) as httpd:
+                httpd.nvr = nvr
+                loop = threading.Thread(target=httpd.serve_forever,daemon=True)
+                loop.start()
+                worker = threading.Thread(target=ops.process,args=(cfg,'archive','cloud'))
+                worker.start()
+                try:
+                    assert provider.entered.wait(3)
+
+                    def request(recording,method='GET',*,byte_range=None,download=False):
+                        query = urlencode({'source':name,'download':int(download)})
+                        route = f"/nvr/archive/file/{recording}?{query}"
+                        headers = {'Range':byte_range} if byte_range else {}
+                        conn = HTTPConnection('127.0.0.1',httpd.server_port,timeout=3)
+                        try:
+                            conn.request(method,route,headers=headers)
+                            response = conn.getresponse()
+                            return (response.status,response.getheader('X-NVR-Source'),
+                                    response.getheader('Content-Disposition'),response.read())
+                        finally:
+                            conn.close()
+
+                    assert request(first,'HEAD') == (200,name,None,b'')
+                    assert request(first,byte_range='bytes=12-31') == (206,name,None,bytes([1])*20)
+                    status,source,disposition,data = request(first,download=True)
+                    assert (status,source,data) == (200,name,bytes([1])*1024)
+                    assert disposition.startswith('attachment;')
+                    assert request(second,'HEAD')[0] == 404  # No catalog entry before read-back.
+                    changes = dict(archive_config,clientSecret='',label='Renamed',quotaBytes=1024**3)
+                    assert ops.archive.save_target(name,changes)['id'] == name
+                    assert ops.config()['archives'][name]['credentialRef'] == ref
+                    assert ops.archive.secrets()[ref]['refreshToken'] == 'fixture-refresh'
+                    assert ops.archive.action({'action':'archive-protect','name':name,'id':first,'protected':True},
+                                              'fixture-admin') == {'ok':True}
+                    assert ops.archive.change_state(name,'archive-pause') == {'ok':True}
+                    assert request(first,'HEAD')[0] == 200
+                    assert ops.archive.change_state(name,'archive-resume') == {'ok':True}
+
+                    try:
+                        ops.archive.save_target(name,dict(changes,folderId='different-folder'))
+                    except BlockingIOError:
+                        pass
+                    else:
+                        raise AssertionError('Connection change overlapped with upload')
+
+                    provider.release.set()
+                    worker.join(6)
+                    assert not worker.is_alive()
+                    assert request(second,'HEAD')[0] == 200
+                    with ops.db() as db:
+                        ops.enqueue(db,'archive-delete',name,target,
+                                    {'id':second,'identity':storage_identity(target),'mode':'trash','origin':'manual'},second)
+                    deleting,finish_delete = threading.Event(),threading.Event()
+                    delete_copy = provider.delete
+
+                    def slow_delete(*args):
+                        deleting.set()
+                        assert finish_delete.wait(5)
+                        delete_copy(*args)
+
+                    with patch.object(provider,'delete',side_effect=slow_delete):
+                        cleanup_worker = threading.Thread(target=ops.process,args=(cfg,'archive','cloud'))
+                        cleanup_worker.start()
+                        try:
+                            assert deleting.wait(3)
+                            assert request(first,byte_range='bytes=0-3') == (206,name,None,bytes([1])*4)
+                            blocked = request(second)
+                            assert blocked[0] == 503
+                            assert json.loads(blocked[3])['error'] == 'Archive playback is busy; try again shortly.'
+                        finally:
+                            finish_delete.set()
+                            cleanup_worker.join(6)
+                        assert not cleanup_worker.is_alive()
+                    assert request(second,'HEAD')[0] == 404
+                finally:
+                    provider.release.set()
+                    worker.join(6)
+                    httpd.shutdown()
+                    loop.join(3)
+                assert not worker.is_alive()
+        assert not ops.archive.dest_operations and not ops.archive.dest_readers
+        assert len(provider.storage)==1
+        assert ops.archive.candidates(first,name)[0]['protected']
+        assert not ops.archive.candidates(second,name)
+        with ops.db() as db:
+            assert db.execute("SELECT COUNT(*) FROM jobs WHERE kind='archive' AND state='done'").fetchone()[0]==2
+
 
 
 if __name__=='__main__':
@@ -780,6 +1053,14 @@ if __name__=='__main__':
     with tempfile.TemporaryDirectory() as directory:
         test_orphan_jobs_and_removal(Path(directory))
     print('PASS old jobs, three destinations, stalled NAS, lost upload response, recovery, remote-only Range/playback, fallback, concurrent readers and scoped deletion')
+    with tempfile.TemporaryDirectory() as directory:
+        test_concurrent_archive(Path(directory))
+    with tempfile.TemporaryDirectory() as directory:
+        test_cloud_retention(Path(directory))
+    with tempfile.TemporaryDirectory() as directory:
+        test_cloud_upload_policy(Path(directory))
+    print('PASS concurrent upload, remote HEAD, Range playback, download, policy edits and per-clip deletion')
+    print('PASS cloud policy revalidation, scoped retention beyond 100 copies, quota and retry on pause')
     print('PASS retry eligibility, quota expiry, missing local vs mount error, verified-copy history and stable task IDs')
     print('PASS immediate Drive check while an upload holds the destination gate, without writing job rows (mock provider)')
     print('PASS Drive callback rejects logout, binds browser state and isolates credentials (mock provider)')

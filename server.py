@@ -8,7 +8,7 @@ from urllib.parse import urlsplit, parse_qs, urlencode, quote
 from urllib.request import Request, urlopen
 
 from nvr_features.archive_catalog import recording_key
-from nvr_features.archive_manager import DRIVE_INGRESS_ERROR
+from nvr_features.archive_manager import ArchiveBusy, DRIVE_INGRESS_ERROR
 from nvr_features.config_transfer import export_settings, prepare_settings
 from nvr_features.local_archive import native_deletion_disabled, recording_age, removal_policy
 
@@ -2392,12 +2392,16 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(416); self.send_header('Content-Range',f'bytes */{size}')
             self.send_header('Content-Length','0'); self.end_headers(); return
         length=end-start+1
+        busy=False
         for row in rows:
             if row['size']!=size:
                 continue
             with contextlib.ExitStack() as stack:
                 try:
                     src=stack.enter_context(manager.media(row,start,min(1,length) if self.command=='HEAD' else length))
+                except ArchiveBusy:
+                    busy=True
+                    continue
                 except Exception:
                     # Select another verified copy before committing response headers.
                     continue
@@ -2418,6 +2422,8 @@ class Handler(BaseHTTPRequestHandler):
                     except Exception:
                         pass  # Provider errors are private and headers were already sent.
                 return
+        if busy:
+            raise Problem('Archive playback is busy; try again shortly.',503)
         raise Problem('Archive copy offline, missing or unreadable',503)
 
     def request_body(self):

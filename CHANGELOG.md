@@ -2,6 +2,13 @@
 
 Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiểm thử và phạm vi nghiệm thu được ghi riêng theo môi trường. [TEST-RESULTS.md](TEST-RESULTS.md)
 
+## v3.1.5
+
+- **Tự dọn bản sao / Automatic archive cleanup** — Lọc camera và loại clip trước khi lấy lô 100. Kiểm tra lại tuổi, quota, chế độ xóa và bảo vệ trước khi thực hiện. Tác vụ xóa cũ thiếu dấu xác nhận được xét theo chính sách tự dọn hiện tại. Xem trước và xác nhận lại yêu cầu xóa thủ công cũ. / Filter before taking the batch and recheck age, quota, deletion mode and protection at execution. Old jobs without a recorded confirmation follow the current cleanup policy. Preview and confirm those manual requests again.
+- **Sao lưu / Backup** — Kiểm tra bộ lọc và quota trước khi upload, giữ tác vụ khi tạm dừng và đưa tác vụ lỗi quyền vào hàng đợi lại sau khi cấp quyền Google Drive. / Revalidate the upload scope and quota, preserve paused jobs and retry authorization failures after reconnecting Drive.
+- **Xem lại / Playback** — Phát hoặc tải clip đã xác minh trong khi cùng đích upload clip khác. Tự dọn một clip chỉ chặn đọc chính clip đó. / Play or download verified clips while the same destination uploads another clip. Cleanup can run alongside playback of a different clip.
+- **Giao diện / UI** — Màu xanh dương cho tiến độ upload trên thẻ đích và Lịch sử tác vụ. Màu đỏ cho lỗi HTTP trong Xem lại. / Consistent blue upload status in cards and job history, and red HTTP errors in Playback.
+
 ## v3.1.4
 
 - **Thanh bên / Sidebar** — Mini NVR, MediaMTX và vòng đếm ngược 16 px nằm trên một hàng khi mở thanh bên. Bấm tên dịch vụ để mở nút khởi động lại tương ứng trong Hệ thống. Bấm vòng để làm mới ngay. / Put Mini NVR, MediaMTX and the 16 px countdown ring on one row in the expanded sidebar. Select a service to open its restart controls or select the ring to refresh immediately.
