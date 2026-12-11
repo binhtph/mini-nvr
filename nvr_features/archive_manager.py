@@ -33,6 +33,25 @@ DRIVE_HA_CALLBACK = '/local/mini-nvr-drive-oauth.html'
 DRIVE_INGRESS_ERROR = 'Use the Home Assistant Drive callback page under /local/ or connect from the direct Mini NVR address.'
 
 
+def backup_estimate(target, cameras, daily_bytes, managed_bytes, free_bytes):
+    """Estimate how many days of the saved scope fit within its current limits."""
+    scope = target.get('cameras') or cameras
+    kinds = target.get('types') or TYPES
+    rates = [sum(daily_bytes.get(camera, {}).get(kind, 0) for kind in kinds) for camera in scope]
+    if not rates or any(rate <= 0 for rate in rates):
+        return {'days': None, 'dailyBytes': None}
+
+    daily = sum(rates)
+    limits = []
+    if target.get('quotaBytes'):
+        limits.append(target['quotaBytes'] / daily)
+    if free_bytes is not None:
+        limits.append((managed_bytes + free_bytes) / daily)
+    if target.get('autoCleanup') and target.get('days') and target.get('deleteMode') in MODES[target['kind']]:
+        limits.append(target['days'])
+    return {'days': min(limits) if limits else None, 'dailyBytes': daily}
+
+
 def drive_ingress_redirect(uri):
     return '/api/hassio_ingress/' in unquote(urlsplit(uri).path)
 
@@ -521,8 +540,9 @@ class ArchiveManager:
                         del self.dest_readers[name]
             self.read_slots.release()
 
-    def refresh(self,db,cfg):
+    def refresh(self,db,cfg,daily_bytes):
         result=[]
+        cameras=self.ops.nvr.cams
         now=time.time()
         for name,target in cfg.get('archives',{}).items():
             identity=storage_identity(target)
@@ -543,12 +563,15 @@ class ArchiveManager:
                     else 'error' if failed else 'connected' if last else 'checking')
             if status=='connected' and latest_capacity.get('writable') is False:
                 status='read-only'
+            stale=bool(last and (failed or now-last['stamp']>360))
+            free_bytes=latest_capacity.get('free') if status=='connected' and not stale else None
+            estimate=backup_estimate(target,cameras,daily_bytes,usage[0],free_bytes)
             result.append({'id':name,'label':target.get('label',name),'kind':target['kind'],'status':status,
                            'backupEnabled':self.ops.backup_enabled(target),'managed':bool(target.get('managed')),'required':bool(target.get('required')),
                            'managedBytes':usage[0],'files':usage[1],
                            'oldest':usage[2],'quotaBytes':target.get('quotaBytes') or None,'pending':pending[0],
                            'pendingBytes':pending[1],'oldestPending':pending[2],'capacity':latest_capacity,
-                           'updatedAt':last['stamp'] if last else None,'stale':bool(last and (failed or now-last['stamp']>360))})
+                           'updatedAt':last['stamp'] if last else None,'stale':stale,'backupEstimate':estimate})
             if active and target.get('managed') and target.get('autoCleanup'):
                 self.retention(db,name,target,usage[0],now)
         self.summary=result

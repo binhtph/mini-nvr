@@ -71,10 +71,10 @@ def number(x,low,high,label):
         return v
     except (ValueError,TypeError): raise Problem(f'{label}: giá trị phải từ {low:g} đến {high:g}.')
 
-def mtx(endpoint, payload=None):
+def mtx(endpoint, payload=None, *, timeout=5):
     try:
         req=Request(MTX+endpoint, data=None if payload is None else json.dumps(payload).encode(),headers={'Content-Type':'application/json'},method='DELETE' if '/paths/delete/' in endpoint else ('GET' if payload is None else ('POST' if '/paths/add/' in endpoint else 'PATCH')))
-        with urlopen(req,timeout=5) as res:
+        with urlopen(req,timeout=timeout) as res:
             raw=res.read(); return json.loads(raw) if raw else {}
     except Exception: raise Problem('MediaMTX Control API không phản hồi hoặc từ chối yêu cầu.',503)
 
@@ -1166,7 +1166,8 @@ class NVR:
         from nvr_features.update_check import UpdateChecker, read_current_version
         self.discovery = Discovery(self, mtx, atomic_json)
         version_dir = Path(__file__).resolve().parent
-        self.updater = UpdateChecker(read_current_version(version_dir), RUNTIME, version_dir=version_dir)
+        self.backend_version = read_current_version(version_dir)
+        self.updater = UpdateChecker(self.backend_version, RUNTIME, version_dir=version_dir)
         self.segment_evidence = ({}, 0)
     @property
     def cams(self): return sorted(set(self.legacy)|set(self.registry))
@@ -2389,7 +2390,16 @@ class Handler(BaseHTTPRequestHandler):
             if p=='/nvr/status': return self.send_data(self.n.status())
             if p=='/nvr/system/services':
                 job = service_job(self.n.cfg)
-                status = job | {'cooldownSeconds': service_cooldown(job)}
+                try:
+                    info = mtx('/info', timeout=1)
+                except Problem:
+                    info = None
+                version = info.get('version') if isinstance(info, dict) else None
+                status = job | {
+                    'cooldownSeconds': service_cooldown(job),
+                    'backendVersion': self.n.backend_version if self.n.backend_version != '0.0.0' else None,
+                    'mediamtxVersion': version if isinstance(version, str) and re.fullmatch(r'v?[0-9][0-9A-Za-z.+-]{0,63}', version) else None,
+                }
                 if RUNTIME == 'homeassistant' and job.get('state') == 'unknown':
                     status['canAcknowledge'] = True
                 return self.send_data(status)

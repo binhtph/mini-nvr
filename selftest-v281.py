@@ -20,7 +20,16 @@ with tempfile.TemporaryDirectory() as tmp:
     def schedule(args,timeout=8):calls.append(args);assert args[0]=='/usr/bin/systemd-run';assert '--on-active=2s' in args and args[-2]=='--service-action';return ''
     action={'target':'backend','confirm':'RESTART BACKEND'}
     try:
-        assert req('system/services')[1]=={'state':'idle','cooldownSeconds':0}
+        backend = Path('VERSION').read_text().strip()
+        idle = {'state':'idle','cooldownSeconds':0,'backendVersion':backend,'mediamtxVersion':None}
+        with patch.object(server,'mtx',return_value={'version':'v1.21.4','started':'fixture'}) as info:
+            assert req('system/services')[:2]==(200,{**idle,'mediamtxVersion':'v1.21.4'})
+            info.assert_called_once_with('/info',timeout=1)
+        for reply in ({'version':'invalid value'}, ['unexpected']):
+            with patch.object(server,'mtx',return_value=reply):
+                assert req('system/services')[:2]==(200,idle)
+        with patch.object(server,'mtx',side_effect=server.Problem('offline',503)):
+            assert req('system/services')[:2]==(200,idle)
         assert req('system/restart',action)[0]==403
         assert req('system/restart',{**action,'adminPassword':'test-password'})[0]==403
         _,_,h=req('auth/login',{'adminPassword':'test-password'});cookie=h['Set-Cookie'].split(';')[0]
@@ -32,7 +41,9 @@ with tempfile.TemporaryDirectory() as tmp:
             code,j,_=req('system/restart',action,cookie);assert code==202 and j['state']=='queued'
             assert req('system/restart',action,cookie)[0]==409
         assert len(calls)==1 and calls[0][-1]==j['id']
-        state = req('system/services')[1]
+        with patch.object(server,'mtx',side_effect=server.Problem('offline',503)):
+            state = req('system/services')[1]
+        assert state.pop('backendVersion')==backend and state.pop('mediamtxVersion') is None
         assert 0 < state.pop('cooldownSeconds') <= server.SERVICE_JOB_COOLDOWN
         assert state == j
         assert server.service_job(cfg)==j and server.service_job_path(cfg).stat().st_mode&0o777==0o600

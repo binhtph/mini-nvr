@@ -36,11 +36,36 @@ def mock(route):
     else:
         route.fulfill(json=fixture if path == "/nvr/status" else {"active": True})
 
+def live_action_boxes(page, width):
+    tile = page.locator('#liveGrid .tile').first
+    expand = tile.get_by_role('button', name='Xem một camera')
+    reconnect = tile.locator('[data-ui-action="stream:reconnect"]')
+    logs = tile.locator('.stream-actions button').last
+    if width == 390:
+        assert page.evaluate("matchMedia('(hover: none)').matches")
+        expect(expand).to_have_css('opacity', '0.88')
+        expect(tile.locator('.stream-actions')).to_have_css('opacity', '0.88')
+    else:
+        tile.hover()
+        expect(expand).to_have_css('opacity', '1')
+        expect(tile.locator('.stream-actions')).to_have_css('opacity', '1')
+    tile_box = tile.bounding_box()
+    actions = [reconnect, logs, expand]
+    boxes = [action.bounding_box() for action in actions]
+    for box in boxes:
+        assert box and box['x'] >= tile_box['x'] and box['y'] >= tile_box['y'], (width, box, tile_box)
+        assert box['x'] + box['width'] <= tile_box['x'] + tile_box['width']
+        assert box['y'] + box['height'] <= tile_box['y'] + tile_box['height']
+    for action in actions:
+        action.click(trial=True, timeout=3000)
+    return boxes
+
+
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM", "/usr/bin/chromium"),
                                  args=["--no-sandbox", "--autoplay-policy=no-user-gesture-required"])
     for width, height in [(360,800),(390,844),(768,1024),(1440,900)]:
-        page = browser.new_page(viewport={"width":width, "height":height})
+        page = browser.new_page(viewport={"width":width, "height":height}, has_touch=width == 390 and not baseline)
         page.route("http://nvr.test/**", mock)
         page.goto("http://nvr.test/")
         page.wait_for_function("document.querySelector('.tile iframe')?.contentDocument?.querySelector('video')?.currentTime > .2")
@@ -74,6 +99,75 @@ with sync_playwright() as pw:
             button = page.locator("button[data-layout='1']").bounding_box()
             assert 26 <= button["width"] <= 38 and button["height"] <= 36
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1")
+            actions_with_info = live_action_boxes(page, width)
+            overlay = page.locator('#liveGrid .tile-camera-label').first
+            flags = page.locator('#liveGrid .tile-status').first
+            expect(overlay).to_be_visible()
+            expect(flags).to_be_visible()
+            page.evaluate("window.originalVideo=document.querySelector('.tile iframe').contentDocument.querySelector('video');window.overlayChangeTime=originalVideo.currentTime")
+            page.locator('#liveFilterMoreBtn').click()
+            popup = page.locator('#liveFilterPopover').bounding_box()
+            assert popup['x'] >= 0 and popup['x'] + popup['width'] <= width, popup
+            show_info = page.get_by_role('switch',name='Hiện thông tin camera')
+            expect(show_info).to_be_checked()
+            show_info.press('Space')
+            expect(overlay).to_be_hidden()
+            expect(flags).to_be_hidden()
+            if output and width == 390:
+                page.screenshot(path=Path(output)/'live-info-off-390.png',animations='disabled')
+            page.keyboard.press('Escape')
+            assert live_action_boxes(page, width) == actions_with_info
+            if width == 1440:
+                page.mouse.move(0, 0)
+                reconnect = page.locator('#liveGrid .tile [data-ui-action="stream:reconnect"]').first
+                reconnect.focus()
+                expect(page.locator('#liveGrid .stream-actions').first).to_have_css('opacity', '1')
+                with page.expect_event('dialog') as confirmation:
+                    page.once('dialog', lambda dialog: dialog.dismiss())
+                    reconnect.press('Enter')
+                assert confirmation.value.type == 'confirm' and 'cam01' in confirmation.value.message
+            page.wait_for_function("document.querySelector('.tile iframe').contentDocument.querySelector('video')===originalVideo && originalVideo.currentTime>overlayChangeTime+.2")
+            if width == 1440:
+                page.locator('#liveFullscreen').click()
+                page.wait_for_function('document.fullscreenElement?.id === "liveGrid"')
+                expect(flags).to_be_hidden()
+                page.evaluate('document.exitFullscreen()')
+            page.reload()
+            page.wait_for_function("document.querySelector('.tile iframe')?.contentDocument?.querySelector('video')?.currentTime > .2")
+            expect(overlay).to_be_hidden()
+            expect(flags).to_be_hidden()
+            page.locator('#liveFilterMoreBtn').click()
+            expect(show_info).not_to_be_checked()
+            show_info.press('Space')
+            page.keyboard.press('Escape')
+            expect(overlay).to_be_visible()
+            expect(flags).to_be_visible()
+            if width in (390, 1440):
+                page.locator("button[data-layout='9']").click()
+                page.wait_for_function("document.querySelectorAll('#liveGrid iframe').length > 1")
+                actions_with_info = live_action_boxes(page, width)
+                page.locator('#liveFilterMoreBtn').click()
+                show_info.press('Space')
+                page.keyboard.press('Escape')
+                expect(flags).to_be_hidden()
+                assert live_action_boxes(page, width) == actions_with_info
+                expand = page.locator('#liveGrid .tile').first.get_by_role('button', name='Xem một camera')
+                if width == 390:
+                    expand.tap()
+                else:
+                    expand.click()
+                expect(page.locator('#liveGrid')).to_have_attribute('data-layout', '1')
+                expect(page.locator('#liveGrid iframe')).to_have_count(1)
+                page.locator('#liveFilterMoreBtn').click()
+                show_info.press('Space')
+                page.keyboard.press('Escape')
+                expect(flags).to_be_visible()
+                page.wait_for_function("document.querySelector('.tile iframe')?.contentDocument?.querySelector('video')?.currentTime > .2")
+            if width == 1440:
+                page.locator('#liveFullscreen').click()
+                page.wait_for_function('document.fullscreenElement?.id === "liveGrid"')
+                expect(flags).to_be_visible()
+                page.evaluate('document.exitFullscreen()')
             page.evaluate("window.playing=document.querySelector('.tile iframe').contentDocument.querySelector('video');window.start=playing.currentTime")
             page.locator("#uiLanguage").press("Enter")
             expect(page.get_by_role("heading", name="Live View")).to_be_visible()

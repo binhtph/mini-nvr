@@ -2,6 +2,13 @@
 
 Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiểm thử và phạm vi nghiệm thu được ghi riêng theo môi trường. [TEST-RESULTS.md](TEST-RESULTS.md)
 
+## v3.1.1
+
+- **Trực tiếp / Live View:** trình duyệt nhớ lựa chọn hiện thông tin camera trong Bộ lọc nâng cao. Các nút Phóng to, Kết nối lại và Nhật ký vẫn thao tác được khi ẩn thông tin. / Advanced filters remember the camera information preference. Expand, Reconnect and Logs still work with camera information hidden.
+- **Nguồn sự kiện / Event sources:** trạng thái nằm bên phải. Nhấp vào nguồn đang bật để sửa. / Status appears on the right. Select an active source to edit it.
+- **Sao lưu / Backup:** chia cài đặt đích thành Kết nối, Camera & loại clip và Chính sách lưu. Thẻ đích ước tính số ngày dựa trên các clip gần đây và cấu hình đã lưu. Trạng thái hiện **Đang tải lên** hoặc **Tạm dừng tải lên**. / Destination settings group connection, clip selection and retention. Destination cards estimate backup coverage and show upload or pause status.
+- **Hệ thống / System:** hiển thị phiên bản đang chạy của Mini NVR Backend và MediaMTX trong Quản lý dịch vụ. / Service Management shows the running Mini NVR Backend and MediaMTX versions.
+
 ## v3.1.0
 
 - Rút gọn nút thêm camera và nguồn sự kiện thành **+ Thêm**. Từng nguồn sự kiện có menu **Sửa**, **Tắt nguồn**, **Kiểm tra** và **Xóa**. Nguồn đã tắt có thể **Khôi phục** với cấu hình cũ.

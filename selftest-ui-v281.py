@@ -9,12 +9,12 @@ with sync_playwright() as p:
     b=p.chromium.launch(executable_path=os.environ.get('CHROMIUM','/usr/bin/chromium'),headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
     page=b.new_page(viewport={'width':1440,'height':900});page.set_default_timeout(10000);errs=[];page.on('pageerror',lambda e:errs.append(str(e)))
     html=Path('web/index.html').read_text().replace('<script defer src="/nvr.js"></script>','').replace('<link rel="stylesheet" href="/nvr.css">','')
-    page.set_content(html);page.add_style_tag(content=Path('web/nvr.css').read_text());page.evaluate('''data=>{window.fixture=data;window.job={state:'idle'};window.calls=[];window.down=0;window.jobReads=0;window.session=false;window.loginAttempts=0;window.acknowledgements=0;window.rejectAction=false;window.fetch=async(url,opts={})=>{
+    page.set_content(html);page.add_style_tag(content=Path('web/nvr.css').read_text());page.evaluate('''data=>{window.fixture=data;window.job={state:'idle'};window.calls=[];window.down=0;window.mtxVersion="v1.21.4";window.jobReads=0;window.session=false;window.loginAttempts=0;window.acknowledgements=0;window.rejectAction=false;window.fetch=async(url,opts={})=>{
         const reply=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json'}});
         if(url==='/nvr/status')return reply(window.fixture);
         if(url==='/nvr/auth/status')return reply({active:window.session});
         if(url==='/nvr/auth/login'){window.loginAttempts++;window.session=true;return reply({ok:true});}
-        if(url==='/nvr/system/services'){if(window.down>0){window.down--;return reply({},502);}if(window.job.state==='queued'&&++window.jobReads>=2)window.job={...window.job,state:'succeeded',updated:Date.now()/1000-20,message:'Mock recovery confirmed'};return reply(window.job);}
+        if(url==='/nvr/system/services'){if(window.down>0){window.down--;return reply({},502);}if(window.job.state==='queued'&&++window.jobReads>=2)window.job={...window.job,state:'succeeded',updated:Date.now()/1000-20,message:'Mock recovery confirmed'};return reply({...window.job,backendVersion:"3.1.7",mediamtxVersion:window.mtxVersion});}
         if(url==='/nvr/system/maintenance/acknowledge'){
             const body=JSON.parse(opts.body);
             if(body.id!==window.job.id||body.confirm!=='ACKNOWLEDGE MAINTENANCE')return reply({},409);
@@ -39,7 +39,17 @@ with sync_playwright() as p:
     page.wait_for_function('loginAttempts===1 && document.getElementById("adminSession").dataset.active==="1"')
     assert page.locator('#adminInput').input_value()==''
     print('PASS Admin confirmation: password + Enter submits; Cancel and Escape do not')
-    page.locator('button[data-tab="system"]').click();page.wait_for_function('!document.getElementById("restartBackend").disabled');page.on('dialog',lambda d:d.accept());page.locator('#restartBackend').click();page.wait_for_function('window.calls.length===1');assert page.locator('#restartMediaMTX').is_disabled();page.evaluate('document.getElementById("restartBackend").click();document.getElementById("restartMediaMTX").click()');page.wait_for_function('document.getElementById("serviceJobStatus").dataset.state==="succeeded"',timeout=20000);page.wait_for_function('!document.getElementById("restartBackend").disabled');assert page.evaluate('calls.length')==1;assert page.locator('#adminSession').inner_text()=='Đăng nhập Admin';assert page.evaluate('calls[0].confirm')=='RESTART BACKEND';assert 'Mock recovery confirmed' in page.locator('#serviceJobStatus').inner_text();print('PASS mock Chromium: backend restart confirmation, both buttons disabled, no duplicate POST, temporary 502 recovery, Admin session reset')
+    page.locator('button[data-tab="system"]').click()
+    page.wait_for_function('!document.getElementById("restartBackend").disabled')
+    assert page.locator('#serviceBackendVersion').inner_text()=='3.1.7'
+    assert page.locator('#serviceMtxVersion').inner_text()=='v1.21.4'
+    page.evaluate('window.mtxVersion=null; refreshServiceJob()')
+    page.wait_for_function('document.getElementById("serviceMtxVersion").textContent==="—"')
+    assert page.locator('#serviceBackendVersion').inner_text()=='3.1.7'
+    assert page.locator('#restartMediaMTX').is_enabled()
+    page.evaluate('window.mtxVersion="v1.22.0"; refreshServiceJob()')
+    page.wait_for_function('document.getElementById("serviceMtxVersion").textContent==="v1.22.0"')
+    page.on('dialog',lambda d:d.accept());page.locator('#restartBackend').click();page.wait_for_function('window.calls.length===1');assert page.locator('#restartMediaMTX').is_disabled();page.evaluate('document.getElementById("restartBackend").click();document.getElementById("restartMediaMTX").click()');page.wait_for_function('document.getElementById("serviceJobStatus").dataset.state==="succeeded"',timeout=20000);page.wait_for_function('!document.getElementById("restartBackend").disabled');assert page.evaluate('calls.length')==1;assert page.locator('#adminSession').inner_text()=='Đăng nhập Admin';assert page.evaluate('calls[0].confirm')=='RESTART BACKEND';assert 'Mock recovery confirmed' in page.locator('#serviceJobStatus').inner_text();print('PASS mock Chromium: backend restart confirmation, both buttons disabled, no duplicate POST, temporary 502 recovery, Admin session reset')
     page.evaluate("""() => {
         window.job={...window.job, state:'succeeded', updated:Date.now()/1000+3600, cooldownSeconds:2};
         return refreshServiceJob();

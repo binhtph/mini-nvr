@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 from nvr_features.advanced import Advanced, public_config, revised_config
 from nvr_features.archive import NAS
+from nvr_features.archive_manager import backup_estimate
 from nvr_features.retention import plan
 from server import Handler, Server
 
@@ -130,7 +131,53 @@ def test_history_paging_and_errors(root):
             httpd.shutdown();t.join()
 
 
+def test_archive_estimate(root):
+    root.mkdir()
+    now = 1000000
+    def clip(path, age, size, **overrides):
+        return dict(path=path, start=now-age, size=size, duration=120,
+                    file='fixture.mp4', playable=True, protected=False) | overrides
+    clips = [
+        clip('cam01', 90000, 900),
+        clip('cam01', 3600, 600),
+        clip('cam01hd', 3200, 900),
+        clip('cam01hd', 2500, 1200),
+        clip('cam01', 1900, 900, protected=True),
+        clip('cam01', 1800, 900, file='fixture.ts'),
+        clip('cam02', 120, 600),
+    ]
+    events = SimpleNamespace(intervals=lambda camera, start, end: [
+        {'start': now-3300, 'end': now-2900},
+        {'start': now-3270, 'end': now-3250},
+        {'start': now-2380, 'end': now-2200},
+    ])
+    nvr = SimpleNamespace(state=root, cams=['cam01','cam02'], scan=lambda: clips,
+                          snapshot=clips, events=events, storage_ok=lambda: True)
+    ops = Advanced(nvr,None)
+    target = {'kind':'nas','cameras':['cam01'],'types':['sd','hd'],'quotaBytes':3600}
+    expected = {'days':2, 'dailyBytes':1800}
+    with patch('nvr_features.advanced.time.time', return_value=now):
+        assert ops.action({'action':'archive-estimate'}) == {
+            'dailyBytes': {'cam01': {'sd':600, 'hd':1200, 'event_hd':900}}
+        }
+        ops.monitor({'archives':{'estimate':target}})
+        assert ops.archive.summary[0]['backupEstimate'] == expected
+        nvr.storage_ok = lambda: False
+        ops.monitor({'archives':{'estimate':target}})
+        assert ops.archive.summary[0]['backupEstimate'] == {'days':None, 'dailyBytes':None}
+
+    daily = {'cam01': {'sd':600, 'hd':1200, 'event_hd':900}}
+    assert backup_estimate(target, nvr.cams, daily, 1000, None) == expected
+    assert backup_estimate(target, nvr.cams, daily, 1000, 350)['days'] == 0.75
+    chronological = {**target, 'days':1, 'autoCleanup':True, 'deleteMode':'permanent'}
+    assert backup_estimate(chronological, nvr.cams, daily, 1000, None)['days'] == 1
+    assert backup_estimate({**chronological, 'autoCleanup':False}, nvr.cams, daily, 1000, None) == expected
+    assert backup_estimate({**target, 'cameras':[]}, nvr.cams, daily, 1000, None)['dailyBytes'] is None
+    assert backup_estimate({**target, 'quotaBytes':0}, nvr.cams, daily, 1000, None)['days'] is None
+
+
 def run(root):
+    test_archive_estimate(root/'archive-estimate')
     test_archive_history(root/'archive-history')
     test_history_paging_and_errors(root/'history-paging')
     target={'kind':'webhook','enabled':True,'url':'https://example.invalid/alerts','token':'fixture'}

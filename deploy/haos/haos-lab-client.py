@@ -57,6 +57,9 @@ def check_version():
     assert request("/nvr.css")[1] and request("/nvr.js")[1]
     assert request("/fonts/nvr-sans.woff2")[1][:4] == b"wOF2"
     until(lambda: api("/nvr/ready")["storageOK"])
+    services = api("/nvr/system/services")
+    assert services["backendVersion"] == version
+    assert re.fullmatch(r"v?[0-9]+(?:\.[0-9]+)+[0-9A-Za-z.+-]*", services["mediamtxVersion"] or "")
     password = (work / "admin").read_text().strip()
     assert api("/nvr/auth/login", {"adminPassword": password})["ok"]
     assert api("/nvr/auth/status", {})["active"]

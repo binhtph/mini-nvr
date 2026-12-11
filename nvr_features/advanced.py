@@ -1,4 +1,5 @@
 """Opt-in notifications, archive jobs and retention. Runs outside recording threads."""
+from bisect import bisect_left
 import contextlib
 import hashlib
 import json
@@ -146,6 +147,7 @@ class Advanced:
         self.schema_lock=threading.Lock()
         self.schema_ready=False
         self.upload_progress={}
+        self.archive_daily_sample=None
         self.archive=ArchiveManager(self)
 
     def config(self):
@@ -220,6 +222,49 @@ class Advanced:
             return 'event_hd'
         return 'hd'
 
+    def archive_estimate(self, clips=None):
+        """Estimate daily backup volume from the local scan, without reading clip contents."""
+        now = time.time()
+        day = 86400
+        cutoff = now - day
+        first = {}
+        samples = {}
+        cameras = set(self.nvr.cams)
+        for clip in self.nvr.scan() if clips is None else clips:
+            path = clip['path']
+            camera = path.removesuffix('hd')
+            start = clip['start']
+            if (camera not in cameras or not clip['file'].endswith('.mp4') or
+                    not clip['playable'] or clip['protected'] or start >= now):
+                continue
+            first[camera] = min(start, first.get(camera, now))
+            if start >= cutoff:
+                samples.setdefault(camera, []).append(clip)
+
+        daily = {}
+        for camera, clips in samples.items():
+            coverage = now - max(cutoff, first[camera])
+            if coverage < 1800:
+                continue
+            # Match archive_type's overlap boundaries. Query each camera's events
+            # once and retain the greatest prior end to handle overlapping events.
+            starts, latest_ends = [], []
+            if any(clip['path'].endswith('hd') for clip in clips):
+                for event in self.nvr.events.intervals(camera, cutoff, now):
+                    starts.append(event['start'])
+                    latest_ends.append(max(event['end'], latest_ends[-1] if latest_ends else event['end']))
+            totals = {'sd': 0, 'hd': 0, 'event_hd': 0}
+            for clip in clips:
+                kind = 'sd'
+                if clip['path'].endswith('hd'):
+                    start = clip['start']
+                    end = start + max(1, clip['duration'])
+                    event_count = bisect_left(starts, end)
+                    kind = 'event_hd' if event_count and latest_ends[event_count-1] >= start else 'hd'
+                totals[kind] += clip['size']
+            daily[camera] = {kind: round(size * day / coverage) for kind, size in totals.items()}
+        return {'dailyBytes': daily}
+
     def enqueue_archive(self,db,name,target,r,clip_type):
         if db.execute('SELECT 1 FROM archive_copies WHERE recording=? AND dest=? AND identity=?',
                       (r['id'],name,storage_identity(target))).fetchone():
@@ -292,10 +337,18 @@ class Advanced:
             now_scan=time.time()
             ready=[(r,self.archive_type(r)) for r in list(self.nvr.snapshot) if r['file'].endswith('.mp4') and r['playable'] and
                    (not r['protected'] or r['path'] in disabled_paths and now_scan-r['mtime']>=180)]
+        if safe and cfg.get('archives'):
+            sampled_at=time.monotonic()
+            if self.archive_daily_sample is None or sampled_at-self.archive_daily_sample[0]>=60:
+                daily=self.archive_estimate(self.nvr.snapshot)['dailyBytes']
+                self.archive_daily_sample=(sampled_at,daily)
+        else:
+            self.archive_daily_sample=None
+        daily_bytes=self.archive_daily_sample[1] if self.archive_daily_sample else {}
         with self.db() as db:
             for key,val,ev_kind,cam in notify_observations:
                 self.observe(db,cfg,key,val,ev_kind,cam)
-            self.archive.refresh(db,cfg)
+            self.archive.refresh(db,cfg,daily_bytes)
             db.execute("DELETE FROM jobs WHERE kind='notify' AND state IN ('done','failed') AND created<?",(time.time()-30*86400,))
             db.execute("DELETE FROM jobs WHERE kind='archive-check' AND state IN ('done','failed') AND created<?",(time.time()-86400,))
             db.execute('DELETE FROM archive_leases WHERE expires<=?',(time.time(),))
@@ -558,8 +611,10 @@ class Advanced:
             return {'config': public_config(section), 'revision': revision(section)}
 
     def action(self,data,session=None):
-        cfg=self.config()
         op=data.get('action','history')
+        if op=='archive-estimate':
+            return self.archive_estimate()
+        cfg=self.config()
         if isinstance(op,str) and op.startswith('archive-'):
             return self.archive.action(data,session)
         if op in ('section', 'save-section'):

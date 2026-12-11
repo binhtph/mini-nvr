@@ -259,6 +259,17 @@ with sync_playwright() as pw:
     row = page.locator(".event-source-row").filter(has=page.locator(f'[data-event-menu="{source_id}"]'))
     menu = row.locator(".cam-menu-panel")
     trigger = row.locator(".cam-menu-btn")
+    source = status["events"]["sources"][1]
+    source.update(connected=True, message="Connected")
+    page.evaluate("refreshStatus()")
+    expect(row.locator(".sb-dot")).to_have_count(0)
+    expect(row.locator(".dest-connection")).to_have_text("Đã kết nối")
+    expect(row.locator(".event-source-main > span").first).not_to_contain_text("Connected")
+    with page.expect_request(lambda request: request.url.endswith("/nvr/events/details")) as requested:
+        row.locator("button.event-source-main").press("Enter")
+    assert requested.value.post_data_json["id"] == source_id
+    expect(page.locator("#eventDialog")).to_be_visible()
+    page.keyboard.press("Escape")
     trigger.press("Enter")
     expect(menu.get_by_role("button")).to_have_text(["Sửa", "Tắt nguồn", "Kiểm tra", "Xóa"])
     page.evaluate("refreshStatus()")
@@ -294,6 +305,7 @@ with sync_playwright() as pw:
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1")
     send_source("Tắt nguồn", "disable", confirm=True)
     expect(row).to_contain_text("Đã tắt")
+    expect(row.locator("button.event-source-main")).to_have_count(0)
     trigger.press("Space")
     expect(menu.get_by_role("button")).to_have_text(["Khôi phục", "Xóa"])
     screenshot(page, "05-event-providers")

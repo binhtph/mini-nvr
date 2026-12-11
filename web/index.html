@@ -5,7 +5,7 @@
     <button aria-controls="nav" aria-expanded="true" aria-label="Thu gọn / mở menu" class="icon-btn" id="uiNavToggle" title="Thu gọn menu" type="button"><svg aria-hidden="true" class="ui-icon" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" viewbox="0 0 24 24"><rect height="16" rx="2" width="18" x="3" y="4"></rect><path d="M9 4v16"></path></svg></button>
     <span class="wordmark">mini nvr</span>
     <span class="host-pill" id="host">—</span>
-    <span class="ver-tag" id="releaseVersion">3.1.0</span>
+    <span class="ver-tag" id="releaseVersion">3.1.1</span>
   </div>
   <div class="headstatus">
     <div class="ui-swatches" id="uiSwatches" role="group" aria-label="Màu nhấn"><button type="button" class="swatch-btn" data-accent-choice="mono" aria-pressed="true" aria-label="Đơn sắc" title="Đơn sắc"><span class="swatch-dot" data-dot="mono"></span></button><button type="button" class="swatch-btn" data-accent-choice="blue" aria-pressed="false" aria-label="Xanh" title="Xanh"><span class="swatch-dot" data-dot="blue"></span></button><button type="button" class="swatch-btn" data-accent-choice="amber" aria-pressed="false" aria-label="Hổ phách" title="Hổ phách"><span class="swatch-dot" data-dot="amber"></span></button></div>
@@ -76,7 +76,7 @@
             <select id="liveFilter" aria-label="Lọc camera"><option value="all">Tất cả</option><option value="online">Online</option><option value="record">Recording enabled</option><option value="event">Event mode</option><option value="motion">Event / Post</option><option value="audio">Có audio (đã phát hiện)</option><option value="error">Fallback / Offline</option></select>
             <button type="button" class="icon-btn" id="liveFilterMoreBtn" aria-expanded="false" aria-controls="liveFilterPopover" title="Bộ lọc nâng cao" aria-label="Bộ lọc nâng cao"><svg aria-hidden="true" class="ui-icon i-sm" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/></svg></button>
             <div class="popover-panel" id="liveFilterPopover" hidden>
-              <div class="controls"><label>Nguồn Event<select id="liveSource"><option value="all">All sources</option><option value="none">Không gán nguồn</option></select></label><label>Sắp xếp<select id="liveGroup"><option value="id">Camera ID</option><option value="source">Theo nguồn Event</option></select></label><button id="applyLiveFilter" class="primary">Áp dụng</button></div>
+              <div class="controls"><label>Nguồn Event<select id="liveSource"><option value="all">All sources</option><option value="none">Không gán nguồn</option></select></label><label>Sắp xếp<select id="liveGroup"><option value="id">Camera ID</option><option value="source">Theo nguồn Event</option></select></label><label class="live-tile-info-toggle"><input id="liveTileInfo" type="checkbox" role="switch" checked>Hiện thông tin camera</label><button id="applyLiveFilter" class="primary">Áp dụng</button></div>
             </div>
           </div>
           <div id="livePager" hidden><button id="livePrev" title="Trang trước" aria-label="Trang trước">‹</button><span id="livePageInfo"></span><button id="liveNext" title="Trang sau" aria-label="Trang sau">›</button></div>
@@ -349,8 +349,8 @@
         <div id="hostDetails"></div>
       </div>
       <div class="panel service-panel system-overview">
-        <div class="service-row"><div><strong>Mini NVR Backend</strong><p class="muted">API, Event Engine, Playback, Sao lưu</p></div><span class="pill" id="serviceBackendState">—</span><button id="restartBackend" class="service-restart" type="button" disabled>Khởi động lại Backend</button></div>
-        <div class="service-row"><div><strong>MediaMTX</strong><p class="muted">RTSP, Live View, Recording · không ảnh hưởng khi nâng cấp UI</p></div><span class="pill" id="serviceMtxState">—</span><button id="restartMediaMTX" class="service-restart" type="button" disabled>Khởi động lại MediaMTX</button></div>
+        <div class="service-row"><div><strong>Mini NVR Backend</strong> <span id="serviceBackendVersion" class="ver-tag">—</span><p class="muted">API, Event Engine, Playback, Sao lưu</p></div><span class="pill" id="serviceBackendState">—</span><button id="restartBackend" class="service-restart" type="button" disabled>Khởi động lại Backend</button></div>
+        <div class="service-row"><div><strong>MediaMTX</strong> <span id="serviceMtxVersion" class="ver-tag">—</span><p class="muted">RTSP, Live View, Recording · không ảnh hưởng khi nâng cấp UI</p></div><span class="pill" id="serviceMtxState">—</span><button id="restartMediaMTX" class="service-restart" type="button" disabled>Khởi động lại MediaMTX</button></div>
         <div class="service-result" role="status" aria-live="polite" id="serviceJobStatus">Đang kiểm tra trạng thái bảo trì…</div>
         <p id="serviceBlockReason" class="service-block-reason warning" role="status" hidden></p>
         <button id="serviceAcknowledge" type="button" hidden>Kiểm tra để mở khóa</button>
@@ -385,7 +385,7 @@
       <div class="m-stat" data-m-metric="storage" data-tone="unknown"><div class="m-stat-top"><span>Lưu trữ</span><strong id="mStoreVal">—</strong></div><div class="sb-meter"><i id="mStoreBar"></i></div></div>
     </section>
 
-    <footer class="sr-only"><span class="pill" id="apiState">Đang kết nối</span> · Mini NVR <span id="footerVersion">3.1.0</span> · Recording Engine 2.7.3.1 · GMT+7 · LAN/VPN only</footer>
+    <footer class="sr-only"><span class="pill" id="apiState">Đang kết nối</span> · Mini NVR <span id="footerVersion">3.1.1</span> · Recording Engine 2.7.3.1 · GMT+7 · LAN/VPN only</footer>
   </main>
 </div>
 
