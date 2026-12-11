@@ -62,20 +62,23 @@ def live_action_boxes(page, width):
 
 
 def check_resource_navigation(page, resource, touch=False):
-    expect(resource.locator('.resource-shortcut')).to_have_count(3)
+    bottom = resource.get_attribute('id') == 'mobileStats'
+    expect(resource.locator('.resource-shortcut')).to_have_count(2 if bottom else 3)
     camera = resource.get_by_role('button', name='Open camera settings')
     system = resource.get_by_role('button', name='Open system overview')
     disk = resource.get_by_role('button', name='Open recording disk')
-    expect(camera).to_have_accessible_description('10/10')
-
-    page.locator('button[data-tab="cameras"]').click()
-    page.locator('[data-sub="cam-events"]').click()
-    if touch:
-        camera.tap()
+    if bottom:
+        expect(camera).to_have_count(0)
+        assert resource.locator('[data-m-metric]').evaluate_all(
+            'nodes => nodes.map(node => node.dataset.mMetric)'
+        ) == ['cpu', 'ram', 'temperature', 'storage']
     else:
+        expect(camera).to_have_accessible_description('10/10')
+        page.locator('button[data-tab="cameras"]').click()
+        page.locator('[data-sub="cam-events"]').click()
         camera.press('Enter')
-    expect(page.locator('#cameras [data-subpanel="cam-list"]')).to_be_visible()
-    expect(page.locator('#cameras .page-title')).to_be_focused()
+        expect(page.locator('#cameras [data-subpanel="cam-list"]')).to_be_visible()
+        expect(page.locator('#cameras .page-title')).to_be_focused()
 
     for metric in ('cpu', 'ram', 'temperature'):
         page.locator('button[data-tab="system"]').click()
@@ -266,7 +269,15 @@ with sync_playwright() as pw:
             expect(refresh).to_be_visible()
             expect(backend).to_have_attribute('data-state','online')
             expect(mediamtx).to_have_attribute('data-state','online')
-            page.wait_for_function('Number(document.getElementById("sbStatusSeconds").textContent) < 10')
+            expect(backend).to_have_text('Mini NVR')
+            expect(mediamtx).to_have_text('MediaMTX')
+            expect(refresh).to_have_text('')
+            ring = refresh.locator('.sb-refresh-ring')
+            expect(ring).to_have_css('width','16px')
+            boxes = [control.bounding_box() for control in (backend,mediamtx,refresh)]
+            assert max(box['y'] for box in boxes) - min(box['y'] for box in boxes) < 1, boxes
+            assert boxes[0]['x'] < boxes[1]['x'] < boxes[2]['x'], boxes
+            page.wait_for_function("parseFloat(document.querySelector('.sb-refresh-ring').style.getPropertyValue('--status-fill')) < 95")
             page.evaluate('window.beforeStatusRefresh = document.querySelector("#liveGrid iframe")')
             fixture['api']=False
             try:
@@ -274,7 +285,8 @@ with sync_playwright() as pw:
                     refresh.press('Enter')
                 expect(backend).to_have_attribute('data-state','online')
                 expect(mediamtx).to_have_attribute('data-state','offline')
-                expect(page.locator('#sbStatusSeconds')).to_have_text('10')
+                expect(refresh).to_have_text('')
+                assert ring.evaluate("node => parseFloat(node.style.getPropertyValue('--status-fill'))") > 95
                 assert page.evaluate('window.beforeStatusRefresh === document.querySelector("#liveGrid iframe")')
             finally:
                 fixture['api']=True
@@ -296,8 +308,21 @@ with sync_playwright() as pw:
             page.locator("#uiNavToggle").click()
             expect(page.locator("#mobileStats")).to_be_visible()
             expect(refresh).to_be_hidden()
+            expect(backend).to_be_hidden()
+            expect(mediamtx).to_be_hidden()
             page.locator("#uiNavToggle").click()
             expect(refresh).to_be_visible()
+
+            restarts = []
+            page.on('request',lambda request: restarts.append(request) if request.url.endswith('/nvr/system/restart') else None)
+            backend.press('Enter')
+            expect(page.locator('#systemOverview')).to_have_attribute('aria-pressed','true')
+            expect(page.locator('#restartBackend')).to_be_in_viewport()
+            page.wait_for_function("['serviceBackendHeading','restartBackend'].includes(document.activeElement.id)")
+            mediamtx.click()
+            expect(page.locator('#restartMediaMTX')).to_be_in_viewport()
+            page.wait_for_function("['serviceMtxHeading','restartMediaMTX'].includes(document.activeElement.id)")
+            assert not restarts
         if width == 360 and not baseline:
             page.locator('[data-tab=playback]').click()
             expect(page.locator('#playback')).to_be_visible()
@@ -330,7 +355,7 @@ with sync_playwright() as pw:
                 expect(page.locator('#sbFooter [data-resource-tab="cameras"]')).to_be_hidden()
                 check_resource_navigation(page, page.locator('#mobileStats'))
                 page.locator('#uiLanguage').click()
-                for label in ('Mở cấu hình camera', 'Mở tổng quan hệ thống', 'Mở ổ ghi'):
+                for label in ('Mở tổng quan hệ thống', 'Mở ổ ghi'):
                     expect(page.locator('#mobileStats').get_by_role('button', name=label)).to_be_visible()
         page.close()
     browser.close()

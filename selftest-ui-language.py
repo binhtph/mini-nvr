@@ -11,6 +11,8 @@ fixture_namespace = {}
 exec(fixture_source.split("with sync_playwright() as p:")[0], fixture_namespace)
 fixture = fixture_namespace["fixture"]
 fixture["cameras"][0]["label"] = "Cổng nhà"
+fixture["forecast"]["estimatedRetentionSeconds"] = 14.1 * 3600
+fixture["archiveStorage"] = [{"id":"example","label":"Kho lạnh","kind":"nas"}]
 root = Path("web")
 with sync_playwright() as p:
     browser = p.chromium.launch(
@@ -31,6 +33,11 @@ with sync_playwright() as p:
             route.fulfill(path=root / file)
         elif path == "/nvr/status":
             route.fulfill(json=fixture)
+        elif path == "/nvr/system/services":
+            route.fulfill(json={"state":"succeeded","target":"backend","message":
+                "Restart thành công; dịch vụ và API đã phục hồi. Kiểm tra camera/recording riêng."})
+        elif path == "/nvr/system/diagnostics":
+            route.fulfill(json={"text":"Báo cáo gốc", "truncated":True})
         elif path == "/nvr/auth/status":
             route.fulfill(json=auth)
         elif path == "/nvr/auth/idle-timeout":
@@ -66,6 +73,9 @@ with sync_playwright() as p:
     page.evaluate("notice('Camera không hợp lệ.', true)")
     expect(page.locator("#notice")).to_have_text("Invalid camera.")
     assert page.evaluate("document.querySelector('.tile iframe') === window.liveFrame")
+    page.locator("#liveFilterMoreBtn").click()
+    expect(page.locator("#applyLiveFilter")).to_have_text("Apply")
+    page.keyboard.press("Escape")
     for width in (360, 390):
         page.set_viewport_size({"width": width, "height": 800})
         for locale in ("en", "vi"):
@@ -126,6 +136,8 @@ with sync_playwright() as p:
     expect(page.get_by_role("checkbox", name="Clear password")).to_be_visible()
     expect(page.locator("#mqttRefresh")).to_have_accessible_name("Refresh MQTT status")
     expect(page.locator("#mqttSave")).to_have_text("Save settings")
+    expect(page.locator("#integrationsMeta")).to_have_text("MQTT Discovery · 1 backup destination")
+    expect(page.locator("#storageMeta")).to_contain_text("est. 14.1 hr")
     expect(page.locator("#mqttUser")).to_have_value("edited-account")
     with page.expect_response(lambda r: r.url.endswith("/integration/mqtt") and r.request.post_data_json.get("enabled") is True):
         page.locator("#mqttSave").click()
@@ -137,7 +149,22 @@ with sync_playwright() as p:
     page.locator('button[data-tab="cameras"]').click()
     page.locator('[data-sub="cam-events"]').click()
     expect(page.locator('#eventCheck')).to_have_text("Check ISAPI")
-    page.locator('button[data-tab="system"]').click()
+    expect(page.locator('#cameras').get_by_text("Event snapshots",exact=True)).to_be_visible()
+    page.locator('#sbBackend').click()
+    expect(page.locator('#restartBackend')).to_have_text("Restart Backend")
+    expect(page.locator('#restartMediaMTX')).to_have_text("Restart MediaMTX")
+    expect(page.locator('#serviceJobStatus')).to_have_text(
+        "Backend · Succeeded — Restart succeeded. The service and API have recovered. Check cameras and recording separately."
+    )
+    page.locator('#systemDiagnostics').click()
+    expect(page.locator('#diagnosticsStatus')).to_have_text("Not run.")
+    page.locator('#runDiagnostics').click()
+    expect(page.locator('#diagnosticsStatus')).to_have_text("Report truncated (size limit).")
+    expect(page.locator('#diagnosticsReport')).to_have_text("Báo cáo gốc")
+    language.click()
+    expect(page.locator('#diagnosticsStatus')).to_have_text("Báo cáo chưa đầy đủ (giới hạn dung lượng).")
+    expect(page.locator('#diagnosticsReport')).to_have_text("Báo cáo gốc")
+    language.click()
     page.locator('#systemSettings').click()
     idle = page.locator("#adminIdleMinutes")
     expect(idle).to_have_accessible_name("Admin idle timeout")

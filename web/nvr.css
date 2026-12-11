@@ -697,51 +697,38 @@ button:is(.danger, [data-remove])::before {
 [data-m-metric][data-tone="unknown"] .sb-meter i { width: 0 !important; }
 
 .sb-conn {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
   align-items: center;
-  gap: 4px 5px;
+  gap: 3px;
+  white-space: nowrap;
+}
+.app-nav .sb-service,
+.app-nav .sb-status-refresh {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  height: 28px;
+  margin: 0;
+  padding: 0 3px;
+  gap: 4px;
   font-size: 11.5px;
 }
-.sb-service { grid-column: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 5px; }
 .sb-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--muted); }
 .sb-service[data-state="online"] .sb-dot { background: var(--ok); }
 .sb-service[data-state="offline"] .sb-dot { background: var(--bad); }
-.sb-service-state { color: var(--muted); font-size: 10.5px; }
-.sb-service[data-state="offline"] .sb-service-state { color: var(--bad); }
-.app-nav .sb-status-refresh {
-  grid-column: 2;
-  grid-row: 1 / span 2;
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  padding: 0;
-  margin: 0;
-  border-radius: 50%;
-}
+.app-nav .sb-status-refresh { width: 28px; flex: none; margin-inline-start: auto; }
 .sb-refresh-ring {
   --status-fill: 100%;
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
   background: conic-gradient(var(--accent) var(--status-fill), var(--line) var(--status-fill));
-  color: var(--text);
-}
-.sb-refresh-ring > span {
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: var(--surface);
-  font: 11px/1 var(--mono);
-  font-variant-numeric: tabular-nums;
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
 }
 @media (pointer: coarse) {
-  .app-nav .sb-status-refresh { width: 44px; height: 44px; }
+  .app-nav .sb-service,
+  .app-nav .sb-status-refresh { height: 44px; }
 }
 .sb-clock {
   margin-top: 6px;
@@ -817,7 +804,7 @@ button:is(.danger, [data-remove])::before {
 .nav-collapsed .app-nav button { justify-content: center; padding: 0; }
 .nav-collapsed .mobile-stats {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 3fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 3fr) minmax(0, 1fr);
   gap: 8px;
   max-width: 1280px;
   margin: 16px 0 0;
