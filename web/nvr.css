@@ -353,15 +353,6 @@ button:is(.danger, [data-remove])::before {
   vertical-align: -0.025em;
   background: linear-gradient(45deg, transparent 43%, currentColor 44% 56%, transparent 57%), linear-gradient(-45deg, transparent 43%, currentColor 44% 56%, transparent 57%);
 }
-button.archive-drive-disconnect {
-  display: inline-grid;
-  place-items: center;
-  min-inline-size: 2.25rem;
-  min-block-size: 2.25rem;
-  flex: none;
-  padding: 0;
-}
-
 /* Flat Topbar (matches demo 48px single row) */
 .app-header {
   height: 48px;
@@ -1094,8 +1085,11 @@ td button { height: 28px; padding: 0 10px; font-size: 12px; }
 #liveGrid:-webkit-full-screen .tile { height: 100%; border-radius: 0; }
 #liveGrid:fullscreen .tile iframe,
 #liveGrid:-webkit-full-screen .tile iframe { width: 100%; height: 100%; max-height: none; aspect-ratio: auto; }
-#liveGrid:fullscreen .tilehead,
-#liveGrid:-webkit-full-screen .tilehead { display: none !important; }
+#liveGrid:fullscreen .tilehead > :is(button,.stream-actions),
+#liveGrid:-webkit-full-screen .tilehead > :is(button,.stream-actions) { display: none; }
+.livegrid.hide-live-tile-info .tilehead { background: none; }
+.livegrid.hide-live-tile-info .tilehead > :is(.tile-camera-label,.tile-status) { display: none; }
+#liveFilterPopover .live-tile-info-toggle { align-self: flex-start; }
 .empty { padding: 36px 12px; text-align: center; color: var(--muted); background: var(--surface); border-radius: 8px; grid-column: 1 / -1; }
 
 /* Demo-style OSD overlay over live video */
@@ -1115,19 +1109,17 @@ td button { height: 28px; padding: 0 10px; font-size: 12px; }
   pointer-events: none;
   background: linear-gradient(180deg, rgba(16, 17, 19, 0.55) 0%, rgba(16, 17, 19, 0) 28%);
 }
-.tilehead > span:first-child { grid-column: 1; grid-row: 1; min-width: 0; justify-self: start; }
+.tilehead > .tile-camera-label { grid-column: 1; grid-row: 1; min-width: 0; justify-self: start; }
 .tilehead > .stream-actions,
 .tilehead > button {
   position: absolute;
   right: 8px;
   z-index: 3;
-  grid-row: 1;
   pointer-events: auto;
   opacity: 0;
   transition: opacity 0.14s ease;
 }
 .tilehead > .stream-actions {
-  grid-column: 2;
   bottom: 38px;
   display: flex;
   flex-direction: column;
@@ -1135,7 +1127,6 @@ td button { height: 28px; padding: 0 10px; font-size: 12px; }
   gap: 4px;
 }
 .tilehead > button {
-  grid-column: 3;
   bottom: 8px;
   width: 26px;
   height: 26px;
@@ -1614,9 +1605,30 @@ tr.stream-child.tree-last .tree-cell::before { bottom: 50%; }
   font-size: 12px;
 }
 
-.event-source-row { display: flex; justify-content: space-between; gap: 12px; align-items: center; border-bottom: 1px solid var(--line); padding: 14px 20px; }
+.event-source-row { display: flex; justify-content: space-between; gap: 12px; align-items: center; border-bottom: 1px solid var(--line); padding: 0 20px 0 0; }
 .event-source-row:last-child { border-bottom: 0; }
-.event-source-row > div { min-width: 0; }
+.event-source-main,
+button.event-source-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: auto;
+  padding: 14px 0 14px 20px;
+  text-align: start;
+  white-space: normal;
+  background: transparent;
+}
+button.event-source-main:hover:not(:disabled) { background: var(--surface-2); }
+.event-source-main > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.event-source-main .dest-connection { flex: none; }
+@media (max-width: 480px) {
+  .event-source-row { padding-inline-end: 8px; gap: 3px; }
+  .event-source-main, button.event-source-main { padding-inline-start: 8px; }
+  .event-source-main .dest-connection { font-size: 10px; padding-inline: 4px; }
+}
 .event-source-row small { display: block; color: var(--muted); overflow-wrap: anywhere; font-size: 12px; }
 
 /* Camera 3-dot dropdown menu */
@@ -1841,13 +1853,59 @@ tr.stream-child.tree-last .tree-cell::before { bottom: 50%; }
   .dest-queue-meta { padding-inline-end: 0; }
   [data-jobs="archive"] .jobs-toolbar { padding-inline: 12px; }
 }
-.archive-destination [data-dest-editor] fieldset { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
+.archive-settings-dialog [data-dest-editor] fieldset { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
 .archive-form select:not([name]) { max-inline-size: min(100%, 24rem); }
 .archive-oauth-import { position: relative; align-self: flex-end; white-space: normal; }
 .archive-oauth-import input { position: absolute; inset: 0; inline-size: 100%; opacity: 0; cursor: pointer; }
 .archive-oauth-result { overflow-wrap: anywhere; }
-.archive-drive-account { display: flex; align-items: center; gap: 8px; }
-.archive-drive-account > span { min-inline-size: 0; overflow-wrap: anywhere; }
+.archive-editor-panel { display: grid; gap: 12px; }
+.archive-section-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 10px; align-items: center; }
+.archive-connection-card,
+.archive-policy-estimate { background: var(--bg); border-radius: var(--radius); padding: 12px; overflow-wrap: anywhere; }
+.archive-connection-card > .muted { display: block; margin-top: 4px; }
+.archive-connection-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.archive-connection-options { border: 1px solid var(--line); border-radius: var(--radius); margin: 0; }
+.archive-connection-options > summary { padding: 10px 12px; }
+.archive-connection-options > summary::before { content: '▸'; margin-inline-end: 6px; }
+.archive-connection-options[open] > summary::before { content: '▾'; }
+.archive-provider-fields { display: grid; gap: 10px; padding: 0 12px 12px; }
+.archive-field-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+.archive-field-grid > label { min-width: 0; }
+.archive-field-grid input[type="number"] { inline-size: 100%; }
+.archive-oauth-box { display: grid; gap: 3px; padding: 10px; border: 1px dashed var(--line); border-radius: var(--radius); }
+.archive-oauth-box .archive-oauth-import { justify-self: start; margin-top: 4px; }
+.archive-oauth-box small, .archive-policy-option small { color: var(--muted); }
+.archive-camera-list { max-height: 250px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); }
+.archive-camera-list .archive-camera-option {
+  display: grid;
+  grid-template-columns: auto minmax(0,1fr) auto;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--line);
+  color: var(--text);
+}
+.archive-camera-option:last-of-type { border: 0; }
+.archive-camera-option > span { min-width: 0; overflow-wrap: anywhere; }
+.archive-camera-option code { color: var(--muted); }
+.archive-camera-empty { display: block; padding: 10px; }
+.archive-camera-rate { text-align: end; }
+.archive-clip-types { display: flex; flex-wrap: wrap; gap: 8px; }
+.archive-clip-types button[aria-pressed="true"] { color: var(--accent); border: 1px solid var(--accent); background: var(--bg); }
+.archive-editor-panel .archive-policy-option { display: flex; align-items: start; justify-content: space-between; gap: 10px; border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; color: var(--text); }
+.archive-policy-option small { display: block; margin-top: 4px; }
+.archive-camera-option input[type="checkbox"],
+.archive-policy-option input[type="checkbox"] {
+  appearance: auto;
+  inline-size: 1rem;
+  min-inline-size: 1rem;
+  block-size: 1rem;
+  min-block-size: 1rem;
+  accent-color: var(--accent);
+  background: none;
+}
+.archive-settings-dialog > .panel-head small { color: var(--muted); }
+.archive-settings-dialog > .panel-head h3 { margin-top: 3px; }
 
 .orphan-preview { margin: 10px 0; padding: 12px 14px; border: 1px solid var(--warn); border-radius: 8px; background: var(--warn-bg); }
 .orphan-preview ul { margin: 6px 0; padding-inline-start: 18px; }
@@ -2172,4 +2230,5 @@ table, .ev-row { font-family: var(--table-font, inherit); font-size: var(--table
   .live-toolbar #liveProtocol { width: 76px; padding-inline: 5px; }
   .live-toolbar :is(#stopLive, #liveAudio, #liveFullscreen) { width: 28px; padding: 0; }
   .live-toolbar #liveFilter { width: 125px; }
+  #liveFilterPopover { inset-inline: 0 auto; min-width: min(240px, calc(100vw - 28px)); }
 }

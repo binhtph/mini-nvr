@@ -1,5 +1,19 @@
 # Kiểm thử Mini NVR
 
+## Tinh chỉnh giao diện Trực tiếp, Nguồn sự kiện và đích sao lưu
+
+Ứng viên v3.1.1 dựa trên v3.1.0. Các bài hồi quy cục bộ chạy trên WSL2 AMD64 với camera, API và nhà cung cấp giả lập.
+
+- **PASS** Chromium và Edge, 360×800, 390×844, 768×1024 và 1440×900. Bật hoặc tắt thông tin từng ô qua Bộ lọc nâng cao bằng bàn phím, kiểm tra video tổng hợp tiếp tục phát, tải lại để xác nhận lựa chọn đã lưu và thử toàn màn hình.
+- **PASS** Chromium và Edge. Trạng thái nguồn sự kiện nằm bên phải, nhấp vào nguồn đang bật mở đúng cấu hình. Menu nguồn tắt vẫn có Khôi phục và Xóa.
+- **PASS** Chromium, 360, 390 và 1440 px. Popup đích hiện giữa màn hình, có thẻ kết nối, tìm camera, nút loại clip và ước lượng quota từ mẫu. Kiểm tra payload khi lưu, OAuth JSON, callback Ingress giả lập, lịch sử và nhãn Đang tải lên.
+- **PASS** hồi quy SQLite và archive với NAS/Drive giả lập. Bài mẫu dung lượng phân biệt SD, HD và EVENT HD, bỏ clip được bảo vệ và clip ngoài cửa sổ mẫu.
+- **PASS** WSL2 AMD64, Chromium và API giả lập, VI/EN. Thẻ đích báo khoảng 7,5 ngày với quota 15 GiB và mẫu 2 GiB/ngày, và báo chưa đủ mẫu cho đích thiếu dữ liệu. `selftest-advanced.py` kiểm tra phạm vi camera và loại clip, giới hạn dung lượng và tuổi tối đa, và ngừng dùng mẫu khi Storage Guard báo kho không an toàn. `selftest-archive-destinations.py` và checksum UI đều đạt.
+- **PASS** Chromium và Edge với video tổng hợp. Nút Phóng to, Kết nối lại và Nhật ký giữ vị trí, nhận hover, focus hoặc thao tác cảm ứng khi ẩn thông tin camera. Kiểm tra lưới một và chín ô.
+- **PASS** Chromium với API giả lập. Thẻ đích hiện Tạm dừng tải lên / Uploads paused sau khi tạm dừng và bỏ nhãn khi tiếp tục.
+- **PASS** API loopback và Chromium/Edge giả lập. Quản lý dịch vụ hiện riêng phiên bản Backend và MediaMTX, cập nhật khi API trả phiên bản mới, và hiện dấu gạch nếu MediaMTX chưa trả phiên bản. Hồi quy điều khiển khởi động lại vẫn đạt.
+- **NOT RUN cục bộ** HAOS Supervisor và HA1 production. Kiểm tra phiên bản thực tế trong Docker AMD64/ARM64 và qua HAOS Ingress nằm trong CI và workflow của tag.
+
 ## Nguồn sự kiện và giao diện Sao lưu · v3.1.0
 
 Baseline v3.0.5.2. Kiểm thử cục bộ trên WSL2 AMD64 bằng API giả lập hoặc video tổng hợp.

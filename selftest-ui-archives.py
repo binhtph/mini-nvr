@@ -19,6 +19,8 @@ destinations=[{'id':uid,'label':name,'kind':kind,'managed':uid!='old-nas',
                'capacity':None,'pending':1,'pendingBytes':1024,'stale':False}
               for uid,name,kind in zip(ids,names,kinds)]
 destinations[0]['capacity']={'free':5*1024**3,'total':8*1024**3}
+destinations[0]['backupEstimate']={'days':None,'dailyBytes':None}
+destinations[1].update(quotaBytes=15*1024**3,backupEstimate={'days':7.5,'dailyBytes':2*1024**3})
 destinations[2].update(managedBytes=2048,quotaBytes=16384,pending=2,pendingBytes=3072)
 settings=[
     {**destinations[0],'mount':'/mnt/fixture','source':'test.example.invalid:/fixture',
@@ -61,6 +63,8 @@ def mock(route):
         route.fulfill(json={**namespace['fixture'],'archiveStorage':destinations})
     elif path=='/nvr/advanced' and route.request.post_data_json.get('action')=='archive-settings':
         route.fulfill(json={'providers':['nas','s3','smb','drive'],'destinations':settings})
+    elif path=='/nvr/advanced' and route.request.post_data_json.get('action')=='archive-estimate':
+        route.fulfill(json={'dailyBytes':{'cam01':{'sd':1024**3,'hd':0,'event_hd':1024**3}}})
     elif path=='/nvr/advanced' and route.request.post_data_json.get('action')=='archive-save':
         route.fulfill(json={'id':route.request.post_data_json['name'] or ids[1]})
     elif path=='/nvr/advanced' and route.request.post_data_json.get('action') in ('archive-check','test-archive'):
@@ -87,7 +91,7 @@ def mock(route):
             hidden_jobs.update(job['id'] for job in history_jobs if job['state'] in ('done','cancelled','expired'))
         route.fulfill(json={'archives':ids,'archiveDestinations':destinations,
                             'archiveUploads':[{'dest':job['dest'],'progress':job['progress'],'file':job['payload']['file']}
-                                              for job in history_jobs if job['state']=='running'],
+                                              for job in history_jobs if job['state']=='running' and settings[1]['backup_enabled']],
                             'jobs':[job for job in history_jobs if job['id'] not in hidden_jobs
                                     and (not request.get('destination') or job['dest']==request['destination'])]})
     elif path=='/nvr/advanced' and route.request.post_data_json.get('action') in ('section','save-section'):
@@ -120,7 +124,7 @@ with sync_playwright() as playwright:
         hidden_jobs.clear()
         settings[1]['disconnected']=False
         destinations[1]['status']='connected'
-        page=browser.new_page(viewport={'width':width,'height':844})
+        page=browser.new_page(viewport={'width':width,'height':844},color_scheme='dark' if width==390 else 'light')
         errors=[]
         page.on('pageerror',lambda error:errors.append(str(error)))
         page.route('http://localhost:8088/**',mock)
@@ -229,6 +233,11 @@ with sync_playwright() as playwright:
         expect(s3_card).to_contain_text('Quota Mini NVR 2.0 KiB / 16.0 KiB')
         expect(drive_card).to_contain_text('Drive fixture')
         expect(drive_card).to_contain_text('Google Drive')
+        expect(drive_card).to_contain_text('Ước tính sao lưu Khoảng 7.5 ngày')
+        expect(nas_card).to_contain_text('Ước tính sao lưu Chưa đủ mẫu')
+        page.locator('#uiLanguage').click()
+        expect(drive_card).to_contain_text('Estimated backup coverage About 7.5 days')
+        page.locator('#uiLanguage').click()
         expect(drive_card).to_contain_text('Đã kết nối')
         expect(s3_card).to_contain_text('Chưa có số liệu nhà cung cấp')
         expect(s3_card).to_contain_text('Đang chờ sao lưu 2 · 3.0 KiB')
@@ -248,20 +257,22 @@ with sync_playwright() as playwright:
         paused=history.locator('tbody tr',has_text='NAS · NAS fixture')
         done=history.locator('tbody tr',has_text='Google Drive · Drive fixture').filter(has=page.locator('.pill.ok'))
         running=history.locator('tbody tr',has_text='2026-12-01_12-00-00.mp4')
-        expect(running).to_contain_text('Đang tải 28%')
+        expect(running).to_contain_text('Đang tải lên 28%')
+        expect(drive_card).to_contain_text('Đang tải lên 28%')
+        expect(drive_card).not_to_contain_text('Đang xác minh')
         expect(running.locator('progress')).to_have_count(0)
         expect(drive_card.locator('.prog-line')).to_have_attribute('aria-valuenow','28')
         history_jobs[-1]['progress']=48
-        expect(running).to_contain_text('Đang tải 48%')
+        expect(running).to_contain_text('Đang tải lên 48%')
         expect(drive_card.locator('.prog-line')).to_have_attribute('aria-valuenow','48')
         history_menu.click()
         history.get_by_role('switch',name='Tự làm mới lịch sử').uncheck()
         page.keyboard.press('Escape')
         history_jobs[-1]['progress']=28
-        expect(running).to_contain_text('Đang tải 48%')
+        expect(running).to_contain_text('Đang tải lên 48%')
         page.wait_for_timeout(300)
         history.get_by_role('button',name='Làm mới',exact=True).click()
-        expect(running).to_contain_text('Đang tải 28%')
+        expect(running).to_contain_text('Đang tải lên 28%')
         failed=history.locator('tbody tr',has_text='S3-compatible · S3 fixture')
         expect(paused.locator('.pill.warn')).to_have_text('Tạm dừng')
         expect(done.locator('.pill.ok')).to_have_text('Hoàn tất')
@@ -336,7 +347,11 @@ with sync_playwright() as playwright:
         if output_dir := os.getenv('NVR_UI_SCREENSHOTS'):
             page.screenshot(path=Path(output_dir) / f'backup-settings-{width}.png',animations='disabled')
         expect(editor.locator('input[name=label]')).to_have_value('NAS fixture')
+        expect(settings_dialog.locator('.archive-connection-card')).to_contain_text('test.example.invalid:/fixture · /mnt/fixture')
+        expect(editor.locator('input[name=mount]')).to_be_hidden()
+        settings_dialog.locator('summary').get_by_text('Nâng cao (tốc độ, độ ưu tiên)').click()
         expect(editor.locator('input[name=mount]')).to_have_value('/mnt/fixture')
+        expect(settings_dialog.locator('input[name=rateKiBs]')).to_be_visible()
         expect(editor.locator('input[name=quota]')).to_be_hidden()
         expect(settings_dialog.get_by_role('button',name='Kiểm tra kết nối')).to_be_visible()
         page.keyboard.press('Escape')
@@ -348,7 +363,7 @@ with sync_playwright() as playwright:
             expect(target_row.get_by_role('switch')).to_have_count(0)
             menu.click()
             check=target_row.get_by_role('button',name='Kiểm tra kết nối',exact=True)
-            expect(check.locator('svg')).to_have_count(1)
+            expect(check.locator('svg')).to_have_count(0)
             if index==0:
                 with page.expect_request(lambda req: req.url.endswith('/nvr/advanced') and
                                          req.post_data_json.get('action')=='archive-check') as checked:
@@ -370,17 +385,18 @@ with sync_playwright() as playwright:
             expect(settings_dialog).to_be_hidden()
 
         rows.locator(':scope > summary').filter(has_text='Drive fixture').click()
-        account=editor.locator('.archive-drive-account')
+        account=editor.locator('.archive-connection-card')
         expect(account).to_contain_text('fixture@example.invalid · Mini NVR - Drive fixture')
         disconnect=account.get_by_role('button',name='Ngắt kết nối Google Drive',exact=True)
         expect(disconnect).to_be_visible()
-        assert disconnect.evaluate("button => getComputedStyle(button,'::before').backgroundImage.includes('linear-gradient')")
         expect(editor.get_by_role('button',name='Ngắt sử dụng',exact=True)).to_have_count(0)
         connect=editor.locator('button.archive-drive-connect')
-        expect(connect).to_contain_text('✓ Đã kết nối')
+        expect(account.locator('.dest-connection')).to_have_text('Đã kết nối')
+        expect(connect).to_be_hidden()
         destinations[1]['status']='needs-authorization'
         refresh_status(page)
-        expect(connect).to_contain_text('× Đang chờ cấp quyền')
+        expect(connect).to_be_visible()
+        expect(account.locator('.dest-connection')).to_have_text('Đang chờ cấp quyền')
         if width==390:
             page.context.route('https://accounts.google.com/**',lambda route:route.fulfill(body='Fixture consent'))
             with page.context.expect_page() as new_tab:
@@ -393,15 +409,18 @@ with sync_playwright() as playwright:
             expect(editor.get_by_role('link',name='Mở Google để cấp quyền')).to_have_count(0)
         destinations[1]['status']='connected'
         refresh_status(page)
-        expect(connect).to_contain_text('✓ Đã kết nối')
+        expect(connect).to_be_hidden()
+        expect(account.locator('.dest-connection')).to_have_text('Đã kết nối')
         page.evaluate("document.getElementById('uiLanguage').click()")
-        expect(connect).to_contain_text('Connect Google Drive ✓ Online')
+        expect(account.locator('.dest-connection')).to_have_text('Online')
         expect(account.get_by_role('button',name='Disconnect Google Drive',exact=True)).to_be_visible()
         page.evaluate("document.getElementById('uiLanguage').click()")
         expect(editor.locator('input[name=clientSecret]')).to_be_hidden()
-        editor.get_by_text('Cấu hình OAuth',exact=True).click()
+        editor.get_by_text('Nâng cao (OAuth, tốc độ, độ ưu tiên)',exact=True).click()
         expect(editor.locator('input[name=clientSecret]')).to_have_attribute('type','password')
         expect(editor.locator('input[name=clientSecret]')).to_have_value('')
+        if output_dir := os.getenv('NVR_UI_SCREENSHOTS'):
+            page.screenshot(path=Path(output_dir) / f'backup-drive-connection-{width}.png',animations='disabled')
         expect(settings_dialog).to_be_visible()
         expect(editor.get_by_text('Bản ghi và bản sao hiện có',exact=True)).to_have_count(0)
         save=editor.get_by_role('button',name='Lưu cấu hình',exact=True)
@@ -413,7 +432,7 @@ with sync_playwright() as playwright:
         data=request.value.post_data_json
         assert data['name']==ids[1] and data['config']['clientSecret']==''
         assert data['config']['types']==['sd'] and 'backup_enabled' not in data['config']
-        expect(editor.get_by_text('Cấu hình OAuth',exact=True)).to_be_visible()
+        expect(editor.get_by_text('Nâng cao (OAuth, tốc độ, độ ưu tiên)',exact=True)).to_be_visible()
         expect(editor.locator('input[name=clientSecret]')).to_be_hidden()
         expect(editor.locator('input[name=backup_enabled]')).to_have_count(0)
         expect(editor.get_by_role('button',name='Sao lưu video mới')).to_have_count(0)
@@ -421,6 +440,7 @@ with sync_playwright() as playwright:
         page.wait_for_function('!archiveLoadPending && !archiveFormHost.inert')
         page.keyboard.press('Escape')
         menu=drive_card.locator('[data-archive-menu]')
+        upload_status=drive_card.locator('.dest-row-meta').first
         for label, action in (('Tạm dừng tải lên','archive-pause'),('Tiếp tục tải lên','archive-resume')):
             menu.click()
             with page.expect_request(lambda req: req.url.endswith('/nvr/advanced') and
@@ -428,6 +448,13 @@ with sync_playwright() as playwright:
                 drive_card.get_by_role('button',name=label,exact=True).click()
             assert sent.value.post_data_json['name']==ids[1]
             page.wait_for_function('!archiveLoadPending && !archiveFormHost.inert')
+            if action=='archive-pause':
+                expect(upload_status).to_have_text('Tạm dừng tải lên')
+                page.locator('#uiLanguage').click()
+                expect(upload_status).to_have_text('Uploads paused')
+                page.locator('#uiLanguage').click()
+            else:
+                expect(upload_status).not_to_have_text('Tạm dừng tải lên')
         drive_card.locator(':scope > summary').click()
         page.once('dialog',lambda dialog:dialog.dismiss())
         disconnect.press('Enter')
@@ -437,7 +464,8 @@ with sync_playwright() as playwright:
         disconnect.click()
         expect(disconnect).to_have_count(0)
         expect(account).to_contain_text('fixture@example.invalid · Mini NVR - Drive fixture')
-        expect(connect).to_contain_text('× Mất kết nối')
+        expect(connect).to_be_visible()
+        expect(account.locator('.dest-connection')).to_have_text('Mất kết nối')
         page.keyboard.press('Escape')
 
         rows.locator(':scope > summary').filter(has_text='Old NAS').click()
@@ -493,7 +521,8 @@ with sync_playwright() as playwright:
         form.locator('input[name=label]').fill('Drive JSON fixture')
         writes=[]
         page.on('request',lambda req: writes.append(req.post_data_json.get('action'))
-                if req.url.endswith('/nvr/advanced') and req.method=='POST' else None)
+                if req.url.endswith('/nvr/advanced') and req.method=='POST'
+                and req.post_data_json.get('action')!='archive-estimate' else None)
 
         def upload(payload):
             file.set_input_files({'name':'oauth-fixture.json','mimeType':'application/json','buffer':payload})
@@ -530,15 +559,39 @@ with sync_playwright() as playwright:
 
         expect(editor.locator('input[name=quota]')).to_be_hidden()
         settings_dialog.get_by_role('button',name='Camera & loại clip').click()
-        expect(settings_dialog.locator('select[name=cameras]')).to_be_visible()
+        search=settings_dialog.get_by_role('searchbox',name='Tìm camera theo mã hoặc tên…')
+        search.fill('cam01')
+        search.press('Enter')
+        expect(settings_dialog.locator('.archive-camera-option:visible')).to_have_count(1)
+        expect(settings_dialog.locator('.archive-camera-rate:visible')).to_have_text('~2048 MiB/ngày')
+        settings_dialog.get_by_role('checkbox',name=re.compile('cam01')).check()
+        expect(settings_dialog.get_by_text('Đã chọn 1 camera')).to_be_visible()
+        search.fill('cam02')
+        expect(settings_dialog.get_by_text('Đã chọn 1 camera')).to_be_visible()
+        settings_dialog.get_by_role('button',name='SD',exact=True).click()
+        settings_dialog.get_by_role('button',name='EVENT HD',exact=True).click()
+        expect(settings_dialog.get_by_role('button',name='EVENT HD',exact=True)).to_have_attribute('aria-pressed','true')
+        search.fill('')
+        if output_dir := os.getenv('NVR_UI_SCREENSHOTS'):
+            page.screenshot(path=Path(output_dir) / f'backup-camera-types-{width}.png',animations='disabled')
         settings_dialog.get_by_role('button',name='Chính sách lưu',exact=True).click()
+        settings_dialog.locator('input[name=quota]').fill('4')
+        expect(settings_dialog.locator('.archive-policy-estimate')).to_have_text(
+            'Ước tính từ clip đã chọn: khoảng 2.0 ngày với quota 4 GiB.')
+        expect(settings_dialog.get_by_text('Gợi ý Drive',exact=False)).to_have_count(0)
+        assert not writes,writes
         expect(editor.locator('input[name=autoCleanup]')).to_be_disabled()
         editor.locator('select[name=deleteMode]').select_option('trash')
         expect(editor.locator('input[name=autoCleanup]')).to_be_enabled()
+        if output_dir := os.getenv('NVR_UI_SCREENSHOTS'):
+            page.screenshot(path=Path(output_dir) / f'backup-retention-{width}.png',animations='disabled')
         assert page.evaluate("""() => {
             const root = parseFloat(getComputedStyle(document.documentElement).fontSize);
             return Array.from(document.querySelectorAll('input[type=checkbox]')).every(input => {
                 const style = getComputedStyle(input);
+                if(input.closest('.archive-camera-option,.archive-policy-option')){
+                    return style.appearance === 'auto' && parseFloat(style.width) === root;
+                }
                 return style.appearance === 'none' && style.backgroundImage.includes('radial-gradient')
                     && parseFloat(style.width) === 2.25 * root && parseFloat(style.height) === 1.25 * root;
             });
@@ -556,6 +609,8 @@ with sync_playwright() as playwright:
         data=submitted.value.post_data_json['config']
         assert data['redirectUri']==client['redirect_uris'][1] and data['clientSecret']==client['client_secret']
         assert 'backup_enabled' not in data
+        assert data['cameras']==['cam01'] and data['types']==['sd','event_hd']
+        assert data['quotaBytes']==4*1024**3
         assert data['folderId']=='fixture_folder' and 'auth_uri' not in data and 'file' not in data
         page.wait_for_function('!archiveLoadPending && !archiveFormHost.inert')
         page.keyboard.press('Escape')
@@ -581,6 +636,7 @@ with sync_playwright() as playwright:
         assert not errors,errors
         page.close()
 
+    destinations[1]['status']='needs-authorization'
     for url,expected in (
         ('https://nvr.example.com:9443/gateway/nvr/?page=storage#fixture',
          'https://nvr.example.com:9443/gateway/nvr/nvr/archive/oauth'),
@@ -610,7 +666,7 @@ with sync_playwright() as playwright:
         expect(editor.locator('.archive-destination[open]')).to_have_count(0)
         assert loads.count('archive-settings')==1
         editor.locator('.archive-destination > summary').filter(has_text='Drive fixture').click()
-        editor.get_by_text('Cấu hình OAuth',exact=True).click()
+        editor.get_by_text('Nâng cao (OAuth, tốc độ, độ ưu tiên)',exact=True).click()
         expect(editor.locator('input[name=redirectUri]')).to_have_value('http://localhost:8088/nvr/archive/oauth')
         if '/api/hassio_ingress/' not in url:
             editor.locator('.archive-drive-connect').click()
