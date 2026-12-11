@@ -7,6 +7,7 @@ Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiể
 - **Điều hướng / Navigation:** nhấp số camera để mở Cấu hình camera, CPU/RAM/nhiệt độ để mở Tổng quan, hoặc dung lượng để mở Ổ ghi. / Resource shortcuts open camera settings, system overview or the recording disk.
 - **Trực tiếp / Live View:** thêm công tắc riêng cho Phóng to, Kết nối lại và Nhật ký. Công tắc và bộ lọc thông tin camera lưu riêng trên mỗi trình duyệt. / Expand, Reconnect and Logs have a separate preference from camera information.
 - **Mật khẩu / Passwords:** Admin vẫn bắt buộc nhập và có thể đặt mật khẩu ngắn. **Cài đặt chung** có một ô đổi Viewer dùng phiên Admin hiện tại. / Admin credentials remain required and can be short. A single Viewer password field in General Settings uses the current Admin session.
+- **Sao lưu cấu hình / Configuration backup:** cho phép xuất và nhập bản không mã hóa khi để trống mật khẩu. Bản mã hóa hiện có vẫn mở bằng mật khẩu cũ. / Passwordless configuration backup is optional. Existing encrypted backups still use their original passwords.
 - **Viewer:** Standalone cho phép mở trang xem trực tiếp khi Viewer để trống và giữ lựa chọn khi nâng cấp. HAOS chỉ dùng tài khoản Home Assistant ở Ingress. / Standalone keeps the optional open-viewing mode across upgrades. HAOS Ingress uses Home Assistant accounts.
 
 ## v3.1.1

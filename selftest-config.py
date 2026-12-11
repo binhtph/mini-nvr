@@ -37,6 +37,15 @@ with tempfile.TemporaryDirectory() as tmp:
         print('PASS archive preserves recording, prevents auto reactivation; restore OFF')
         pack=post('config/export',{'backupPassword':'strong-backup-pass'});assert 'fake-secret' not in json.dumps(pack)
         reject('config/export',{'backupPassword':'strong-backup-pass'},403,'wrong')
+        reject('config/export',{'backupPassword':''},400)
+        reject('config/export',{'backupPassword':'','confirm':'EXPORT UNENCRYPTED'},403,'wrong')
+        plain=post('config/export',{'backupPassword':'','confirm':'EXPORT UNENCRYPTED'})
+        assert plain['format']=='mini-nvr-unencrypted-v1' and plain['data']['version']==2
+        assert 'fake-secret' in plain['data']['cameras'][c]['sd']
+        assert 'adminHash' not in plain['data']
+        invalid={'format':plain['format'],'data':{**plain['data'],'cameras':'invalid'}}
+        reject('config/import',{'backup':invalid,'confirm':'RESTORE'},400)
+        reject('config/import',{'backup':plain,'confirm':'RESTORE'},403,'wrong')
         reject('config/import',{'backup':pack,'backupPassword':'wrong-password','confirm':'RESTORE'},400)
         import base64
         raw=bytearray(base64.b64decode(pack['data']));raw[-1]^=1
@@ -46,6 +55,7 @@ with tempfile.TemporaryDirectory() as tmp:
         reject('config/import',{'backup':pack,'backupPassword':'strong-backup-pass','confirm':'RESTORE'},409)
         conf.clear(); (d/'rec2').mkdir();cfg2={**cfg,'recordings':str(d/'rec2'),'state':str(d/'config2'),'_configFile':str(d/'config2/mini-nvr.json')}; app2=server.NVR(cfg2);srv.nvr=app2
         post('config/import',{'backup':pack,'backupPassword':'strong-backup-pass','confirm':'RESTORE'}); assert app2.registry[c]['label']=='Gate' and 'fake-secret' in app2.registry[c]['sd'] and conf[c]['sourceOnDemand']
+        assert post('config/import',{'backup':plain,'confirm':'RESTORE'})['count']==1
         assert app2.registry_file.stat().st_mode&0o777==0o600 and server.NVR(cfg2).registry[c]['label']=='Gate';print('PASS restore into empty project; collision rejection, persistence, permissions')
         for invalid in (None, ''):
             reject('config/password',{'newPassword':invalid,'confirm':'CHANGE'},400)

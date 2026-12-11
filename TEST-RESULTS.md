@@ -10,6 +10,7 @@
 - **PASS** Nginx cô lập dùng cấu hình Standalone. Viewer trống trả HTTP 200, cấu hình có mật khẩu trả 401 khi không có xác thực. Kiểm tra đổi mật khẩu trực tiếp, chuyển từ có mật khẩu sang mở và ngược lại, phục hồi cấu hình khi thử reload lỗi.
 - **PASS** Docker AMD64. Viewer ngắn và trống, Admin ngắn, đổi Viewer qua API, mật khẩu cũ bị từ chối và mật khẩu mới giữ sau recreate.
 - **PASS** image Home Assistant AMD64. Fixture Ingress chạy khi thiếu Viewer và từ chối đổi Viewer khi chưa bật cổng trực tiếp. Cổng trực tiếp nhận Viewer mới và lưu qua recreate.
+- **PASS** HTTP loopback và trình duyệt. Backup không mã hóa cần xác nhận xuất, nhập được khi không có mật khẩu, giữ nguyên kiểm tra quyền Admin. Backup mã hóa cũ vẫn cần đúng mật khẩu.
 - **NOT RUN** Cài mới và nâng cấp Standalone toàn trình trên VM trống, Supervisor trên HAOS thật và HA1 production cho các thay đổi này. Bài cài mới và nâng cấp Standalone toàn trình nằm trong `deploy/standalone/test-install.py candidate`.
 
 ## Tinh chỉnh giao diện Trực tiếp, Nguồn sự kiện và đích sao lưu

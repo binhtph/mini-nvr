@@ -289,7 +289,7 @@ Passwords are distinct:
 | Mini NVR Admin | Management functions, PBKDF2 hash, session 30 min idle / 8 h absolute |
 | RTSP camera/DVR | Video stream credentials in registry |
 | ISAPI per source | DVR/camera account that can read events (not Hik-Connect cloud password) |
-| Backup password | Encrypt `.nvrbackup`, minimum 12 characters; age passphrase/key is separate |
+| Backup password | Optional for Web UI `.nvrbackup`. Enter at least 12 characters to encrypt, or confirm an unencrypted download. The age passphrase/key is separate. |
 
 Root-owned project/config/backups (0700), JSON and `.env` (0600). RTSP/ISAPI credentials are readable by root at rest; never publish runtime, backups or credentials to GitHub. Viewer status does not return passwords or ISAPI URL. Admin source details omit passwords. Blank password on edit retains existing only if origin/user unchanged. Admin session expires on backend restart or password change. Source config is `config/event-source-<id>.json`; original single v2.7 uses `config/event-source.json` with ID `legacy`, recognized automatically. Event histories use corresponding `event-history*.json` files.
 

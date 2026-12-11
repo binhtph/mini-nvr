@@ -796,7 +796,7 @@ Sáng|Light
 Tỷ lệ khung hình mặc định|Default aspect ratio
 Mặc định Live|Live defaults
 Đổi mật khẩu Admin|Change Admin password
-Sao lưu cấu hình mã hóa|Encrypted config backup
+Sao lưu cấu hình|Configuration backup
 Xuất backup|Export backup
 Nhập backup|Import backup
 Lưu|Save
@@ -817,7 +817,11 @@ Chọn theme|Select theme
 ← Trước|← Previous
 Sau →|Next →
 Nhập lại|Confirm password
-Mật khẩu mã hóa (≥ 12 ký tự)|Encryption password (≥ 12 chars)
+Mật khẩu mã hóa (tùy chọn)|Encryption password (optional)
+Xuất backup không mã hóa? File có thể chứa mật khẩu camera, thông tin tích hợp và token.|Export an unencrypted backup? The file can contain camera passwords, integration settings and tokens.
+Đã xuất backup không mã hóa. Giữ file ở nơi riêng tư.|Unencrypted backup exported. Keep the file private.
+Nhập mật khẩu để mở backup đã mã hóa.|Enter the password for the encrypted backup.
+Chọn file backup dưới 500 KB.|Choose a backup file under 500 KB.
 Xóa mật khẩu|Clear password
 Cổng|Port
 Đích sao lưu|Backup destinations
@@ -4041,21 +4045,38 @@ async function deleteCamera(c){if(!uiConfirm('Xóa vĩnh viễn '+c.label+' kh�
 async function copyTemplate(quality){const channel=$('newChannel').value.trim()||'1';if(!/^\d+$/.test(channel)||Number(channel)<1||Number(channel)>64){notice('Kênh Hikvision phải từ 1–64.',true);return;}const url=`rtsp://USERNAME:PASSWORD@HOST:554/Streaming/Channels/${Number(channel)*100+(quality==='sd'?2:1)}`;try{if(navigator.clipboard&&window.isSecureContext)await navigator.clipboard.writeText(url);else{const t=document.createElement('textarea');t.value=url;t.style.position='fixed';t.style.opacity='0';document.body.append(t);t.select();const ok=document.execCommand('copy');t.remove();if(!ok)throw Error('copy');}notice('Đã copy URL mẫu '+quality.toUpperCase()+' (không chứa mật khẩu thật).');}catch{uiPrompt('Copy URL mẫu '+quality.toUpperCase()+':',url);}}
 $('copySD').onclick=()=>copyTemplate('sd');$('copyHD').onclick=()=>copyTemplate('hd');
 async function testSaved(c,quality){const password=await adminPassword();if(!password)return null;notice('Đang kiểm tra '+c.name+' '+quality.toUpperCase()+' (tối đa 25s)...');try{const r=await api('cameras/test',{camera:c.name,quality,adminPassword:password});const v=r.video;const summary=`${c.name} ${quality.toUpperCase()}: ${v.codec_name} · ${v.width} × ${v.height} · FPS ${v.r_frame_rate} · SAR ${v.sample_aspect_ratio||'N/A'} · DAR ${v.display_aspect_ratio||'N/A'} · Audio ${r.audio?.length?r.audio.map(a=>a.codec_name+' '+(a.sample_rate||'?')+' Hz').join(', '):'Không có track audio'}`;notice(summary);return summary;}catch(e){notice(e.message,true);return e.message;}}
-$('exportConfig').onclick=async()=>{const pass=$('backupPassword').value;if(pass.length<12){notice('Mật khẩu backup tối thiểu 12 ký tự.',true);return;}const admin=await adminPassword();if(!admin)return;try{const r=await api('config/export',{backupPassword:pass,adminPassword:admin});const url=URL.createObjectURL(new Blob([JSON.stringify(r,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='mini-nvr-'+new Date().toISOString().slice(0,10)+'.nvrbackup';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);$('backupPassword').value='';notice('Backup đã được mã hóa. Lưu file và mật khẩu ở hai nơi an toàn.');}catch(e){notice(e.message,true);}};
-$('importConfig').onclick=()=>{
- const pass=$('backupPassword').value;
- if(pass.length<12){notice('Mật khẩu backup tối thiểu 12 ký tự.',true);$('backupPassword').focus();return;}
- $('importFile').value='';$('importFile').click();
+$('exportConfig').onclick=async()=>{
+ const field=$('backupPassword'),password=field.value;
+ if(password&&password.length<12){notice('Mật khẩu backup tối thiểu 12 ký tự.',true);field.focus();return;}
+ if(!password&&!uiConfirm('Xuất backup không mã hóa? File có thể chứa mật khẩu camera, thông tin tích hợp và token.'))return;
+ if(!await adminPassword())return;
+ try{
+  const payload={backupPassword:password};
+  if(!password)payload.confirm='EXPORT UNENCRYPTED';
+  const backup=await api('config/export',payload);
+  const unencrypted=backup.format==='mini-nvr-unencrypted-v1';
+  const url=URL.createObjectURL(new Blob([JSON.stringify(backup)],{type:'application/json'}));
+  const link=document.createElement('a');
+  link.href=url;link.download='mini-nvr-'+new Date().toISOString().slice(0,10)+(unencrypted?'-unencrypted':'')+'.nvrbackup';
+  document.body.append(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),30000);
+  field.value='';
+  notice(unencrypted?'Đã xuất backup không mã hóa. Giữ file ở nơi riêng tư.':'Backup đã được mã hóa. Lưu file và mật khẩu ở hai nơi an toàn.');
+ }catch(error){notice(error.message,true);}
 };
+$('importConfig').onclick=()=>{$('importFile').value='';$('importFile').click();};
 $('importFile').onchange=async()=>{
  const file=$('importFile').files[0],pass=$('backupPassword').value;
  if(!file)return;
- if(file.size>500000||pass.length<12){$('importFile').value='';notice('Chọn backup hợp lệ (<500 KB) và mật khẩu.',true);return;}
- if(!uiConfirm('RESTORE cấu hình? Có thể bật ghi HD, thay đổi mode và quota. Chỉ merge ID cùng nguồn; dùng registry trống cho host mới.')){$('importFile').value='';return;}
- const admin=await adminPassword();if(!admin){$('importFile').value='';return;}
+ if(file.size>500000){$('importFile').value='';notice('Chọn file backup dưới 500 KB.',true);return;}
  try{
   const backup=JSON.parse(await file.text());
-  const r=await api('config/import',{backup,backupPassword:pass,confirm:'RESTORE',adminPassword:admin});
+  if(backup?.format==='mini-nvr-encrypted-v1'&&pass.length<12){
+   notice('Nhập mật khẩu để mở backup đã mã hóa.',true);$('backupPassword').focus();return;
+  }
+  if(!uiConfirm('RESTORE cấu hình? Có thể bật ghi HD, thay đổi mode và quota. Chỉ merge ID cùng nguồn; dùng registry trống cho host mới.'))return;
+  if(!await adminPassword())return;
+  const r=await api('config/import',{backup,backupPassword:pass,confirm:'RESTORE'});
   $('backupPassword').value='';$('importFile').value='';
   quotaInitialized=false;$('quotaRows').replaceChildren();
   if(r.archiveDestinationsRestored)clearArchiveDrafts();

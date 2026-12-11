@@ -1464,18 +1464,30 @@ class NVR:
                             'eventSources':self.events.export(),'portableSettings':export_settings(self)},
                            ensure_ascii=False).encode()
         if len(raw)+44>350000: raise Problem('Cấu hình vượt giới hạn dung lượng gói backup.')
-        encrypted=AESGCM(self.backup_key(data.get('backupPassword'),salt)).encrypt(nonce,raw,b'MiniNVR-config-v1')
+        password=data.get('backupPassword')
+        if password in (None,'') and data.get('confirm')=='EXPORT UNENCRYPTED':
+            return {'format':'mini-nvr-unencrypted-v1','data':json.loads(raw)}
+        encrypted=AESGCM(self.backup_key(password,salt)).encrypt(nonce,raw,b'MiniNVR-config-v1')
         return {'format':'mini-nvr-encrypted-v1','data':base64.b64encode(salt+nonce+encrypted).decode()}
     def import_config(self,data):
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
         if data.get('confirm')!='RESTORE' or self.legacy: raise Problem('Chỉ restore registry động; cần xác nhận RESTORE.')
         pack=data.get('backup'); password=data.get('backupPassword')
-        if not isinstance(pack,dict) or pack.get('format')!='mini-nvr-encrypted-v1' or not isinstance(pack.get('data'),str): raise Problem('Định dạng backup không hợp lệ.')
-        try:
-            blob=base64.b64decode(pack['data'],validate=True)
-            if not 44<=len(blob)<=350000: raise ValueError()
-            obj=json.loads(AESGCM(self.backup_key(password,blob[:16])).decrypt(blob[16:28],blob[28:],b'MiniNVR-config-v1'))
-        except Exception: raise Problem('Không giải mã được backup; sai mật khẩu hoặc file bị thay đổi.')
+        if not isinstance(pack,dict): raise Problem('Định dạng backup không hợp lệ.')
+        kind=pack.get('format')
+        payload=pack.get('data')
+        if kind=='mini-nvr-unencrypted-v1' and isinstance(payload,dict):
+            obj=payload
+            if len(json.dumps(obj,ensure_ascii=False).encode())+44>350000:
+                raise Problem('Cấu hình vượt giới hạn dung lượng gói backup.')
+        elif kind=='mini-nvr-encrypted-v1' and isinstance(payload,str):
+            try:
+                blob=base64.b64decode(payload,validate=True)
+                if not 44<=len(blob)<=350000: raise ValueError()
+                obj=json.loads(AESGCM(self.backup_key(password,blob[:16])).decrypt(blob[16:28],blob[28:],b'MiniNVR-config-v1'))
+            except Exception: raise Problem('Không giải mã được backup; sai mật khẩu hoặc file bị thay đổi.') from None
+        else:
+            raise Problem('Định dạng backup không hợp lệ.')
         if not isinstance(obj,dict) or obj.get('version') not in (1,2) or not isinstance(obj.get('cameras'),dict) or not isinstance(obj.get('settings'),dict): raise Problem('Nội dung backup không hợp lệ.')
         imported=obj['cameras']; cfg=obj['settings']; clean={}; modes={}; quotas={}
         if not isinstance(cfg.get('modes'),dict) or not isinstance(cfg.get('cameraGiB'),dict): raise Problem('Thiếu recording mode hoặc quota.')
