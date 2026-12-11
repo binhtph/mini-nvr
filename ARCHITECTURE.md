@@ -1,6 +1,6 @@
-# Kiến trúc Mini NVR v2.9.0
+# Kiến trúc Mini NVR
 
-Ba profile `standalone`, `docker` và `homeassistant` dùng chung backend Python, Recording Engine, Event Engine, Smart Playback, Storage Guard và Web UI. Engine nền là 2.7.3.1, MediaMTX là 1.21.4.
+Ba profile `standalone`, `docker` và `homeassistant` dùng chung backend Python, Recording Engine, Event Engine, Smart Playback, Storage Guard và Web UI. Engine nền là 2.7.3.1. Từ v3.2.0, Docker, Home Assistant App và cài mới Standalone dùng MediaMTX 1.22.1. Runtime Standalone hiện có nâng MediaMTX riêng trong cửa sổ bảo trì.
 
 ## Profile và ranh giới lưu trữ
 

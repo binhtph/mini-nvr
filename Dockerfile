@@ -1,4 +1,4 @@
-FROM bluenviron/mediamtx:1.21.4 AS stream
+FROM bluenviron/mediamtx:1.22.1 AS stream
 FROM debian:bookworm-slim AS archive-deps
 RUN apt-get update && apt-get install -y --no-install-recommends python3-venv ca-certificates && \
     python3 -m venv /tmp/nvr-archive && /tmp/nvr-archive/bin/pip install --no-deps --only-binary=:all: \

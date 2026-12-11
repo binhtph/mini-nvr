@@ -78,7 +78,7 @@ touch "$BASE/.fresh-nvr"
 cat > "$BASE/docker-compose.yml" <<'EOF'
 services:
   mediamtx:
-    image: bluenviron/mediamtx:1.21.4
+    image: bluenviron/mediamtx:1.22.1
     container_name: mediamtx
     restart: unless-stopped
     network_mode: host
@@ -187,7 +187,7 @@ EOF
 chmod 644 /etc/cron.d/camera-backup
 systemctl enable --now cron
 unset RECORDINGS_DIR RECORDINGS_LIMIT_GIB
-cd "$BASE"; docker compose config --quiet; docker compose pull; docker run --rm --network none -v "$BASE/mediamtx.yml:/mediamtx.yml:ro" bluenviron/mediamtx:1.21.4 --validate-conf=/mediamtx.yml
+cd "$BASE"; docker compose config --quiet; docker compose pull; docker run --rm --network none -v "$BASE/mediamtx.yml:/mediamtx.yml:ro" bluenviron/mediamtx:1.22.1 --validate-conf=/mediamtx.yml
 docker compose up -d
 cd "$WEB"; docker compose -p camera-webui config --quiet; docker compose -p camera-webui pull; docker compose -p camera-webui run --rm --no-deps webui nginx -t; docker compose -p camera-webui up -d
 for i in {1..15}; do curl -fsS --max-time 2 http://127.0.0.1:9997/v3/config/paths/list >/dev/null && break; sleep 1; done

@@ -1,5 +1,15 @@
 # Kiểm thử Mini NVR
 
+## Nghiệm thu v3.2.0 — MediaMTX 1.22.1
+
+Baseline Mini NVR v3.1.5 (`1c02e34`), MediaMTX 1.21.4. Các bài hồi quy ứng viên dùng RTSP test pattern và ổ ghi riêng.
+
+- **PASS · WSL2 AMD64** — `mediamtx --validate-conf=/mediamtx.yml` đạt với cấu hình Docker/App. Hai target Docker và Home Assistant App build thành công trên AMD64.
+- **PASS · WSL2 AMD64, Chromium** — `selftest-live-hd-post.py` xác nhận MediaMTX v1.22.1 qua Control API. Phiên HLS HD tiếp tục qua hết POST cùng source và muxer. SD tiếp tục tạo segment, HD dừng ghi sau POST và FFmpeg giải mã đủ 7 clip HD qua playlist VOD. Luồng đối chứng trở lại OnDemand. Storage Guard chặn ghi khi mount thiếu.
+- **PASS · Docker App fixture AMD64** — `deploy/docker/test-readonly-media.sh` xác nhận Media chỉ đọc báo Storage Guard UNSAFE và không ghi video vào `/data`.
+- **FAIL · H8C thật trên HAOS, v3.1.5** — Live SD qua HLS hoạt động, nhưng JPEG gốc từ Gallery và ảnh mới qua `/nvr/snapshot/cam01.jpg` đều xám dù trình duyệt giải mã được JPEG 640×360. Quan sát chỉ đọc ảnh và luồng. Đây là hiện tượng đã tái hiện trên bản đang cài.
+- **NOT RUN · H8C thật trên ứng viên v3.2.0** — Kiểm tra lại JPEG mới và ảnh sự kiện khi có runtime ứng viên nối camera H8C. Bài HAOS Supervisor CI kiểm tra giải mã ảnh màu với camera mô phỏng. Kết quả của fixture không xác nhận đã sửa lỗi H8C.
+
 ## Đọc bản sao đồng thời với upload và dọn clip
 
 Mốc đối chiếu v3.1.4, commit 163ce683. WSL2 Linux AMD64, HTTP loopback với SQLite và đích sao lưu giả lập.

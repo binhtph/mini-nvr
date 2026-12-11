@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Isolated MediaMTX 1.21.4 + Chromium regression. Requires Docker, FFmpeg and Playwright."""
+"""Isolated MediaMTX 1.22.1 + Chromium regression. Requires Docker, FFmpeg and Playwright."""
 import hashlib
 import json
 import mimetypes
@@ -48,6 +48,7 @@ def exercise(root, container):
 
     server.MTX = 'http://' + address(9997) + '/v3'
     wait_for(lambda: server.mtx('/config/global/get'))
+    assert server.mtx('/info')['version'] == 'v1.22.1'
     origin = 'rtsp://127.0.0.1:8554/test_pattern'
     publisher = subprocess.Popen(
         ['ffmpeg', '-nostdin', '-v', 'error', '-re', '-f', 'lavfi', '-i',
@@ -292,7 +293,7 @@ paths:
                         '--user', f'{os.getuid()}:{os.getgid()}',
                         '-p', '127.0.0.1::9997', '-p', '127.0.0.1::8554', '-p', '127.0.0.1::8888',
                         '-v', f'{config}:/mediamtx.yml:ro', '-v', f'{root / "video"}:/video',
-                        'bluenviron/mediamtx:1.21.4')
+                        'bluenviron/mediamtx:1.22.1')
         try:
             exercise(root, container)
         except Exception:

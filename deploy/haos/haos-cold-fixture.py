@@ -95,9 +95,15 @@ def record_new():
     gallery = api("/nvr/gallery?"+query)[0]["events"]
     row=next(e for e in gallery if e["image"] and e["quality"]=="HD")
     with urlopen(base+"/nvr/gallery/"+row["image"],timeout=10) as image:
-        assert image.read(2)==b"\xff\xd8"
+        jpeg = image.read()
+    pixels = subprocess.run(["ffmpeg", "-v", "error", "-xerror", "-i", "pipe:0",
+        "-vf", "scale=32:18", "-frames:v", "1", "-threads", "1", "-pix_fmt", "rgb24",
+        "-f", "rawvideo", "pipe:1"], input=jpeg, capture_output=True, check=True, timeout=15).stdout
+    assert len(pixels) == 32 * 18 * 3
+    rgb = list(zip(pixels[::3], pixels[1::3], pixels[2::3]))
+    assert sum(max(pixel) - min(pixel) > 30 for pixel in rgb) > len(rgb) // 4, "Synthetic color pattern decoded as gray"
     playback({"id":row["clip"]})
-    print("PASS matching manual event snapshot and playable HD gallery entry")
+    print("PASS decoded manual event JPEG with synthetic color pattern and playable HD gallery entry")
     assert api("/nvr/events/manual", {"camera": "cam01", "action": "stop"})[0]["ok"]
     wait_for(idle_hd, "waiting for HD to stop while SD records", 65)
     print("PASS fresh recordings after restore: REC SD before, during and after event; new EVENT HD clip and SD clip play with MP4 Range 206")
