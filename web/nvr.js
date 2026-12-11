@@ -69,8 +69,46 @@ Khoảng {0} ngày|About {0} days
 Dưới 0,1 ngày|Under 0.1 days
 Chưa có giới hạn dung lượng|No capacity limit available
 Dung lượng / SHA-256 / Lỗi|Size / SHA-256 / Error
+& Ghi hình|& Recording
+& Sao lưu|& Backup
+Kiểm tra ISAPI|Check ISAPI
+Kiểm tra profile|Check profiles
+1 giờ|1 hour
+6 giờ|6 hours
+24 giờ|24 hours
+5 phút|5 minutes
+10 phút|10 minutes
+15 phút|15 minutes
+100 dòng|100 lines
+200 dòng|200 lines
+500 dòng|500 lines
+API, Event Engine, Playback, Sao lưu|API, Event Engine, Playback, Backup
+Camera — · Trực tuyến — · Đang ghi —|Cameras — · Online — · Recording —
+Chi tiết xem lại|Playback details
+Chuyển Ngôn Ngữ|Switch language
+Chỉ áp dụng cho SD + Event HD.|Applies to SD + Event HD only.
+Chọn nguồn và bấm Đọc log.|Select a source and choose Read logs.
+Copy HD mẫu|Copy HD example
+Copy SD mẫu|Copy SD example
+Dung lượng theo camera|Storage by camera
+Giới hạn|Limit
+Home Assistant · MQTT Discovery|Home Assistant · MQTT Discovery
+Kênh (1–64)|Channel (1–64)
+Màu nhấn mặc định|Default accent
+Nhiệt độ CPU · cảnh báo ≥70°C, cao ≥80°C|CPU temperature · warning ≥70°C, high ≥80°C
+Quota ghi hình|Recording quota
+RTSP, Live View, Recording · không ảnh hưởng khi nâng cấp UI|RTSP, Live View, Recording · unaffected by UI upgrades
+Sự kiện sau|Next event
+Sự kiện trước|Previous event
+Thêm hàng loạt — Hikvision|Bulk add — Hikvision
+Tài khoản MQTT|MQTT username
+Tài nguyên|Resources
+Tìm kiếm|Search
+Tất cả mức|All levels
+Từ (GMT+7)|From (GMT+7)
+Đến (GMT+7)|To (GMT+7)
 Xem trước và hủy tác vụ đang chờ của đích đã gỡ.|Preview and cancel queued jobs for removed destinations.
-Ẩn tác vụ đã hoàn tất, đã hủy hoặc hết hạn. Giữ các bản ghi và bản sao.|Hide completed, cancelled or expired jobs. Recordings and copies are kept.
+Xóa tác vụ đã hoàn tất, đã hủy hoặc hết hạn. Giữ các bản ghi và bản sao.|Delete completed, cancelled or expired jobs. Recordings and copies are kept.
 Đích từ bản cũ|Legacy destination
 Đích đã thay đổi. Hãy đọc lại danh sách.|The destination changed. Reload the list.
 Cấu hình OAuth|OAuth settings
@@ -500,6 +538,16 @@ Ngày/giờ không hợp lệ trong múi giờ đã chọn|Invalid date or time 
 Chọn đủ ngày và giờ|Select a date and time
 Không lưu được phiên Admin (cookie bị chặn).|The Admin session could not be saved (cookie blocked).
 Đã khóa quyền Admin. Quyền xem camera vẫn giữ nguyên.|Admin session locked. Viewing is still available.
+Tự khóa phiên Admin|Admin idle timeout
+30 phút|30 minutes
+60 phút|60 minutes
+90 phút|90 minutes
+Không khóa khi không thao tác|No idle lock
+Phiên Admin vẫn có giới hạn 8 giờ kể từ lúc đăng nhập.|The Admin session still ends 8 hours after sign-in.
+Thời gian tự khóa phiên Admin được đặt trong Cài đặt chung.|Set the Admin idle timeout in General Settings.
+Cần đăng nhập Admin để đổi thời gian khóa phiên.|Sign in as Admin to change the idle timeout.
+Chọn thời gian khóa phiên Admin hợp lệ.|Select a valid Admin idle timeout.
+Đã lưu thời gian khóa phiên Admin.|Admin idle timeout saved.
 Đang dùng: {0}|Using: {0}
 Chưa ghi nhận event|No event received
 Chưa đủ dữ liệu|Insufficient data
@@ -1570,7 +1618,26 @@ function adminIndicator(active){
  else if(!wasActive)syncMqttControls();
  if(wasActive!==active&&state.tab==='storage'&&state.subtabs?.storage==='st-backup')prepareArchiveSettings();
 }
-async function sessionStatus(){try{const r=await api('auth/status',{});adminIndicator(r.active);return r.active;}catch(e){adminIndicator(false);notice(e.message,true);return false;}}
+let savedAdminIdleMinutes=60;
+function renderAdminIdleMinutes(minutes,force=false){
+ if(![0,30,60,90].includes(minutes))return;
+ const field=$('adminIdleMinutes');
+ if(force||field.value===String(savedAdminIdleMinutes))field.value=String(minutes);
+ savedAdminIdleMinutes=minutes;
+}
+async function sessionStatus(){try{const r=await api('auth/status',{});renderAdminIdleMinutes(r.idleMinutes);adminIndicator(r.active);return r.active;}catch(e){adminIndicator(false);notice(e.message,true);return false;}}
+let adminActivityTimer,lastAdminActivity=-Infinity;
+function trackAdminActivity(event){
+ if(!event.isTrusted||document.hidden||$('adminSession').dataset.active!=='1'||adminActivityTimer)return;
+ const delay=Math.max(0,15000-(performance.now()-lastAdminActivity));
+ adminActivityTimer=setTimeout(()=>{
+  adminActivityTimer=null;
+  if(document.hidden||$('adminSession').dataset.active!=='1')return;
+  lastAdminActivity=performance.now();
+  api('auth/activity',{}).then(result=>{if(result.active===false)sessionStatus();},()=>{});
+ },delay);
+}
+for(const event of ['pointerdown','keydown','input','wheel'])document.addEventListener(event,trackAdminActivity,{capture:true,passive:true});
 function askAdmin(){
  return new Promise(resolve=>{
   const dialog=$('adminDialog'),input=$('adminInput');
@@ -1586,6 +1653,17 @@ $('adminCancel').onclick=()=>$('adminDialog').close('cancel');
 // Existing call sites use a truthy marker only. Password goes to auth/login once; cookie is HttpOnly.
 function adminPassword(){if(adminPending)return adminPending;adminPending=(async()=>{if(await sessionStatus())return true;const value=await askAdmin();if(!value)return null;try{await api('auth/login',{adminPassword:value});if(!await sessionStatus())throw Error('Không lưu được phiên Admin (cookie bị chặn).');return true;}catch(e){notice(e.message,true);return null;}})().finally(()=>{adminPending=null;});return adminPending;}
 $('adminSession').onclick=async()=>{if(await sessionStatus()){try{await api('auth/logout',{});adminIndicator(false);notice('Đã khóa quyền Admin. Quyền xem camera vẫn giữ nguyên.');}catch(e){notice(e.message,true);}}else if(await adminPassword() && state.tab==='integrations')await mqttDiscovery();};
+$('saveAdminIdle').onclick=async()=>{
+ const button=$('saveAdminIdle'),minutes=Number($('adminIdleMinutes').value);
+ button.disabled=true;
+ try{
+  if(!await adminPassword())return;
+  const result=await api('auth/idle-timeout',{minutes});
+  renderAdminIdleMinutes(result.idleMinutes,true);
+  notice('Đã lưu thời gian khóa phiên Admin.');
+ }catch(error){notice(error.message,true);}
+ finally{button.disabled=false;}
+};
 sessionStatus();setInterval(sessionStatus,60000);
 function button(txt,fn,key){const b=document.createElement('button');b.textContent=txt;b.onclick=fn;if(key)uiWrap(b,key,txt);return b;}
 function dangerButton(txt,fn,key){const b=button(txt,fn,key);b.classList.add('danger');return b;}
@@ -2077,7 +2155,7 @@ for(const panel of document.querySelectorAll('[data-jobs]')){
      button.append(archiveText('small',text));
    };
    describe(orphanBtn,'Xem trước và hủy tác vụ đang chờ của đích đã gỡ.');
-   describe(clearBtn,'Ẩn tác vụ đã hoàn tất, đã hủy hoặc hết hạn. Giữ các bản ghi và bản sao.');
+   describe(clearBtn,'Xóa tác vụ đã hoàn tất, đã hủy hoặc hết hạn. Giữ các bản ghi và bản sao.');
    const divider=document.createElement('hr');divider.className='cam-menu-sep';
    menu.panel.append(orphanBtn,divider,clearBtn);
  }

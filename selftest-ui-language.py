@@ -22,6 +22,7 @@ with sync_playwright() as p:
     page.on("pageerror", lambda error: errors.append(str(error)))
     mqtt_requests = []
     mqtt_settings = {"port": 8883, "status": "unconfigured"}
+    auth = {"active": True, "idleMinutes": 60}
 
     def mock(route):
         path = route.request.url.removeprefix("http://nvr.test")
@@ -30,6 +31,11 @@ with sync_playwright() as p:
             route.fulfill(path=root / file)
         elif path == "/nvr/status":
             route.fulfill(json=fixture)
+        elif path == "/nvr/auth/status":
+            route.fulfill(json=auth)
+        elif path == "/nvr/auth/idle-timeout":
+            auth["idleMinutes"] = route.request.post_data_json["minutes"]
+            route.fulfill(json={"idleMinutes":auth["idleMinutes"]})
         elif path == "/nvr/integration/mqtt":
             data = route.request.post_data_json
             mqtt_requests.append(data)
@@ -126,5 +132,25 @@ with sync_playwright() as p:
     expect(page.locator("#mqttPass")).to_have_attribute("placeholder", "Password saved")
     assert mqtt_requests[-1]["username"] == "edited-account" and "password" not in mqtt_requests[-1]
     assert "temporary-fixture" not in page.evaluate("JSON.stringify(localStorage)")
+    expect(page.locator('button[data-tab="cameras"]')).to_have_text("Camera & Recording")
+    expect(page.locator('button[data-tab="storage"]')).to_have_text("Storage & Backup")
+    page.locator('button[data-tab="cameras"]').click()
+    page.locator('[data-sub="cam-events"]').click()
+    expect(page.locator('#eventCheck')).to_have_text("Check ISAPI")
+    page.locator('button[data-tab="system"]').click()
+    page.locator('#systemSettings').click()
+    idle = page.locator("#adminIdleMinutes")
+    expect(idle).to_have_accessible_name("Admin idle timeout")
+    expect(idle).to_have_value("60")
+    idle.select_option("0")
+    with page.expect_response(lambda r: r.url.endswith("/auth/idle-timeout")):
+        page.locator('#saveAdminIdle').press('Enter')
+    expect(page.locator("#notice")).to_have_text("Admin idle timeout saved.")
+    page.reload()
+    expect(page.get_by_label("Admin idle timeout")).to_have_value("0")
+    expect(idle.locator("option:checked")).to_have_text("No idle lock")
+    language.click()
+    expect(page.get_by_label("Tự khóa phiên Admin")).to_have_value("0")
+    expect(idle.locator("option:checked")).to_have_text("Không khóa khi không thao tác")
     assert not errors, errors
     print("PASS Chromium VI/EN, keyboard, live iframe identity, mobile widths, theme preference and MQTT transport")

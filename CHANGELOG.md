@@ -4,6 +4,9 @@ Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiể
 
 ## v3.1.3
 
+- **Phiên Admin / Admin session** — Chọn tự khóa sau 30, 60 hoặc 90 phút không thao tác, hoặc tắt tự khóa khi không thao tác. Giới hạn tuyệt đối 8 giờ vẫn áp dụng. / Choose a 30, 60 or 90 minute idle lock or disable the idle lock. Sessions still end after 8 hours.
+- **VI/EN** — Bổ sung bản dịch cho menu bên trái, kiểm tra ISAPI, thông tin hệ thống và các nhãn cài đặt. / Complete translations for sidebar entries, ISAPI checks, system information and settings labels.
+
 - **Trực tiếp / Live View** — Giữ lựa chọn SD/HD của trình duyệt sau khi tải lại. Camera thiếu HD dùng luồng SD. / Preserve the browser's SD/HD selection across reloads and use SD for cameras without HD.
 - **Kiểm tra Google Drive / Google Drive connection check** — Trả thành công hoặc thất bại ngay trong giao diện, không thêm dòng vào hàng đợi, lịch sử hoặc chuông thông báo. / Show success or failure directly without adding queue, history or notification entries.
 - **Lịch sử sao lưu / Backup history** — Giữ log upload thành công khi bản sao còn ở đích. Tự dọn khi xác nhận bản sao đã bị xóa, đưa vào thùng rác hoặc không còn. Xóa lịch sử đã kết thúc xóa dòng tác vụ và giữ clip cùng biên nhận xác minh. / Keep successful upload history while the copy exists. Delete matching history after confirmed removal. Clearing completed history preserves clips and verification receipts.

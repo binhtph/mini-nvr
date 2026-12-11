@@ -71,6 +71,8 @@ docker compose -p mini-nvr -f deploy/docker/compose.yaml ps
 
 Catalog và test Supervisor được theo dõi theo từng phiên bản. Nếu phiên bản bàn giao chưa có trong catalog, dùng ứng viên trên lab riêng theo hướng dẫn kỹ thuật. [Home Assistant](HOME-ASSISTANT.md)
 
+Trong **Hệ thống → Cài đặt chung → Tự khóa phiên Admin**, chọn 30, 60 (mặc định), 90 phút hoặc **Không khóa khi không thao tác**, rồi bấm **Lưu**. Tùy chọn áp dụng trên máy chủ cho các phiên Admin. Trang tự làm mới không gia hạn phiên. Phiên vẫn hết hạn tối đa 8 giờ kể từ lúc đăng nhập.
+
 ## 2. Thêm camera và xem Live View
 
 1. Chọn **Cấu hình → Camera**, đi tới phần thêm camera. Nhập tên và kênh. Điền RTSP **SD** và **HD** theo tài liệu camera. Ví dụ kiểu Hikvision dùng luồng phụ `102` và luồng chính `101` của kênh 1.

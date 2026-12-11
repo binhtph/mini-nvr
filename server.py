@@ -15,6 +15,9 @@ from nvr_features.local_archive import native_deletion_disabled, recording_age, 
 GIB=1024**3; MIB=1024**2
 TZ=dt.timezone(dt.timedelta(hours=7))
 RUNTIME=os.environ.get('MINI_NVR_RUNTIME','standalone')
+ADMIN_IDLE_OPTIONS=(0,30,60,90)
+ADMIN_IDLE_DEFAULT=60
+ADMIN_SESSION_SECONDS=8*60*60
 if RUNTIME not in {'standalone','docker','homeassistant'}:
     raise RuntimeError('Unknown MINI_NVR_RUNTIME')
 if RUNTIME!='standalone':
@@ -1142,9 +1145,12 @@ class NVR:
         self.snapshot=[]; self.scan_at=0; self.probes=collections.OrderedDict(); self.sessions={}; self.plans={}; self.last_quota='Chưa chạy'; self.last_mode=''; self.cpu_prev=None; self.admin_failures=[]; self.admin_sessions={}; self.audio_lock=threading.Lock(); self.audio_relay=None
         self.registry_file=self.state/'cameras.json'; self.registry=json.loads(self.registry_file.read_text()) if self.registry_file.exists() else {}
         self.legacy=[] if cfg.get('fresh') else list(CAMS)
-        self.settings={'totalGiB':self.hard,'cameraGiB':{c:0 for c in self.cams},'modes':{},'defaultAspectRatio':'auto','keepHDConnected':{}}
+        self.settings={'totalGiB':self.hard,'cameraGiB':{c:0 for c in self.cams},'modes':{},'defaultAspectRatio':'auto','keepHDConnected':{},'adminIdleMinutes':ADMIN_IDLE_DEFAULT}
         if self.settings_file.exists():
             saved=json.loads(self.settings_file.read_text()); self.settings.update(saved)
+        idle=self.settings['adminIdleMinutes']
+        if type(idle) is not int or idle not in ADMIN_IDLE_OPTIONS:
+            self.settings['adminIdleMinutes']=ADMIN_IDLE_DEFAULT
         self.settings['totalGiB']=min(self.hard,max(0.05,float(self.settings['totalGiB'])))
         self.settings['cameraGiB']={c:min(self.hard,max(0,float(self.settings['cameraGiB'].get(c,0)))) for c in self.cams}
         self.settings['modes']={c:m for c,m in self.settings['modes'].items() if c in self.cams and m in ALL_MODES}
@@ -1649,22 +1655,50 @@ class NVR:
             if not hmac.compare_digest(calc,digest):
                 self.admin_failures.append(time.monotonic()); raise Problem('Sai mật khẩu quản trị.',403)
             self.admin_failures.clear()
+    def admin_idle_minutes(self):
+        return self.settings['adminIdleMinutes']
+
+    @staticmethod
+    def admin_session_valid(deadlines,minutes,now):
+        idle,absolute=deadlines
+        return absolute>now and (minutes==0 or idle>now)
+
+    def set_admin_idle_minutes(self,data):
+        minutes=data.get('minutes')
+        if type(minutes) is not int or minutes not in ADMIN_IDLE_OPTIONS:
+            raise Problem('Chọn thời gian khóa phiên Admin hợp lệ.')
+        with self.lock:
+            old_minutes=self.admin_idle_minutes()
+            if minutes!=old_minutes:
+                settings={**self.settings,'adminIdleMinutes':minutes}
+                atomic_json(self.settings_file,settings)
+                now=time.monotonic()
+                # Keep last activity for surviving sessions when the idle policy changes.
+                self.admin_sessions={key:(idle+(minutes-old_minutes)*60,absolute)
+                    for key,(idle,absolute) in self.admin_sessions.items()
+                    if self.admin_session_valid((idle,absolute),old_minutes,now)}
+                self.settings=settings
+        return {'idleMinutes':minutes}
+
     def admin_login(self,data):
         self.check_admin(data)
         token=secrets.token_urlsafe(32); now=time.monotonic(); key=hashlib.sha256(token.encode()).hexdigest()
         with self.lock:
-            self.admin_sessions={k:v for k,v in self.admin_sessions.items() if v[0]>now and v[1]>now}
+            minutes=self.admin_idle_minutes()
+            self.admin_sessions={k:v for k,v in self.admin_sessions.items() if self.admin_session_valid(v,minutes,now)}
             while len(self.admin_sessions)>=32: self.admin_sessions.pop(next(iter(self.admin_sessions)))
-            self.admin_sessions[key]=(now+3600,now+28800)
+            self.admin_sessions[key]=(now+minutes*60,now+ADMIN_SESSION_SECONDS)
         return token
+
     def admin_session(self,token,touch=False):
         if not isinstance(token,str) or not re.fullmatch(r'[A-Za-z0-9_-]{43}',token): return False
         key=hashlib.sha256(token.encode()).hexdigest(); now=time.monotonic()
         with self.lock:
+            minutes=self.admin_idle_minutes()
             v=self.admin_sessions.get(key)
-            if not v or min(v)<=now:
+            if not v or not self.admin_session_valid(v,minutes,now):
                 self.admin_sessions.pop(key,None); return False
-            if touch: self.admin_sessions[key]=(min(now+3600,v[1]),v[1])
+            if touch: self.admin_sessions[key]=(now+minutes*60,v[1])
             return True
     def admin_logout(self,token):
         if isinstance(token,str):
@@ -2516,7 +2550,8 @@ class Handler(BaseHTTPRequestHandler):
                     raise Problem('Drive connection failed. Return to Mini NVR and reconnect.')
                 return self.send_data({'ok':True},headers=(self.archive_cookie(),))
             if p=='/nvr/advanced':
-                if not self.n.admin_session(self.admin_cookie(),True):
+                interactive=data.get('action') not in ('history','archive-settings','archive-estimate')
+                if not self.n.admin_session(self.admin_cookie(),interactive):
                     raise Problem('Admin session required',403)
                 try:
                     result=self.n.advanced.action(data,self.admin_cookie())
@@ -2565,7 +2600,7 @@ class Handler(BaseHTTPRequestHandler):
                                  'Preview expired','Camera wizard busy','No usable video profiles') else
                                 'Profile or snapshot settings unavailable')
             if p=='/nvr/integration/mqtt':
-                if not self.n.admin_session(self.admin_cookie(), True):
+                if not self.n.admin_session(self.admin_cookie(), 'enabled' in data):
                     raise Problem('Admin session required', 403)
                 try:
                     if 'enabled' in data:
@@ -2577,7 +2612,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not self.n.admin_session(self.admin_cookie(),True): raise Problem('Cần đăng nhập Admin để chạy Diagnostics.',403)
                 return self.send_data(quick_diagnostics(self.n.cfg,data,self.n))
             if p=='/nvr/system/logs':
-                if not self.n.admin_session(self.admin_cookie(),True): raise Problem('Cần đăng nhập Admin để xem log.',403)
+                if not self.n.admin_session(self.admin_cookie()): raise Problem('Cần đăng nhập Admin để xem log.',403)
                 return self.send_data(system_logs(data))
             if p=='/nvr/cameras/reconnect':
                 if not self.n.admin_session(self.admin_cookie(),True): raise Problem('Cần đăng nhập Admin để reconnect stream.',403)
@@ -2590,7 +2625,14 @@ class Handler(BaseHTTPRequestHandler):
                 if not self.n.admin_session(self.admin_cookie(),True): raise Problem('Cần đăng nhập Admin để restart dịch vụ.',403)
                 return self.send_data(queue_service_restart(self.n.cfg,data),status=202)
             if p=='/nvr/auth/login': return self.send_data({'ok':True},headers=[self.cookie_header(self.n.admin_login(data))])
-            if p=='/nvr/auth/status': return self.send_data({'active':self.n.admin_session(self.admin_cookie())})
+            if p=='/nvr/auth/status':
+                return self.send_data({'active':self.n.admin_session(self.admin_cookie()),'idleMinutes':self.n.admin_idle_minutes()})
+            if p=='/nvr/auth/activity':
+                return self.send_data({'active':self.n.admin_session(self.admin_cookie(),True)})
+            if p=='/nvr/auth/idle-timeout':
+                if not self.n.admin_session(self.admin_cookie(),True):
+                    raise Problem('Cần đăng nhập Admin để đổi thời gian khóa phiên.',403)
+                return self.send_data(self.n.set_admin_idle_minutes(data))
             if p=='/nvr/auth/logout':
                 self.n.admin_logout(self.admin_cookie()); return self.send_data({'ok':True},headers=[self.cookie_header('',True)])
             if p=='/nvr/audio/start': return self.send_data(self.n.audio_start(data))

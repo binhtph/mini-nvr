@@ -71,6 +71,8 @@ Sign in as `viewer` at `http://127.0.0.1:8088` and then choose **Admin Login**. 
 
 The catalog and Supervisor tests are tracked per version. If the handoff version is pending in the catalog, use the candidate in an isolated lab as described in the technical guide. [Home Assistant guide](HOME-ASSISTANT.md)
 
+Under **System → General Settings → Admin idle timeout**, choose 30, 60 (default), 90 minutes or **No idle lock**, then select **Save**. This server setting applies to Admin sessions. Automatic page refreshes do not extend the idle window. Sign-in still expires after at most 8 hours.
+
 ## 2. Add a camera and check Live View
 
 1. Open **Configuration → Camera → Add Camera**. Enter a name and channel. Enter the **SD** and **HD** RTSP URLs for the camera. This Hikvision-style example uses substream `102` and mainstream `101` on channel 1.

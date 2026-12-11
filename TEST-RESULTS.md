@@ -1,5 +1,10 @@
 # Kiểm thử Mini NVR
 
+## Khóa phiên Admin và bản dịch v3.1.3
+
+- **PASS** HTTP loopback trên WSL2 AMD64. Thử mặc định 60 phút, lựa chọn 30/90 phút và tắt khóa khi không thao tác. Thiết lập giữ sau khởi tạo lại. Cập nhật định kỳ MQTT, lịch sử và nhật ký không làm mới phiên. Thao tác có xác thực gia hạn cửa sổ chờ, giữ giới hạn tuyệt đối 8 giờ và xác minh CSRF.
+- **PASS** Chromium và Edge với API giả lập. Đổi VI/EN để kiểm tra sidebar và nút Kiểm tra ISAPI. Lưu thiết lập khóa Admin qua bàn phím, tải lại và kiểm tra nhãn theo hai ngôn ngữ. Tên camera do người dùng đặt vẫn giữ nguyên.
+
 ## Sao lưu video v3.1.3
 
 - **PASS** WSL2 AMD64 với SQLite và kho giả lập. Xóa thật dòng kết thúc, giữ tác vụ còn thử lại, biên nhận SHA-256 và khóa chống upload trùng. Giữ log thành công khi bản sao còn tồn tại dù log đã cũ. Lỗi mạng không được coi là xóa bản sao.
