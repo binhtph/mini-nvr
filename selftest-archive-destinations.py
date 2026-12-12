@@ -736,6 +736,18 @@ def test(root):
                         conn.close()
 
                 assert request(path+'?source='+s3,'bytes=0-127')==(206,s3,media[:128])
+                with contextlib.closing(HTTPConnection('127.0.0.1',httpd.server_port,timeout=3)) as conn:
+                    route=path+'?source='+s3
+                    conn.request('GET',route,headers={'Range':'bytes=0-127'})
+                    response=conn.getresponse()
+                    assert (response.status,response.getheader('X-NVR-Source'),response.read())==(206,s3,media[:128])
+                    # A reused HTTP client must reconnect before requesting the whole clip.
+                    assert response.getheader('Connection') == 'close'
+                    conn.request('GET',route+'&download=1')
+                    response=conn.getresponse()
+                    assert (response.status,response.getheader('X-NVR-Source'),response.read())==(200,s3,media)
+                    assert response.getheader('Connection') == 'close'
+                    assert response.getheader('Content-Disposition').startswith('attachment;')
                 assert request(path+'?source='+s3,'bytes=-10')==(206,s3,media[-10:])
                 assert request(path+'?source='+s3,'bytes=99999999-')[0]==416
                 assert request(path+'?source=missing','bytes=0-9')[0]==404
