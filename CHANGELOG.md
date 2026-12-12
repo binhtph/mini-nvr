@@ -2,6 +2,11 @@
 
 Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiểm thử và phạm vi nghiệm thu được ghi riêng theo môi trường. [TEST-RESULTS.md](TEST-RESULTS.md)
 
+## v3.2.2
+
+- **Giao diện / UI** — Hệ thống → Tổng quan hiện “N/A · No compatible sensor” ở chế độ EN khi thiếu cảm biến nhiệt độ. Đổi VI/EN và làm mới trạng thái đều cập nhật đúng. / System Overview displays the English unavailable-sensor note after a language switch or status refresh.
+- **Phát lại bản sao / Archive playback** — Báo đóng kết nối HTTP khi stream bản sao để lượt tải cả clip sau Range mở kết nối mới. Áp dụng cho SMB, NAS, S3 và các đích dùng chung đường phát lại. / Notify HTTP clients that the streaming connection closes so the next download opens a fresh connection. [PR #51](https://github.com/binhtph/mini-nvr/pull/51)
+
 ## v3.2.1
 
 - **Ảnh sự kiện / Event JPEG** — Bỏ qua khung hình khởi động và gói lỗi, chờ một keyframe giải mã được trước khi tạo JPEG. Dùng chung cho MANUAL, Software Motion và ảnh chụp trực tiếp. / Skip startup frames and corrupt packets, then wait for a decodable keyframe before creating the JPEG. Applies to manual events, Software Motion and on-demand snapshots.
