@@ -12,6 +12,7 @@ exec(fixture_source.split("with sync_playwright() as p:")[0], fixture_namespace)
 fixture = fixture_namespace["fixture"]
 fixture["cameras"][0]["label"] = "Cổng nhà"
 fixture["forecast"]["estimatedRetentionSeconds"] = 14.1 * 3600
+fixture["cpuTemperature"] = None
 fixture["archiveStorage"] = [{"id":"example","label":"Kho lạnh","kind":"nas"}]
 root = Path("web")
 with sync_playwright() as p:
@@ -151,6 +152,15 @@ with sync_playwright() as p:
     expect(page.locator('#eventCheck')).to_have_text("Check ISAPI")
     expect(page.locator('#cameras').get_by_text("Event snapshots",exact=True)).to_be_visible()
     page.locator('#sbBackend').click()
+
+    temperature = page.locator("#hostDetails .temperature-detail")
+    expect(temperature.locator("strong")).to_have_text("N/A")
+    expect(temperature.locator("small")).to_have_text("· No compatible sensor")
+    language.click()
+    expect(temperature.locator("small")).to_have_text("· Không có cảm biến phù hợp")
+    language.click()
+    page.evaluate("refreshStatus()")
+    expect(temperature.locator("small")).to_have_text("· No compatible sensor")
     expect(page.locator('#restartBackend')).to_have_text("Restart Backend")
     expect(page.locator('#restartMediaMTX')).to_have_text("Restart MediaMTX")
     expect(page.locator('#serviceJobStatus')).to_have_text(

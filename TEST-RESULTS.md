@@ -1,5 +1,11 @@
 # Kiểm thử Mini NVR
 
+## v3.2.2 — Bản dịch trạng thái nhiệt độ và tải clip sau Range
+
+- **FAIL → PASS · WSL2 AMD64, Chromium và Microsoft Edge, API giả lập** — selftest-ui-language.py tái hiện dòng tiếng Việt trong EN khi thiếu cảm biến trên main sau PR #51. Ứng viên dịch đúng khi mở Hệ thống → Tổng quan, đổi VI/EN và làm mới số liệu. Hồi quy nhiệt độ CPU/SoC qua selftest-ui-v283.py cũng PASS trên Chromium.
+- **FAIL → PASS · WSL2 AMD64, MediaMTX 1.22.1, clip SD tổng hợp** — v3.2.1 lỗi 12/12 lần trên mỗi đích SMB, NFS và MinIO S3 khi dùng cùng HTTP client gọi Range rồi tải. Sau PR #51, đạt 72/72 cặp, gồm 36 trực tiếp và 36 qua Nginx. Mỗi bản tải về đều khớp SHA-256. HEAD và Range ngoài tệp cũng đạt. [PR #51](https://github.com/binhtph/mini-nvr/pull/51)
+- Đối chiếu CI của commit gắn tag, ZIP, hai image và bài Supervisor HAOS AMD64 trong release notes. Phép thử WSL và CI dùng dữ liệu lab. Triển khai HA1 và vòng đời Supervisor HAOS ARM64 nằm ngoài phạm vi.
+
 ## v3.2.1 — JPEG sự kiện
 
 - **FAIL · baseline v3.2.0, HAOS thật, MediaMTX v1.22.1** — H8C Live SD/HLS chạy 768×432. JPEG MANUAL 640×360 lúc 22:58:36 vẫn xám khi mở riêng.

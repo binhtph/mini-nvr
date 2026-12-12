@@ -529,7 +529,7 @@ Cổng nhà|Front gate
 Đang tìm vị trí…|Finding position…
 Đang tải video…|Loading video…
 Không có cảm biến CPU/SoC khả dụng hoặc backend offline|CPU/SoC sensor unavailable or backend offline
-Không có cảm biến phù hợp|No compatible sensor
+· Không có cảm biến phù hợp|· No compatible sensor
 {0} · Ngưỡng cảnh báo tham khảo 70 / 80 °C|{0} · Warning thresholds 70 / 80 °C
 HLS lỗi · xem System Logs|HLS error · see System Logs
 HLS đang tải|HLS loading
