@@ -2415,9 +2415,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header('X-Content-Type-Options','nosniff'); self.send_header('X-NVR-Source',row['dest'])
                 if range_header: self.send_header('Content-Range',f'bytes {start}-{end}/{size}')
                 if download: self.send_header('Content-Disposition',f'attachment; filename="{row["path"]}-{recording}.mp4"')
+                if self.command!='HEAD':
+                    # A provider may stop mid-stream. Don't let clients reuse this connection.
+                    self.send_header('Connection','close')
                 self.end_headers()
                 if self.command!='HEAD':
-                    self.close_connection=True
                     try:
                         while length:
                             block=src.read(min(256*1024,length))
