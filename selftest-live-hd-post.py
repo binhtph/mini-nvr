@@ -149,7 +149,7 @@ def check_playback(root, container, hls, origin):
         page.on('pageerror', lambda error: print('Browser:', error, flush=True))
         page.goto(url)
         page.locator('#liveProtocol').select_option('hls')
-        page.locator('[data-layout="1"]').click()
+        page.locator('button[data-layout="1"]').click()
         page.locator('#live-cam01').click()
         page.locator('#liveFilterMoreBtn').click()
         switch = page.locator('#liveKeepHD')
