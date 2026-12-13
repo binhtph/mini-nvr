@@ -70,6 +70,8 @@ jobs:
             ref: 163ce683338e95130c1f76940e1eb56148a9a97e
           - initial: v315
             ref: 1c02e34476aaeed36823efac025cf21fad20d8b0
+          - initial: v322
+            ref: ad834d411d4ed0648201eb46194d9f1a73b12bf9
           - initial: candidate
     steps:
       - uses: actions/checkout@v4
@@ -130,12 +132,17 @@ jobs:
           grep -Fq 'Diagnostics 1.2' "$RUNNER_TEMP/quick.txt"
           grep -Fq 'OVERALL: FAIL' "$RUNNER_TEMP/quick.txt"
           grep -Fq "Mini NVR VERSION: $(cat VERSION)" "$RUNNER_TEMP/quick.txt"
+      - name: Verify Live HLS across POST
+        id: live_hd
+        run: python selftest-live-hd-post.py
       - name: Run regression suites
+        if: success() || steps.live_hd.outcome == 'failure'
         run: |
           failures=0
           for suite in selftest*.py; do
             case "$suite" in
               selftest-ui-deploy.py) continue ;; # Historical v2.8 UI-only installer
+              selftest-live-hd-post.py) continue ;; # Dedicated MediaMTX integration step
               selftest-lifecycle.py) sudo "$(command -v python)" "$suite" || failures=1 ;;
               *) python "$suite" || failures=1 ;;
             esac

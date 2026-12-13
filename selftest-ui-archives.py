@@ -938,7 +938,14 @@ with sync_playwright() as playwright:
                     {'id':101,'created':1796600010,'dest':'gone-dest','state':orphan_mode['state'],'payload':{'path':'cam01','file':'clip.mp4'}},
                     {'id':102,'created':1796600011,'dest':ids[0],'state':'queued','payload':{'path':'cam01','file':'valid.mp4'}},
                 ]
-                route.fulfill(json={'archives':ids,'archiveDestinations':destinations,'jobs':jobs,'total':75,'limit':50,'offset':req.get('offset',0),'hasMore':req.get('offset',0)==0})
+                counts={'all':2649,'queued':2,'failed':1,'done':2646}
+                selected=req.get('jobFilter','all')
+                if selected=='failed':
+                    assert req.get('offset',0)==0
+                    jobs=[{'id':1,'created':1796500010,'dest':ids[0],'state':'failed','payload':{'path':'cam01','file':'old-failure.mp4'}}]
+                route.fulfill(json={'archives':ids,'archiveDestinations':destinations,'jobs':jobs,
+                                    'counts':counts,'total':counts[selected],'limit':50,
+                                    'offset':req.get('offset',0),'hasMore':selected=='all' and req.get('offset',0)==0})
                 return
             if act=='archive-orphan-preview':
                 total=1 if orphan_mode['state']=='queued' else 0
@@ -969,7 +976,17 @@ with sync_playwright() as playwright:
     hist_btn.click()
     expect(hist_panel.locator('tbody tr')).to_have_count(2)
     assert orphan_mode['history_calls']==before_clicks+1
-    expect(hist_panel.locator('[data-pager]')).to_contain_text('Hiển thị 1–2 / 75')
+    expect(hist_panel.locator('[data-pager]')).to_contain_text('Hiển thị 1–2 / 2649')
+    page.set_viewport_size({'width':390,'height':844})
+    expect(hist_panel.locator('[data-jf=all]')).to_contain_text('2649')
+    expect(hist_panel.locator('[data-jf=done]')).to_contain_text('2646')
+    hist_panel.locator('[data-jf=failed]').click()
+    expect(hist_panel.locator('tbody tr')).to_have_count(1)
+    expect(hist_panel.locator('tbody tr')).to_contain_text('old-failure.mp4')
+    expect(hist_panel.locator('[data-jf=all]')).to_contain_text('2649')
+    hist_panel.locator('[data-jf=all]').click()
+    expect(hist_panel.locator('tbody tr')).to_have_count(2)
+    page.set_viewport_size({'width':1440,'height':844})
     # HTTP 504 and 503 preserve the previously loaded table and display distinct status messages.
     orphan_mode['fail_code']=504
     page.wait_for_timeout(300)
