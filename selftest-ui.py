@@ -80,4 +80,66 @@ with sync_playwright() as p:
     page.evaluate('refreshStatus()');page.wait_for_timeout(200);assert page.locator('#manualCamera option').count()==2
     assert not errors,errors
     print('PASS Chromium mock DOM: AUD codec (SD/HD, VI/EN), video-only tiles, 8-camera header, per-source fallback, refresh preserves iframe, filters, source list')
+    page.close()
+
+    # A normal origin lets this fixture exercise the same localStorage as the Live filters.
+    page=b.new_page(viewport={'width':390,'height':844})
+    views=[]
+    def route_live(route):
+        path=route.request.url.removeprefix('http://localhost:8088').split('?')[0]
+        if path=='/':
+            route.fulfill(body=Path('web/index.html').read_text(encoding='utf-8'),content_type='text/html; charset=utf-8')
+        elif path in ('/nvr.js','/nvr.css'):
+            route.fulfill(path='web'+path)
+        elif path=='/nvr/status':
+            route.fulfill(json=fixture)
+        elif path=='/nvr/live/hd-view':
+            assert route.request.headers['x-nvr-action']=='1'
+            views.append(route.request.post_data_json)
+            route.fulfill(json={'ok':True})
+        elif path.startswith('/nvr/'):
+            route.fulfill(json={})
+        else:
+            route.fulfill(body='')
+    page.route('http://localhost:8088/**',route_live)
+    page.goto('http://localhost:8088/')
+    page.locator('#liveProtocol').select_option('hls')
+    expect(page.locator('#liveGrid iframe')).to_have_count(1)
+    view_route='**/nvr/live/hd-view'
+    with page.expect_response(view_route):
+        page.locator('#liveQuality').click()
+    assert views[-1]['cameras']==['cam01']
+    with page.expect_response(view_route):
+        page.locator('#liveNext').click()
+    assert views[-1]['cameras']==['cam02']
+    with page.expect_response(view_route):
+        page.locator('button[data-layout="4"]').click()
+    assert views[-1]['cameras']==['cam01','cam02']
+    with page.expect_response(view_route):
+        page.evaluate("Object.defineProperty(document,'hidden',{value:true,configurable:true});document.dispatchEvent(new Event('visibilitychange'));")
+    assert views[-1]['cameras']==[]
+    with page.expect_response(view_route):
+        page.evaluate("delete document.hidden;document.dispatchEvent(new Event('visibilitychange'));")
+    assert views[-1]['cameras']==['cam01','cam02']
+    with page.expect_response(view_route):
+        page.locator('#stopLive').click()
+    assert views[-1]['cameras']==[]
+    with page.expect_response(view_route):
+        page.locator('#stopLive').click()
+    with page.expect_response(view_route):
+        page.locator('#liveFilterMoreBtn').click()
+        page.locator('#liveKeepHD').press('Space')
+    assert views[-1]['cameras']==[]
+    assert [view['sequence'] for view in views]==sorted({view['sequence'] for view in views})
+    page.reload()
+    page.locator('#liveFilterMoreBtn').click()
+    expect(page.locator('#liveKeepHD')).not_to_be_checked()
+    browser_view=page.evaluate("localStorage.getItem('mini-nvr-ui-live-keep-hd')")
+    assert browser_view=='0'
+    fresh_page=b.new_page()
+    fresh_page.route('http://localhost:8088/**',route_live)
+    fresh_page.goto('http://localhost:8088/')
+    fresh_page.locator('#liveFilterMoreBtn').click()
+    expect(fresh_page.locator('#liveKeepHD')).to_be_checked()
+    print('PASS browser-local Live HD toggle, reload, grid paging, inactive tab and Stop')
     b.close()

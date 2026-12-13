@@ -2099,7 +2099,6 @@ dialog .field-group > label { flex: none; margin: 0; font-size: 12px; color: var
 }
 .pass-field .pass-eye:hover { color: var(--text); background: var(--surface-2); }
 .edit-extra-row { align-items: center; margin-top: 8px; border-top: 1px solid var(--line); padding-top: 10px; }
-.edit-keep-hd { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text); }
 #editTestResult { margin: 6px 0 0; font-size: 12px; }
 dialog .dangerpanel { padding: 0; }
 .deletepreview { margin-top: 12px; background: var(--bad-bg); border-radius: 8px; padding: 12px; }

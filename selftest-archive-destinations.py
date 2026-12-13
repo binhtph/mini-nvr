@@ -88,6 +88,34 @@ def test_direct_drive_check(root):
         assert [tuple(row) for row in db.execute('SELECT * FROM jobs')]==jobs
 
 
+def test_history_totals(root):
+    ops=Advanced(SimpleNamespace(state=root,cams=['cam01'],lock=threading.RLock()),None,atomic_json)
+    with ops.db() as db:
+        jobs=[('archive','drive','failed',0)]
+        jobs.extend([('archive','drive','done',0)]*2645)
+        jobs.extend([
+            ('archive-delete','drive','done',0),('archive','drive','running',0),
+            ('archive','drive','paused',0),('archive','drive','done',1),
+            ('archive','nas','done',0),('notify','drive','done',0),
+        ])
+        db.executemany("INSERT INTO jobs(kind,dest,state,history_hidden,payload) VALUES (?,?,?,?,'{}')",jobs)
+    query={'action':'history','kind':'archive','destination':'drive','limit':50}
+    first=ops.action(query)
+    assert first['counts']=={'all':2649,'queued':1,'failed':1,'done':2646}
+    assert first['total']==2649 and first['hasMore'] and len(first['jobs'])==50
+    assert first['jobs'][0]['state']=='running'
+    second=ops.action({**query,'offset':50})
+    assert second['counts']==first['counts'] and len(second['jobs'])==50
+    assert not ({job['id'] for job in first['jobs']} & {job['id'] for job in second['jobs']})
+    failures=ops.action({**query,'jobFilter':'failed'})
+    assert failures['counts']==first['counts'] and failures['total']==1 and not failures['hasMore']
+    assert [job['id'] for job in failures['jobs']]==[1]
+    completed=ops.action({**query,'jobFilter':'done','offset':2600})
+    assert completed['total']==2646 and len(completed['jobs'])==46 and not completed['hasMore']
+    assert ops.action({**query,'destination':'nas'})['counts']=={'all':1,'queued':0,'failed':0,'done':1}
+    print('PASS 2,649 archive jobs, global tab counts and server-side pagination per destination')
+
+
 def test_retry_and_copy_history(root):
     now=time.time()
     original=root/'payload.mp4'
@@ -1058,6 +1086,8 @@ if __name__=='__main__':
         test_direct_drive_check(Path(directory))
     with tempfile.TemporaryDirectory() as directory:
         test_retry_and_copy_history(Path(directory))
+    with tempfile.TemporaryDirectory() as directory:
+        test_history_totals(Path(directory))
     with tempfile.TemporaryDirectory() as directory:
         test_oauth(Path(directory))
     with tempfile.TemporaryDirectory() as directory:

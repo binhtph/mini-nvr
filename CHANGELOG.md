@@ -2,6 +2,11 @@
 
 Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiểm thử và phạm vi nghiệm thu được ghi riêng theo môi trường. [TEST-RESULTS.md](TEST-RESULTS.md)
 
+## v3.2.3
+
+- **Lịch sử sao lưu / Backup history** — Các tab hiển thị tổng số tác vụ của đích đang chọn. Bộ lọc trạng thái tìm trên toàn bộ lịch sử và tải 50 dòng mỗi trang. / Tabs show totals for the selected destination. Status filters search the full history and fetch 50 rows per page.
+- **Giữ HD trên Live / Keep HD connected while viewing** — Công tắc trong Bộ lọc nâng cao thay cho tùy chọn ở từng camera. Mini NVR giữ luồng HD qua POST khi đang xem ô HD ở chế độ SD + Event HD. Lựa chọn được lưu theo trình duyệt, và lượt giữ được nhả khi ẩn tab hoặc dừng Live. / The Live filter switch replaces the per-camera option. It remembers the browser preference and holds visible SD + Event HD streams through POST, releasing the hold when the tab is hidden or Live stops.
+
 ## v3.2.2
 
 - **Giao diện / UI** — Hệ thống → Tổng quan hiện “N/A · No compatible sensor” ở chế độ EN khi thiếu cảm biến nhiệt độ. Đổi VI/EN và làm mới trạng thái đều cập nhật đúng. / System Overview displays the English unavailable-sensor note after a language switch or status refresh.

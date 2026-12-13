@@ -1,5 +1,15 @@
 # Kiểm thử Mini NVR
 
+## v3.2.3 — Bộ đếm lịch sử sao lưu và tự giữ HD trên Live
+
+Baseline v3.2.2 (ad834d4), nhánh codex/live-hd-history.
+
+- **PASS · SQLite trên Windows, dữ liệu tổng hợp** — Bài test_history_totals trong selftest-archive-destinations.py xác nhận 2.649 tác vụ của một đích, tải 50 dòng mỗi trang, đếm theo trạng thái trên toàn bộ lịch sử và tìm được tác vụ lỗi cũ ở ngoài trang đầu. Tác vụ ẩn, thông báo và dữ liệu của đích khác được loại khỏi bộ đếm của đích đang chọn.
+- **PASS · Microsoft Edge và Chrome trên Windows, API giả lập** — selftest-ui.py trên Edge kiểm tra công tắc Live HD ở 390 px, ghi nhớ sau refresh theo hồ sơ trình duyệt, đổi trang camera, ẩn/hiện tab và Stop. selftest-ui-archives.py trên Chrome kiểm tra bộ đếm ở 390 px, lọc được lỗi ngoài trang đầu và giữ các xử lý HTTP 503/504.
+- **PASS · MediaMTX giả lập trên Windows** — selftest-v2731.py kiểm tra camera legacy và dynamic, ghi HD qua MOT/POST, REC SD và fallback, reconcile, Storage Guard, nhiều lượt xem, yêu cầu đến trễ và hết hạn của lượt giữ. Hai bài backend này mô phỏng primitive quyền tệp Linux để chạy trên Windows.
+- **CI · MediaMTX v1.22.1 AMD64 và Chromium** — Bước Verify Live HLS across POST chạy selftest-live-hd-post.py với RTSP tổng hợp. Kiểm tra video tiếp tục trên cùng phiên HLS, SD tiếp tục ghi, HD kết thúc sau POST và giải mã playlist VOD. Xem kết quả của đúng commit trong GitHub Actions.
+- **Nghiệm thu phát hành** — Workflow Publish reviewed candidate kiểm tra Standalone, Docker AMD64/ARM64, Ingress và vòng đời Supervisor trên HAOS AMD64. Đối chiếu kết quả trong release notes.
+
 ## v3.2.2 — Bản dịch trạng thái nhiệt độ và tải clip sau Range
 
 - **FAIL → PASS · WSL2 AMD64, Chromium và Microsoft Edge, API giả lập** — selftest-ui-language.py tái hiện dòng tiếng Việt trong EN khi thiếu cảm biến trên main sau PR #51. Ứng viên dịch đúng khi mở Hệ thống → Tổng quan, đổi VI/EN và làm mới số liệu. Hồi quy nhiệt độ CPU/SoC qua selftest-ui-v283.py cũng PASS trên Chromium.

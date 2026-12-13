@@ -779,6 +779,14 @@ class Advanced:
             or not 1 <= len(history_destination) <= 80
         ):
             raise ValueError('Invalid archive history destination')
+        groups = {
+            'queued': ('queued', 'running'),
+            'failed': ('failed',),
+            'done': ('done', 'cancelled', 'expired'),
+        }
+        job_filter = data.get('jobFilter', 'all')
+        if not isinstance(job_filter, str) or job_filter not in ('all', *groups) or (job_filter != 'all' and kind != 'archive'):
+            raise ValueError('Invalid archive history filter')
         limit = data.get('limit', 50)
         offset = data.get('offset', 0)
         if type(limit) is not int or not 1 <= limit <= 200 or type(offset) is not int or not 0 <= offset <= 1000000:
@@ -824,17 +832,27 @@ class Advanced:
             if history_destination is not None:
                 kind_clause += ' AND dest=?'
                 kind_params += (history_destination,)
-            total=db.execute(f'SELECT COUNT(*) FROM jobs WHERE history_hidden=0 {kind_clause}',kind_params).fetchone()[0]
-            running_rows=db.execute(
-                f"SELECT id,kind,dest,payload,state,attempts,created,digest,error FROM jobs WHERE history_hidden=0 AND state='running' {kind_clause} ORDER BY id DESC LIMIT ?",
-                (*kind_params,offset+limit)).fetchall()
-            selected=list(running_rows[offset:offset+limit])
-            if len(selected)<limit:
-                non_running_offset=max(0,offset-len(running_rows))
-                remaining=limit-len(selected)
-                selected.extend(db.execute(
-                    f"SELECT id,kind,dest,payload,state,attempts,created,digest,error FROM jobs WHERE history_hidden=0 AND state!='running' {kind_clause} ORDER BY id DESC LIMIT ? OFFSET ?",
-                    (*kind_params,remaining,non_running_offset)).fetchall())
+            # Read the counts and page from the same SQLite snapshot as jobs can change during polling.
+            if not db.in_transaction:
+                db.execute('BEGIN')
+            where = f'WHERE history_hidden=0 {kind_clause}'
+            counts = None
+            if kind == 'archive':
+                by_state = dict(db.execute(f'SELECT state, COUNT(*) FROM jobs {where} GROUP BY state', kind_params))
+                counts = {'all': sum(by_state.values())}
+                counts.update({group: sum(by_state.get(state, 0) for state in states)
+                               for group, states in groups.items()})
+                total = counts[job_filter]
+                if job_filter != 'all':
+                    states = groups[job_filter]
+                    where += ' AND state IN (' + ','.join('?' for _ in states) + ')'
+                    kind_params += states
+            else:
+                total = db.execute(f'SELECT COUNT(*) FROM jobs {where}', kind_params).fetchone()[0]
+            selected = db.execute(
+                f"SELECT id,kind,dest,payload,state,attempts,created,digest,error FROM jobs {where} "
+                "ORDER BY (state='running') DESC,id DESC LIMIT ? OFFSET ?",
+                (*kind_params,limit,offset)).fetchall()
             orphaned_queued=0
             if kind in (None,'archive'):
                 configured=set(cfg.get('archives',{}))
@@ -855,6 +873,7 @@ class Advanced:
                     'notifications':list(targets),'archives':list(archives),'archiveDestinations':metadata,
                     'monitorError':self.last_error,'delivery':delivery}
             if kind=='archive':
+                result['counts'] = counts
                 uploads=db.execute("SELECT id,dest,payload FROM jobs WHERE history_hidden=0 AND kind='archive' AND state='running' ORDER BY id DESC")
                 result['archiveUploads']=[
                     {'dest':row['dest'],'file':json.loads(row['payload']).get('file',''),

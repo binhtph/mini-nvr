@@ -148,32 +148,32 @@ def check_playback(root, container, hls, origin):
         page = browser.new_page()
         page.on('pageerror', lambda error: print('Browser:', error, flush=True))
         page.goto(url)
-        page.locator('#adminSession').click()
-        page.locator('#adminInput').first.fill('lab-only-password')
-        page.locator('#adminInput').first.press('Enter')
-        page.wait_for_function("document.getElementById('adminSession').textContent.includes('Logout') || document.getElementById('adminSession').textContent.includes('Đăng xuất')")
-        page.locator('[data-tab=cameras]').click()
-        page.locator('[data-cam-menu="cam01"]').click()
-        switch = page.locator('#configRows tr').filter(has_text='cam01').get_by_role('switch')
-        switch.focus()
-        with page.expect_response(lambda r: r.url.endswith('/nvr/cameras/keep-hd')) as response:
-            switch.press('Space')
-        assert response.value.json() == {'ok': True, 'pending': False}
-        assert switch.is_checked()
-        page.reload()
-        page.locator('[data-tab=cameras]').click()
-        page.locator('[data-cam-menu="cam01"]').click()
-        assert switch.is_checked()
-        restarted = server.NVR(config)
-        restarted.reconcile_cameras()
-        assert restarted.settings['keepHDConnected'] == {'cam01': True}
-        assert not path()['sourceOnDemand'] and path('cam02hd')['sourceOnDemand']
-        print('PASS keyboard switch, reload, backend config reload and reconcile', flush=True)
-
-        page.locator('[data-tab=live]').click()
         page.locator('#liveProtocol').select_option('hls')
-        page.locator('#liveQuality').click()
+        page.locator('button[data-layout="1"]').click()
         page.locator('#live-cam01').click()
+        page.locator('#liveFilterMoreBtn').click()
+        switch = page.locator('#liveKeepHD')
+        assert switch.is_checked()
+        switch.press('Space')
+        assert not switch.is_checked()
+        page.reload()
+        page.locator('#liveFilterMoreBtn').click()
+        assert not switch.is_checked()
+        page.locator('#liveFilterMoreBtn').click()
+        page.locator('#live-cam01').click()
+        quality = page.locator('#liveQuality')
+        if quality.get_attribute('data-quality') == 'sd':
+            quality.click()
+        page.locator('#liveFilterMoreBtn').click()
+        with page.expect_response(lambda r: r.url.endswith('/nvr/live/hd-view')) as response:
+            switch.press('Space')
+        assert response.value.json() == {'ok': True}
+        assert app.live_hd_cameras() == {'cam01'}
+        page.locator('#liveFilterMoreBtn').click()
+        app.reconcile_cameras()
+        assert not path()['sourceOnDemand'] and path('cam02hd')['sourceOnDemand']
+        print('PASS browser preference, viewer lease and reconcile for current HD tile', flush=True)
+
         live = page.frame_locator('iframe[src*="/live/cam01hd/"]')
         video = live.locator('video')
         video.wait_for()
@@ -182,6 +182,7 @@ def check_playback(root, container, hls, origin):
         hd_state = server.mtx('/paths/get/cam01hd')
         muxer = server.mtx('/hlsmuxers/get/cam01hd')
         wait_for(lambda: any(r['path'] == 'cam01' and r['size'] > 0 for r in app.scan(True)))
+        logs_before_post = len(run('docker', 'logs', container).splitlines())
         session_start = time.time()
 
         # Drive the real event policy with synthetic, level-triggered provider signals.
@@ -219,9 +220,9 @@ def check_playback(root, container, hls, origin):
         final_hd = server.mtx('/paths/get/cam01hd')
         assert final_hd['online'] and final_hd['onlineTime'] == hd_state['onlineTime']
         assert server.mtx('/hlsmuxers/get/cam01hd')['created'] == muxer['created']
-        logs = run('docker', 'logs', container)
-        assert not any('[path cam01hd]' in line and 'path is closing' in line for line in logs.splitlines())
-        assert any('[path cam02hd]' in line and 'path is closing' in line for line in logs.splitlines())
+        logs = run('docker', 'logs', container).splitlines()[logs_before_post:]
+        assert not any('[path cam01hd]' in line and 'path is closing' in line for line in logs)
+        assert any('[path cam02hd]' in line and 'path is closing' in line for line in logs)
         print(f'PASS same Mini NVR HD Live HLS video across POST ({before_post_end:.1f}s → {after_post_end:.1f}s → {after_wait:.1f}s), same source and muxer', flush=True)
         print('PASS control HD path returned to OnDemand and closed when POST expired', flush=True)
 
@@ -256,10 +257,14 @@ def check_playback(root, container, hls, origin):
         app.reconcile_cameras()
         assert not path('cam01')['record'] and not path()['record'] and not path()['sourceOnDemand']
         app.mount = Path('/')
-        assert app.set_keep_hd_connected({'camera': 'cam01', 'enabled': False, 'confirm': 'APPLY'})['ok']
+        with page.expect_response(lambda r: r.url.endswith('/nvr/live/hd-view')) as response:
+            page.locator('#stopLive').click()
+        assert response.value.json() == {'ok': True}
+        assert app.live_hd_cameras() == set()
+        app.reconcile_cameras()
         assert path()['sourceOnDemand']
-        assert server.NVR(config).settings['keepHDConnected'] == {}
-        print('PASS Storage Guard blocks recording, disabling restores OnDemand', flush=True)
+        assert server.NVR(config).live_hd_cameras() == set()
+        print('PASS Storage Guard blocks recording; stopping Live restores OnDemand', flush=True)
 
 
 def main():

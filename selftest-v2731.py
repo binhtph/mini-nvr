@@ -2,6 +2,7 @@
 """Regression: separate detector SD lifecycle from recording, mocked MediaMTX API."""
 import tempfile,time
 from pathlib import Path
+from unittest.mock import patch
 import server
 
 for fresh in (True,False):
@@ -41,8 +42,16 @@ for fresh in (True,False):
         g=sw.generation
         for value,expected_idle,expected_active in [('EVENT_SD',(False,False),(True,False)),('EVENT_HD',(False,False),(False,True)),('SD_EVENT_HD',(True,False),(True,True))]:
             enabled=value=='SD_EVENT_HD'
-            n.set_keep_hd_connected(dict(camera=c,enabled=enabled,confirm='APPLY'))
-            sw.last=0;sw.finish_all();sw.reset();mode(value);apply();state(True,False)
+            sw.last=0;sw.finish_all();sw.reset();mode(value)
+            def view(key,sequence,cameras):
+                assert n.update_live_hd_view({'view':key*32,'sequence':sequence,'cameras':cameras})=={'ok':True}
+            if enabled:
+                n.set_keep_hd_connected(dict(camera=c,enabled=True,confirm='APPLY'))
+                apply()
+                assert configs[hd]['sourceOnDemand']
+                view('a',1,[c,other,'cam99'])
+                assert n.live_hd_cameras()=={c}
+            apply();state(True,False)
             assert configs[hd]['sourceOnDemand'] is (not enabled)
             patches.clear();sw.touch(g);sw.signal(c,False,g);apply();state(*expected_idle)
             sw.touch(g);sw.signal(c,True,g);apply();state(*expected_active)
@@ -53,7 +62,25 @@ for fresh in (True,False):
             if enabled:
                 assert [patch for p,patch in patches if p==hd]==[{'record':True},{'record':False}]
                 assert configs[hd]['sourceOnDemand'] is False
-                assert server.NVR(cfg).settings['keepHDConnected']=={c:True}
+                restarted=server.NVR(cfg)
+                assert restarted.settings['keepHDConnected']=={c:True}
+                assert restarted.live_hd_cameras()==set()
+                view('b',1,[c])
+                view('a',3,[])
+                view('a',2,[c])
+                assert n.live_hd_cameras()=={c}
+                apply()
+                assert not configs[hd]['sourceOnDemand']
+                view('b',2,[])
+                assert n.live_hd_cameras()==set()
+                apply()
+                assert configs[hd]['sourceOnDemand']
+                now=time.monotonic()
+                with patch('server.time.monotonic',return_value=now):
+                    view('c',1,[c])
+                with patch('server.time.monotonic',return_value=now+36):
+                    assert n.live_hd_cameras()==set()
+                    view('c',2,[])
             count=len(patches);apply();assert len(patches)==count
             assert configs[other]['record'] and not configs[other]['sourceOnDemand']
             print('PASS', 'dynamic' if fresh else 'legacy',value,'idle/motion/post/fallback/reconcile; SD no reload')
