@@ -250,9 +250,11 @@ def check_playback(root, container, ports, origin):
         assert status('cam01hd')['onlineTime'] == source_times['cam01hd']
         rtc_page.close()
         sd_page.close()
+        # In 1.22.1, HLS sessions have their own idle timer (30 seconds,
+        # checked every 10), followed by the path's 10-second OnDemand grace.
         wait_for(lambda: source_readers() == 1
                  and not (server.mtx('/hlsmuxers/list')['items'] or [])
-                 and not (server.mtx('/webrtcsessions/list')['items'] or []), 40)
+                 and not (server.mtx('/webrtcsessions/list')['items'] or []), 65)
         print('PASS closing one browser preserves other viewers; last browser closes OnDemand after idle timeout', flush=True)
 
         rows = app.scan(True)

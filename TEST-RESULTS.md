@@ -14,6 +14,8 @@
 - **PASS · SQLite trên Windows, provider giả lập** — Kiểm tra dung lượng tự động vẫn cập nhật trạng thái đích đã tạm dừng và tự dọn vẫn được lên lịch. Lịch sử cùng bộ đếm loại cả dòng kiểm tra tự động cũ lẫn mới, giữ kết quả kiểm tra thủ công và tác vụ clip lỗi. Không tạo thêm lần kiểm tra tự động khi lần trước còn chờ.
 - **PASS · Python trên Windows, đồng hồ và chụp ảnh giả lập** — Độ trễ lưu được qua tải lại cấu hình. Cấu hình cũ mặc định 0 giây, từ chối giá trị ngoài 0–120. Sự kiện ngắn vẫn được chụp khi đến hạn, đổi độ trễ không tạo ảnh lần hai trong cùng phiên backend.
 
+- **PASS · Chrome và Edge trên Windows, API giả lập** — selftest-ui-language.py kiểm tra nhãn VI/EN, giữ giá trị đang sửa khi tải lại cấu hình và khôi phục giá trị đã lưu sau F5.
+
 ## v3.2.3 — Bộ đếm lịch sử sao lưu và tự giữ HD trên Live
 
 Baseline v3.2.2 (ad834d4), nhánh codex/live-hd-history.
