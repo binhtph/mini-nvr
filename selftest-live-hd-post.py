@@ -62,6 +62,7 @@ def exercise(root, container):
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
     try:
+        wait_for(lambda: server.mtx('/paths/get/test_pattern')['inboundBytes'] > 0)
         check_playback(root, container, ports, origin)
     finally:
         publisher.terminate()
@@ -157,14 +158,14 @@ def check_playback(root, container, ports, origin):
     def status(name):
         return server.mtx('/paths/get/' + name)
 
-    def online(name):
-        return status(name)['online']
+    def source_readers():
+        return status('test_pattern')['readerCount']
 
     tested = ('cam01hd','cam02','cam03hd')
     assert all(path(c)['sourceOnDemand'] for c in tested)
     assert not app.recording_sources
-    wait_for(lambda: online('cam01'))
-    assert not any(online(c) for c in tested)
+    wait_for(lambda: source_readers() == 1 and status('cam01')['recording'])
+    assert all(status(c)['inboundBytes'] == 0 for c in tested)
 
     with sync_playwright() as pw:
         browser = pw.chromium.launch(
@@ -200,7 +201,6 @@ def check_playback(root, container, ports, origin):
         live_paths = ('cam01hd','cam02')
         source_times = {name:status(name)['onlineTime'] for name in live_paths}
         hls_times = {name:server.mtx('/hlsmuxers/get/' + name)['created'] for name in live_paths}
-        source_readers = lambda: len(status('test_pattern')['readers'])
         assert source_readers() == 3  # SD continuous and one connection per viewed path.
         wait_for(lambda: any(r['path'] == 'cam01' and r['size'] > 0 for r in app.scan(True)))
         logs_before_post = len(run('docker', 'logs', container).splitlines())
@@ -217,7 +217,7 @@ def check_playback(root, container, ports, origin):
         for camera in modes:
             feed.signal(camera, True, feed.generation)
         sync(True)
-        wait_for(lambda: online('cam03hd') and source_readers() == 4)
+        wait_for(lambda: status('cam03hd')['recording'] and source_readers() == 4)
         assert set(app.recording_sources) == set(tested)
         assert not any(row['path']=='cam03hd' for row in server.mtx('/hlsmuxers/list')['items'])
         time.sleep(4)
@@ -250,7 +250,9 @@ def check_playback(root, container, ports, origin):
         assert status('cam01hd')['onlineTime'] == source_times['cam01hd']
         rtc_page.close()
         sd_page.close()
-        wait_for(lambda: not any(online(name) for name in tested) and source_readers() == 1, 40)
+        wait_for(lambda: source_readers() == 1
+                 and not (server.mtx('/hlsmuxers/list')['items'] or [])
+                 and not (server.mtx('/webrtcsessions/list')['items'] or []), 40)
         print('PASS closing one browser preserves other viewers; last browser closes OnDemand after idle timeout', flush=True)
 
         rows = app.scan(True)
