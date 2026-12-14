@@ -1,5 +1,14 @@
 # Kiểm thử Mini NVR
 
+## 2026-12-14 — Live SD/HD xuyên MOT/POST và giữ ô khi đổi bố cục
+
+Ứng viên dựa trên v3.2.3, commit 606f343, nhánh codex/event-live-continuity.
+
+- **PASS · Windows, MediaMTX API giả lập** — selftest-v2731.py chạy Event SD, Event HD và SD + Event HD với camera động và legacy. Xác nhận MOT/POST chỉ đổi cờ ghi, không bật tắt OnDemand ở path do sự kiện điều khiển. Reconcile không tạo thêm demand, fallback vẫn ghi SD và Storage Guard chặn ghi.
+- **PASS · Windows, RTSP loopback giả lập** — selftest-recording-demand.py xác nhận retry sau phản hồi lỗi, SETUP và keepalive qua GET_PARAMETER, rồi giải phóng kết nối khi dừng ghi. Phiên điều khiển chỉ gửi RTSP và không gọi PLAY.
+- **PASS · Windows, Chrome và Edge với API giả lập** — selftest-ui.py xác nhận đã bỏ công tắc HD. Đổi 1/4/9/12 ô giữ iframe của camera còn trên khung. Đổi bố cục khi Audio thông minh đang bật giữ phiên audio cùng ô. Tab ở nền giữ nguyên player, Stop và pagehide giải phóng player.
+- **NOT RUN · MediaMTX thật** — selftest-live-hd-post.py có ca HLS SD/HD và WebRTC HD xuyên MOT/POST, ghi Event HD khi không ai xem, đếm kết nối RTSP vào nguồn tổng hợp, đóng người xem cuối và kiểm tra chơi lại clip. Windows chặn binary MediaMTX trong lần chạy native trước, Docker Linux hiện chưa chạy. Cần chạy fixture trên Linux cô lập trước khi nghiệm thu.
+
 ## v3.2.3 — Bộ đếm lịch sử sao lưu và tự giữ HD trên Live
 
 Baseline v3.2.2 (ad834d4), nhánh codex/live-hd-history.

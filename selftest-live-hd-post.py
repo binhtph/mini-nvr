@@ -43,33 +43,38 @@ def serve(handler):
 
 
 def exercise(root, container):
-    def address(port):
-        return run('docker', 'port', container, str(port) + '/tcp').splitlines()[0]
+    def mapped_port(port):
+        address=run('docker', 'port', container, f'{port}/tcp').splitlines()[0]
+        return int(address.rsplit(':',1)[1])
 
-    server.MTX = 'http://' + address(9997) + '/v3'
+    ports={name:mapped_port(port) for name,port in
+           (('api',9997),('rtsp',8554),('hls',8888),('rtc',8889))}
+    server.MTX = f"http://127.0.0.1:{ports['api']}/v3"
     wait_for(lambda: server.mtx('/config/global/get'))
     assert server.mtx('/info')['version'] == 'v1.22.1'
     origin = 'rtsp://127.0.0.1:8554/test_pattern'
+    publish_url = f"rtsp://127.0.0.1:{ports['rtsp']}/test_pattern"
     publisher = subprocess.Popen(
         ['ffmpeg', '-nostdin', '-v', 'error', '-re', '-f', 'lavfi', '-i',
          'testsrc2=size=320x180:rate=10', '-c:v', 'libx264', '-preset', 'ultrafast',
          '-tune', 'zerolatency', '-threads', '1', '-g', '10', '-f', 'rtsp',
-         '-rtsp_transport', 'tcp', 'rtsp://' + address(8554) + '/test_pattern'],
+         '-rtsp_transport', 'tcp', publish_url],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
     try:
-        check_playback(root, container, address(8888), origin)
+        check_playback(root, container, ports, origin)
     finally:
         publisher.terminate()
         publisher.wait(timeout=5)
 
 
-def check_playback(root, container, hls, origin):
+def check_playback(root, container, ports, origin):
     state = root / 'state'
     state.mkdir()
+    modes = {'cam01': 'SD_EVENT_HD', 'cam02': 'EVENT_SD', 'cam03': 'EVENT_HD'}
     (state / 'cameras.json').write_text(json.dumps({
-        name: {'label': name, 'sd': origin, 'hd': origin, 'mode': 'SD_EVENT_HD'}
-        for name in ('cam01', 'cam02')
+        name: {'label': name, 'sd': origin, 'hd': origin, 'mode': mode}
+        for name, mode in modes.items()
     }))
     recordings = root / 'video'
     config = {'recordings': str(recordings), 'mount': '/', 'state': str(state),
@@ -78,6 +83,8 @@ def check_playback(root, container, hls, origin):
               'adminHash': '00' * 16 + ':' + hashlib.pbkdf2_hmac(
                   'sha256', b'lab-only-password', bytes(16), 300000).hex()}
     app = server.NVR(config)
+    source_factory = server.RecordingDemand
+    server.RecordingDemand = lambda path: source_factory(path, port=ports['rtsp'])
     backend = server.Server(('127.0.0.1', 0), server.Handler)
     backend.nvr = app
     threading.Thread(target=backend.serve_forever, daemon=True).start()
@@ -90,6 +97,9 @@ def check_playback(root, container, hls, origin):
         def do_POST(self):
             self.forward()
 
+        def do_DELETE(self):
+            self.forward()
+
         def forward(self):
             route = self.path.split('?')[0]
             if route in ('/', '/nvr.js', '/nvr.css'):
@@ -100,7 +110,9 @@ def check_playback(root, container, hls, origin):
                 self.wfile.write(asset.read_bytes())
                 return
             if route.startswith('/live/'):
-                target = 'http://' + hls + self.path.removeprefix('/live')
+                target = f"http://127.0.0.1:{ports['hls']}" + self.path.removeprefix('/live')
+            elif route.startswith('/rtc/'):
+                target = f"http://127.0.0.1:{ports['rtc']}" + self.path.removeprefix('/rtc')
             elif route.startswith('/nvr/'):
                 target = f'http://127.0.0.1:{backend.server_port}' + self.path
             else:
@@ -136,100 +148,116 @@ def check_playback(root, container, hls, origin):
     def path(name='cam01hd'):
         return server.mtx('/config/paths/get/' + name)
 
-    assert all(path(c)['sourceOnDemand'] for c in ('cam01hd', 'cam02hd'))
-    assert app.settings['keepHDConnected'] == {}
-    print('PASS config without new key, both HD paths OnDemand', flush=True)
+    def status(name):
+        return server.mtx('/paths/get/' + name)
+
+    def online(name):
+        return status(name)['online']
+
+    tested = ('cam01hd','cam02','cam03hd')
+    assert all(path(c)['sourceOnDemand'] for c in tested)
+    assert not app.recording_sources
+    wait_for(lambda: online('cam01'))
+    assert not any(online(c) for c in tested)
 
     with sync_playwright() as pw:
         browser = pw.chromium.launch(
             executable_path=os.environ.get('CHROMIUM') or shutil.which('chromium'),
             args=['--no-sandbox', '--autoplay-policy=no-user-gesture-required'],
         )
-        page = browser.new_page()
-        page.on('pageerror', lambda error: print('Browser:', error, flush=True))
-        page.goto(url)
-        page.locator('#liveProtocol').select_option('hls')
-        page.locator('button[data-layout="1"]').click()
-        page.locator('#live-cam01').click()
-        page.locator('#liveFilterMoreBtn').click()
-        switch = page.locator('#liveKeepHD')
-        assert switch.is_checked()
-        switch.press('Space')
-        assert not switch.is_checked()
-        page.reload()
-        page.locator('#liveFilterMoreBtn').click()
-        assert not switch.is_checked()
-        page.locator('#liveFilterMoreBtn').click()
-        page.locator('#live-cam01').click()
-        quality = page.locator('#liveQuality')
-        if quality.get_attribute('data-quality') == 'sd':
-            quality.click()
-        page.locator('#liveFilterMoreBtn').click()
-        with page.expect_response(lambda r: r.url.endswith('/nvr/live/hd-view')) as response:
-            switch.press('Space')
-        assert response.value.json() == {'ok': True}
-        assert app.live_hd_cameras() == {'cam01'}
-        page.locator('#liveFilterMoreBtn').click()
-        app.reconcile_cameras()
-        assert not path()['sourceOnDemand'] and path('cam02hd')['sourceOnDemand']
-        print('PASS browser preference, viewer lease and reconcile for current HD tile', flush=True)
 
-        live = page.frame_locator('iframe[src*="/live/cam01hd/"]')
-        video = live.locator('video')
-        video.wait_for()
-        video.evaluate('v => new Promise(resolve => { if (v.currentTime > 0) resolve(); else v.addEventListener("timeupdate", resolve, {once:true}); })', timeout=15000)
-        video.evaluate('v => { v.dataset.postTest = "same"; }')
-        hd_state = server.mtx('/paths/get/cam01hd')
-        muxer = server.mtx('/hlsmuxers/get/cam01hd')
+        def open_live(name, quality, protocol):
+            page = browser.new_page()
+            page.on('pageerror', lambda error: print('Browser:', error, flush=True))
+            page.goto(url)
+            page.locator('#liveProtocol').select_option(protocol)
+            page.locator('button[data-layout="1"]').click()
+            page.locator('#live-' + name).click()
+            toggle = page.locator('#liveQuality')
+            if toggle.get_attribute('data-quality') != quality:
+                toggle.click()
+            assert page.locator('#liveKeepHD').count() == 0
+            player = page.frame_locator('#liveGrid iframe').locator('video')
+            player.wait_for(timeout=20000)
+            player.evaluate('v => new Promise(resolve => { if (v.currentTime > 0) resolve(); '
+                            'else v.addEventListener("timeupdate", resolve, {once:true}); })', timeout=20000)
+            if protocol == 'rtc':
+                page.get_by_text('WebRTC OK', exact=True).wait_for(timeout=20000)
+            player.evaluate('v => { v.dataset.postTest = "same"; }')
+            return page, player
+
+        hd_page, hd_video = open_live('cam01', 'hd', 'hls')
+        sd_page, sd_video = open_live('cam02', 'sd', 'hls')
+        rtc_page, rtc_video = open_live('cam01', 'hd', 'rtc')
+        players = (hd_video, sd_video, rtc_video)
+        current = lambda: [v.evaluate('v => v.currentTime') for v in players]
+        live_paths = ('cam01hd','cam02')
+        source_times = {name:status(name)['onlineTime'] for name in live_paths}
+        hls_times = {name:server.mtx('/hlsmuxers/get/' + name)['created'] for name in live_paths}
+        source_readers = lambda: len(status('test_pattern')['readers'])
+        assert source_readers() == 3  # SD continuous and one connection per viewed path.
         wait_for(lambda: any(r['path'] == 'cam01' and r['size'] > 0 for r in app.scan(True)))
         logs_before_post = len(run('docker', 'logs', container).splitlines())
         session_start = time.time()
 
-        # Drive the real event policy with synthetic, level-triggered provider signals.
         feed = server.ExternalFeed(app, 'test', 'manual')
-        feed.cfg = feed.build({'mapping': {'cam01': 'motion', 'cam02': 'motion'}, 'post': 15})
+        feed.cfg = feed.build({'mapping': {name:'motion' for name in modes}, 'post': 15})
         app.events.feeds['test'] = feed
 
         def sync(expected_record):
-            for camera in ('cam01', 'cam02'):
-                desired = app.events.desired(camera, 'SD_EVENT_HD')
-                assert desired == ('BOTH' if expected_record else 'SD'), desired
-                app.apply_mode(camera, desired)
-            assert path()['sourceOnDemand'] is False and path()['record'] is expected_record
+            for camera, mode in modes.items():
+                app.apply_mode(camera, app.events.desired(camera, mode))
+            for name in tested:
+                assert path(name)['sourceOnDemand'] and path(name)['record'] is expected_record
             assert path('cam01')['record'] and not path('cam01')['sourceOnDemand']
-            assert path('cam02hd')['sourceOnDemand'] is (not expected_record)
 
-        for camera in ('cam01', 'cam02'):
+        before_event = current()
+        for camera in modes:
             feed.signal(camera, True, feed.generation)
         sync(True)
+        wait_for(lambda: online('cam03hd') and source_readers() == 4)
+        assert set(app.recording_sources) == set(tested)
+        assert not any(row['path']=='cam03hd' for row in server.mtx('/hlsmuxers/list')['items'])
         time.sleep(4)
+        assert all(current_time > before for current_time,before in zip(current(),before_event))
         post_start = time.time()
-        for camera in ('cam01', 'cam02'):
+        for camera in modes:
             feed.signal(camera, False, feed.generation)
         sync(True)
         time.sleep(13)
         sync(True)
-        before_post_end = video.evaluate('v => v.currentTime')
+        before_post_end = current()
         time.sleep(2.2)
         sync(False)
-        after_post_end = video.evaluate('v => v.currentTime')
-        page.wait_for_timeout(3500)
-        assert video.evaluate('v => v.dataset.postTest === "same" && !v.error && !v.paused')
-        after_wait = video.evaluate('v => v.currentTime')
-        assert after_post_end > before_post_end and after_wait > after_post_end + 1.5
-        final_hd = server.mtx('/paths/get/cam01hd')
-        assert final_hd['online'] and final_hd['onlineTime'] == hd_state['onlineTime']
-        assert server.mtx('/hlsmuxers/get/cam01hd')['created'] == muxer['created']
+        assert not app.recording_sources
+        after_post_end = current()
+        rtc_page.wait_for_timeout(3500)
+        assert all(v.evaluate('v => v.dataset.postTest === "same" && !v.error && !v.paused') for v in players)
+        assert all(after > before and end > after + 1.5 for before,after,end in
+                   zip(before_post_end,after_post_end,current()))
+        assert {name:status(name)['onlineTime'] for name in live_paths} == source_times
+        assert {name:server.mtx('/hlsmuxers/get/' + name)['created'] for name in live_paths} == hls_times
         logs = run('docker', 'logs', container).splitlines()[logs_before_post:]
-        assert not any('[path cam01hd]' in line and 'path is closing' in line for line in logs)
-        assert any('[path cam02hd]' in line and 'path is closing' in line for line in logs)
-        print(f'PASS same Mini NVR HD Live HLS video across POST ({before_post_end:.1f}s → {after_post_end:.1f}s → {after_wait:.1f}s), same source and muxer', flush=True)
-        print('PASS control HD path returned to OnDemand and closed when POST expired', flush=True)
+        assert not any(any(f'[path {name}]' in line for name in live_paths) and 'path is closing' in line for line in logs)
+        print('PASS the same HLS SD/HD and WebRTC HD players through MOT and POST, with one RTSP source per path', flush=True)
+
+        hd_page.close()
+        still_playing = rtc_video.evaluate('v => v.currentTime')
+        rtc_page.wait_for_timeout(2200)
+        assert rtc_video.evaluate('v => v.currentTime') > still_playing + 1
+        assert status('cam01hd')['onlineTime'] == source_times['cam01hd']
+        rtc_page.close()
+        sd_page.close()
+        wait_for(lambda: not any(online(name) for name in tested) and source_readers() == 1, 40)
+        print('PASS closing one browser preserves other viewers; last browser closes OnDemand after idle timeout', flush=True)
 
         rows = app.scan(True)
         hd_rows = [r for r in rows if r['path'] == 'cam01hd']
         sd_rows = [r for r in rows if r['path'] == 'cam01']
         assert hd_rows and len(sd_rows) >= 3
+        assert any(r['path']=='cam02' and r['size']>0 for r in rows)
+        assert any(r['path']=='cam03hd' and r['size']>0 for r in rows)
+        print('PASS Event HD created a recording without opening a Live player', flush=True)
         hd_start = hd_rows[0]['start']
         hd_end = hd_rows[-1]['start'] + app.probe(hd_rows[-1])[0]
         assert session_start - 1 <= hd_start < post_start
@@ -254,17 +282,16 @@ def check_playback(root, container, hls, origin):
         print(f'PASS SD segments span event and POST; HD stopped after POST; Mini NVR VOD decodes all {len(hd_rows)} HD clips to completion', flush=True)
 
         app.mount = root / 'missing-mount'
+        for camera in modes:
+            feed.signal(camera, True, feed.generation)
         app.reconcile_cameras()
-        assert not path('cam01')['record'] and not path()['record'] and not path()['sourceOnDemand']
-        app.mount = Path('/')
-        with page.expect_response(lambda r: r.url.endswith('/nvr/live/hd-view')) as response:
-            page.locator('#stopLive').click()
-        assert response.value.json() == {'ok': True}
-        assert app.live_hd_cameras() == set()
-        app.reconcile_cameras()
-        assert path()['sourceOnDemand']
-        assert server.NVR(config).live_hd_cameras() == set()
-        print('PASS Storage Guard blocks recording; stopping Live restores OnDemand', flush=True)
+        assert not path('cam01')['record'] and all(not path(name)['record'] for name in tested)
+        assert not app.recording_sources
+        print('PASS Storage Guard blocks recording and leaves no recorder demand', flush=True)
+        browser.close()
+        proxy.shutdown()
+        backend.shutdown()
+        server.RecordingDemand = source_factory
 
 
 def main():
@@ -275,18 +302,25 @@ def main():
         config = root / 'mediamtx.yml'
         config.write_text("""api: yes
 apiAddress: :9997
+rtspAddress: :8554
+rtspTransports: [tcp]
+rtmp: no
+srt: no
+hlsAddress: :8888
+hlsVariant: fmp4
+hlsSegmentCount: 4
+hlsSegmentDuration: 1s
+hlsMuxerCloseAfter: 8s
+webrtcAddress: :8889
+webrtcLocalUDPAddress: :8189
 authInternalUsers:
   - user: any
     permissions:
       - action: publish
       - action: read
       - action: api
-hlsVariant: fmp4
-hlsSegmentCount: 4
-hlsSegmentDuration: 1s
 pathDefaults:
   recordPath: /video/%path/%Y-%m-%d_%H-%M-%S-%f_%z
-  # Keep fixture part granularity below the POST timing tolerance.
   recordPartDuration: 250ms
   recordSegmentDuration: 3s
   recordDeleteAfter: 0s
@@ -296,7 +330,8 @@ paths:
         # Keep files under /video owned by the invoking user so the fixture can clean up.
         container = run('docker', 'run', '--detach', '--rm',
                         '--user', f'{os.getuid()}:{os.getgid()}',
-                        '-p', '127.0.0.1::9997', '-p', '127.0.0.1::8554', '-p', '127.0.0.1::8888',
+                        '-p', '127.0.0.1::9997', '-p', '127.0.0.1::8554',
+                        '-p', '127.0.0.1::8888', '-p', '127.0.0.1::8889',
                         '-v', f'{config}:/mediamtx.yml:ro', '-v', f'{root / "video"}:/video',
                         'bluenviron/mediamtx:1.22.1')
         try:

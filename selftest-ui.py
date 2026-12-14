@@ -42,8 +42,17 @@ with sync_playwright() as p:
     expect(audio).to_have_class('audio-active')
     expect(audio).to_have_text('Tắt audio relay')
     assert audio.evaluate("(button) => getComputedStyle(button).color") != idle_color
+    relay_frame = page.locator('#liveGrid iframe').first
+    relay_frame.evaluate("frame => { frame.dataset.relayMarker='kept'; }")
+    page.locator('button[data-layout="4"]').click()
+    expect(page.locator('#liveGrid iframe')).to_have_count(4)
+    expect(relay_frame).to_have_attribute('data-relay-marker','kept')
+    expect(audio).to_have_class('audio-active')
+    page.locator('#liveGrid iframe').nth(1).evaluate("frame => { frame.dataset.relayMarker='peer'; }")
     audio.click()
+    expect(page.locator('#liveGrid iframe').nth(1)).to_have_attribute('data-relay-marker','peer')
     expect(audio).not_to_have_class('audio-active')
+    page.locator('button[data-layout="1"]').click()
     expect(audio).to_have_text('Audio thông minh')
     expect(audio).to_have_css('color',idle_color)
     page.locator('button[data-layout="9"]').click();assert page.locator('.tile').count()==9
@@ -82,9 +91,8 @@ with sync_playwright() as p:
     print('PASS Chromium mock DOM: AUD codec (SD/HD, VI/EN), video-only tiles, 8-camera header, per-source fallback, refresh preserves iframe, filters, source list')
     page.close()
 
-    # A normal origin lets this fixture exercise the same localStorage as the Live filters.
+    # Render the actual player URLs and distinguish a background tab from leaving Live.
     page=b.new_page(viewport={'width':390,'height':844})
-    views=[]
     def route_live(route):
         path=route.request.url.removeprefix('http://localhost:8088').split('?')[0]
         if path=='/':
@@ -93,10 +101,6 @@ with sync_playwright() as p:
             route.fulfill(path='web'+path)
         elif path=='/nvr/status':
             route.fulfill(json=fixture)
-        elif path=='/nvr/live/hd-view':
-            assert route.request.headers['x-nvr-action']=='1'
-            views.append(route.request.post_data_json)
-            route.fulfill(json={'ok':True})
         elif path.startswith('/nvr/'):
             route.fulfill(json={})
         else:
@@ -104,42 +108,30 @@ with sync_playwright() as p:
     page.route('http://localhost:8088/**',route_live)
     page.goto('http://localhost:8088/')
     page.locator('#liveProtocol').select_option('hls')
-    expect(page.locator('#liveGrid iframe')).to_have_count(1)
-    view_route='**/nvr/live/hd-view'
-    with page.expect_response(view_route):
-        page.locator('#liveQuality').click()
-    assert views[-1]['cameras']==['cam01']
-    with page.expect_response(view_route):
-        page.locator('#liveNext').click()
-    assert views[-1]['cameras']==['cam02']
-    with page.expect_response(view_route):
-        page.locator('button[data-layout="4"]').click()
-    assert views[-1]['cameras']==['cam01','cam02']
-    with page.expect_response(view_route):
-        page.evaluate("Object.defineProperty(document,'hidden',{value:true,configurable:true});document.dispatchEvent(new Event('visibilitychange'));")
-    assert views[-1]['cameras']==[]
-    with page.expect_response(view_route):
-        page.evaluate("delete document.hidden;document.dispatchEvent(new Event('visibilitychange'));")
-    assert views[-1]['cameras']==['cam01','cam02']
-    with page.expect_response(view_route):
-        page.locator('#stopLive').click()
-    assert views[-1]['cameras']==[]
-    with page.expect_response(view_route):
-        page.locator('#stopLive').click()
-    with page.expect_response(view_route):
-        page.locator('#liveFilterMoreBtn').click()
-        page.locator('#liveKeepHD').press('Space')
-    assert views[-1]['cameras']==[]
-    assert [view['sequence'] for view in views]==sorted({view['sequence'] for view in views})
-    page.reload()
+    frames=page.locator('#liveGrid iframe')
+    expect(frames).to_have_count(1)
+    assert '/live/cam01/' in frames.first.get_attribute('src')
+    page.locator('#liveQuality').click()
+    assert '/live/cam01hd/' in frames.first.get_attribute('src')
+    frames.first.evaluate("frame => { frame.dataset.marker='same-player'; }")
     page.locator('#liveFilterMoreBtn').click()
-    expect(page.locator('#liveKeepHD')).not_to_be_checked()
-    browser_view=page.evaluate("localStorage.getItem('mini-nvr-ui-live-keep-hd')")
-    assert browser_view=='0'
-    fresh_page=b.new_page()
-    fresh_page.route('http://localhost:8088/**',route_live)
-    fresh_page.goto('http://localhost:8088/')
-    fresh_page.locator('#liveFilterMoreBtn').click()
-    expect(fresh_page.locator('#liveKeepHD')).to_be_checked()
-    print('PASS browser-local Live HD toggle, reload, grid paging, inactive tab and Stop')
+    expect(page.locator('#liveKeepHD')).to_have_count(0)
+    page.locator('#applyLiveFilter').click()
+    expect(frames.first).to_have_attribute('data-marker','same-player')
+    page.evaluate("Object.defineProperty(document,'hidden',{value:true,configurable:true});document.dispatchEvent(new Event('visibilitychange'));")
+    expect(frames.first).to_have_attribute('data-marker','same-player')
+    page.evaluate("delete document.hidden;document.dispatchEvent(new Event('visibilitychange'));")
+    for layout, count in ((4,4),(9,9),(12,10),(4,4),(1,1)):
+        page.locator(f'button[data-layout="{layout}"]').click()
+        expect(frames).to_have_count(count)
+        expect(frames.first).to_have_attribute('data-marker','same-player')
+    page.locator('#liveNext').click()
+    assert '/live/cam02hd/' in frames.first.get_attribute('src')
+    page.locator('#stopLive').click()
+    expect(frames).to_have_count(0)
+    page.locator('#stopLive').click()
+    expect(frames).to_have_count(1)
+    page.evaluate("window.dispatchEvent(new PageTransitionEvent('pagehide'))")
+    expect(frames).to_have_count(0)
+    print('PASS removed HD toggle, preserved SD/HD players and audio across layouts, background tab, Stop and page close')
     b.close()

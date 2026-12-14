@@ -34,7 +34,11 @@ Chủ dự án đã nâng cấp Standalone từ `v2.8.3.1` lên beta.3 ngày 03/
 
 ## Thành phần dùng chung
 
-MediaMTX nhận RTSP từ camera, xử lý luồng live và ghi segment. Backend Python điều khiển registry, recording và event, lập chỉ mục recording, cung cấp API và điều phối playback. Web UI HTML/CSS/JS chạy sau Nginx. Bảng dưới đây dùng điểm vào Standalone để mô tả các thành phần.
+MediaMTX nhận RTSP từ camera, xử lý luồng live và ghi segment.
+
+Các path ghi theo sự kiện giữ nguyên chính sách OnDemand khi MOT/POST đổi trạng thái. MediaMTX ghép các phiên HLS/WebRTC vào cùng nguồn RTSP. Khi bộ ghi cần một nguồn OnDemand, backend mở phiên điều khiển RTSP cục bộ ở trạng thái SETUP, rồi đóng phiên khi dừng ghi. Phiên điều khiển không PLAY hoặc nhận RTP. Software Motion và các path ghi liên tục vẫn dùng nguồn theo chính sách của chế độ tương ứng.
+
+Backend Python điều khiển registry, recording và event, lập chỉ mục recording, cung cấp API và điều phối playback. Web UI HTML/CSS/JS chạy sau Nginx. Bảng dưới đây dùng điểm vào Standalone để mô tả các thành phần.
 
 | Thành phần | Điểm vào | Trách nhiệm |
 | --- | --- | --- |
