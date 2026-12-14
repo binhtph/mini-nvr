@@ -9,6 +9,11 @@
 - **PASS · Windows, Chrome và Edge với API giả lập** — selftest-ui.py xác nhận đã bỏ công tắc HD. Đổi 1/4/9/12 ô giữ iframe của camera còn trên khung. Đổi bố cục khi Audio thông minh đang bật giữ phiên audio cùng ô. Tab ở nền giữ nguyên player, Stop và pagehide giải phóng player.
 - **NOT RUN · MediaMTX thật** — selftest-live-hd-post.py có ca HLS SD/HD và WebRTC HD xuyên MOT/POST, ghi Event HD khi không ai xem, đếm kết nối RTSP vào nguồn tổng hợp, đóng người xem cuối và kiểm tra chơi lại clip. Windows chặn binary MediaMTX trong lần chạy native trước, Docker Linux hiện chưa chạy. Cần chạy fixture trên Linux cô lập trước khi nghiệm thu.
 
+## 2026-12-14 — Lịch sử sao lưu khi tạm dừng và độ trễ ảnh sự kiện
+
+- **PASS · SQLite trên Windows, provider giả lập** — Kiểm tra dung lượng tự động vẫn cập nhật trạng thái đích đã tạm dừng và tự dọn vẫn được lên lịch. Lịch sử cùng bộ đếm loại cả dòng kiểm tra tự động cũ lẫn mới, giữ kết quả kiểm tra thủ công và tác vụ clip lỗi. Không tạo thêm lần kiểm tra tự động khi lần trước còn chờ.
+- **PASS · Python trên Windows, đồng hồ và chụp ảnh giả lập** — Độ trễ lưu được qua tải lại cấu hình. Cấu hình cũ mặc định 0 giây, từ chối giá trị ngoài 0–120. Sự kiện ngắn vẫn được chụp khi đến hạn, đổi độ trễ không tạo ảnh lần hai trong cùng phiên backend.
+
 ## v3.2.3 — Bộ đếm lịch sử sao lưu và tự giữ HD trên Live
 
 Baseline v3.2.2 (ad834d4), nhánh codex/live-hd-history.

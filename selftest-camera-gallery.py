@@ -103,6 +103,48 @@ def test_snapshot_preroll(root):
     print("PASS JPEG preroll skips gray first GOP and preserves real monochrome detail; invalid JPEG rejected")
 
 
+def test_snapshot_delay(root):
+    event={'start':1000,'end':1001,'provider':'manual'}
+
+    def intervals(cam,start,end):
+        return [event] if start<=event['end'] and end>=event['start'] else []
+
+    n=SimpleNamespace(state=root,lock=threading.RLock(),storage_ok=lambda:True,
+                      cams=['cam01'],registry={},events=SimpleNamespace(intervals=intervals))
+    g=Gallery(n,None,atomic_json)
+    assert g.settings()['delaySeconds']==0
+    base={'enabled':True,'days':1,'mib':1}
+    atomic_json(g.config,base)
+    assert g.settings()=={**base,'delaySeconds':0}
+    for invalid in (-1,121,1.5,True,'10'):
+        try:
+            g.configure({**base,'delaySeconds':invalid})
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f'Accepted invalid delay {invalid!r}')
+    g.configure({**base,'delaySeconds':10})
+    restarted=Gallery(n,None,atomic_json)
+    assert restarted.settings()['delaySeconds']==10
+    restarted.last_prune=1000
+    with patch.object(restarted,'capture') as capture:
+        with patch('nvr_features.gallery.time.time',return_value=1009):
+            restarted.tick()
+        capture.assert_not_called()
+        with patch('nvr_features.gallery.time.time',return_value=1010):
+            restarted.tick()
+            restarted.tick()
+        capture.assert_called_once()
+        assert capture.call_args.args[0]=='cam01'
+        restarted.configure({**base,'delaySeconds':60})
+        with patch('nvr_features.gallery.time.time',return_value=1030):
+            restarted.tick()
+        with patch('nvr_features.gallery.time.time',return_value=1060):
+            restarted.tick()
+        capture.assert_called_once()
+    print('PASS snapshot delay from event start, short event, persistence and no duplicate after a delay change')
+
+
 def run(root):
     fixture={'url':'http://192.168.5.7/device','username':'test','password':'fixture'}
     mapping=profiles(fixture,soap)
@@ -155,4 +197,6 @@ def run(root):
 if __name__=='__main__':
     with tempfile.TemporaryDirectory() as tmp:
         run(Path(tmp))
+    with tempfile.TemporaryDirectory() as tmp:
+        test_snapshot_delay(Path(tmp))
     print('PASS fixture ONVIF interfaces/profile mapping/duplicates and gallery HD/SD/missing/retention')

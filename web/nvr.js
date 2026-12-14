@@ -249,6 +249,7 @@ Kiểm tra profile SD/HD|Test SD/HD profiles
 Lưu camera ở OFF|Save camera in OFF mode
 Xem sự kiện|Show events
 Chụp ảnh sự kiện|Capture event snapshots
+Chụp sau (giây)|Capture after (seconds)
 Lưu cài đặt ảnh|Save snapshot settings
 Chưa có clip|Clip pending or expired
 Chưa có sự kiện|No events in this interval
@@ -2236,8 +2237,9 @@ function invalidatePreview(){wizardToken='';$('wizSave').disabled=true;$('wizMap
 for(const id of ['wizUrl','wizUser','wizPass'])$(id).oninput=invalidatePreview;
 $('wizPreview').onclick=()=>wizard('preview');$('wizSave').onclick=()=>wizard('save');
 if($('gallerySave'))$('gallerySave').onclick=async()=>{
- if(!await adminPassword())return;
- try{await api('gallery/config',{enabled:$('galleryOn').checked,days:Number($('galleryDays').value),mib:Number($('galleryMib').value)});snapshotDirty=false;notice('OK');}
+ const delay=$('galleryDelay');
+ if(!delay.reportValidity()||!await adminPassword())return;
+ try{await api('gallery/config',{enabled:$('galleryOn').checked,days:Number($('galleryDays').value),mib:Number($('galleryMib').value),delaySeconds:delay.valueAsNumber});snapshotDirty=false;notice('OK');}
  catch(error){notice(error.message,true);}
 };
 let mqttLoaded=false, mqttDirty=false, mqttEpoch=0, mqttBusy=false, mqttEnabled=false;
@@ -2692,9 +2694,10 @@ let snapshotDirty=false;
 function applyGallerySettings(settings){
  if(snapshotDirty || !settings)return;
  $('galleryOn').checked=settings.enabled;$('galleryDays').value=settings.days;$('galleryMib').value=settings.mib;
+ $('galleryDelay').value=settings.delaySeconds??0;
 }
 async function loadGallerySettings(){try{applyGallerySettings(await api('gallery/settings'));}catch(e){notice(e.message,true);}}
-for(const id of ['galleryOn','galleryDays','galleryMib'])$(id).oninput=()=>{snapshotDirty=true;};
+for(const id of ['galleryOn','galleryDays','galleryMib','galleryDelay'])$(id).oninput=()=>{snapshotDirty=true;};
 let displayDirty=false;
 $('globalAspect').onchange=()=>{displayDirty=true;saveGlobalAspect();};
 const quotaDrafts=new Map();

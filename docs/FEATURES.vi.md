@@ -33,7 +33,7 @@ Admin vào **Camera & Ghi hình → Chế độ ghi** để bật/đổi mode t�
 
 Xem mẫu payload/heartbeat ở [phần Event Provider](../README.md#126-home-assistant-websocket-không-cần-ha-cài-trên-ha1). Muốn dừng ghi HD do sự kiện, chuyển camera sang **SD** rồi tắt nguồn nếu các camera khác không cần nó. Tắt nguồn trong khi vẫn ở Event Mode có thể kích hoạt ghi SD dự phòng.
 
-**Event Snapshot** mặc định tắt. Trong **Camera & Ghi hình → Sự kiện & Ảnh chụp**, bật chụp ảnh, đặt số ngày và MiB rồi lưu. Ảnh nằm trên ổ ghi. Viewer mở **Xem lại → Thư viện sự kiện**, chọn camera và khoảng tối đa 24 giờ. Gallery ưu tiên clip HD giao thời điểm sự kiện, sau đó SD. Nếu clip còn mở hoặc đã bị dọn, hãy kiểm tra timeline. Tắt tùy chọn chụp để ngừng tạo ảnh mới.
+**Event Snapshot** mặc định tắt. Vào **Camera & Ghi hình → Nguồn sự kiện → Ảnh sự kiện**, bật chụp ảnh, đặt số ngày và MiB rồi lưu. **Chụp sau (giây)** nhận giá trị 0–120, tính từ khi sự kiện bắt đầu. Mặc định 0 giữ thời điểm chụp như trước. Ảnh nằm trên ổ ghi. Viewer mở **Xem lại → Thư viện sự kiện**, chọn camera và khoảng tối đa 24 giờ. Gallery ưu tiên clip HD giao thời điểm sự kiện, sau đó SD. Nếu clip còn mở hoặc đã bị dọn, hãy kiểm tra timeline. Tắt tùy chọn chụp để ngừng tạo ảnh mới.
 
 ## Playback và bản ghi đầu tiên
 

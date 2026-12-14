@@ -46,7 +46,7 @@ def test_transfer(root):
     feed.cfg = feed.build({'mapping':{'cam01':'fixture/events/motion'},'url':'mqtts://mq.example.invalid',
                            'username':'fixture','password':'fixture-event-password'})
     source.events.feeds['f'*12] = feed
-    source.gallery.configure({'enabled':True,'days':9,'mib':64})
+    source.gallery.configure({'enabled':True,'days':9,'mib':64,'delaySeconds':8})
     source.discovery.configure({'enabled':True,'host':'mq.example.invalid','port':8883,'tls':True,
                                 'username':'fixture','password':'fixture-discovery-password'})
     common = {'label':'Fixture', 'cameras':['cam01'], 'types':['sd','hd','event_hd'], 'backup_enabled':True}
