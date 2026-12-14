@@ -33,7 +33,7 @@ Admin opens **Cameras & Recording → Recording Modes** to set per-camera record
 
 Consult the [provider and webhook examples](../README.md#126-home-assistant-websocket-không-cần-ha-cài-trên-ha1) for the sender contract. To retire event recording, first switch the camera to SD, then disable its source once other cameras have finished using it. Disabling a source while its cameras remain in Event Mode can activate fallback SD recording.
 
-**Event Snapshot** is off by default. In **Cameras & Recording → Events & Snapshots**, enable capture, set days and MiB and save. Stills reside on recording storage. A viewer can open **Playback → Event Gallery**, select a camera and at most 24 hours. Gallery prefers an overlapping HD clip, then SD. Consult the timeline when a clip is still open or has expired. Disable capture to stop creating new stills.
+**Event Snapshot** is off by default. Open **Cameras & Recording → Event sources → Event Snapshot**, enable capture, set days and MiB, then save. **Capture after (seconds)** accepts 0–120 seconds from the event start. The default of 0 preserves the existing capture timing. Stills reside on recording storage. A viewer can open **Playback → Event Gallery**, select a camera and at most 24 hours. Gallery prefers an overlapping HD clip, then SD. Consult the timeline when a clip is still open or has expired. Disable capture to stop creating new stills.
 
 ## Playback and first clip
 

@@ -88,6 +88,56 @@ def test_direct_drive_check(root):
         assert [tuple(row) for row in db.execute('SELECT * FROM jobs')]==jobs
 
 
+def test_paused_destination_health_history(root):
+    from nvr_features.archive_manager import ArchiveManager
+
+    nvr=SimpleNamespace(state=root,cams=['cam01'],lock=threading.RLock(),
+                        storage_ok=lambda:True,snapshot=[])
+    ops=Advanced(nvr,None,atomic_json)
+    target={'kind':'drive','accountId':'fixture','folderId':'folder-fixture',
+            'managed':True,'backup_enabled':False,'enabled':True,'autoCleanup':True,
+            'deleteMode':'trash','days':1}
+    cfg={'archives':{'drive':target}}
+    identity=storage_identity(target)
+    now=time.time()
+    with ops.db() as db:
+        # Simulate old maintenance entries that were visible before the upgrade.
+        db.execute("INSERT INTO jobs(kind,dest,state,payload,created) VALUES ('archive-check','drive','done','{}',?)",(now-86500,))
+        db.execute("INSERT INTO jobs(kind,dest,state,payload,created) VALUES ('archive-check','drive','failed','{}',?)",(now-86500,))
+        db.execute("INSERT INTO jobs(kind,dest,state,payload,created) VALUES ('archive-check','drive','done','{}',?)",(now,))
+        db.execute("INSERT INTO jobs(kind,dest,state,payload,created) VALUES ('archive','drive','failed','{}',?)",(now,))
+        db.execute("INSERT INTO jobs(kind,dest,state,payload,created) VALUES ('archive-check','drive','done','{\"test\":true}',?)",(now,))
+        db.execute('''INSERT INTO archive_copies(recording,dest,identity,path,type,start,duration,size,codec,protected,digest,locator,verified_at,verification)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',('a'*32,'drive',identity,'cam01','sd',now-172800,10,1024,
+                                      'h264',0,'b'*64,'{}',now,'sha256-readback'))
+    ops=Advanced(nvr,None,atomic_json)
+    with patch.object(ArchiveManager,'backend') as backend:
+        backend.return_value.capacity.return_value={'free':1234,'writable':True}
+        # The provider is intentionally not accessed by this test.
+        with patch.object(ops.archive,'reconcile'), patch.object(ops,'archive_estimate',return_value={'dailyBytes':{}}):
+            ops.monitor(cfg)
+            with patch('nvr_features.archive_manager.time.time',return_value=now+600):
+                ops.monitor(cfg)
+            with ops.db() as db:
+                assert db.execute("SELECT COUNT(*) FROM jobs WHERE kind='archive-check' AND state='queued'").fetchone()[0]==1
+                assert db.execute("SELECT COUNT(*) FROM jobs WHERE kind='archive-check' AND created<?",(now-86400,)).fetchone()[0]==0
+                assert db.execute("SELECT state FROM jobs WHERE kind='archive-delete'").fetchone()[0]=='queued'
+            # The health worker may be scheduled before or after retention.
+            with patch.object(ops,'delete_archive_copy') as cleanup:
+                assert ops.process(cfg,'archive')
+                assert ops.process(cfg,'archive')
+                cleanup.assert_called_once()
+        backend.return_value.capacity.assert_called_once_with()
+        backend.return_value.test.assert_not_called()
+    result=ops.action({'action':'history','kind':'archive'})
+    assert result['counts']=={'all':3,'queued':0,'failed':1,'done':2}
+    assert sum(job['kind']=='archive-check' for job in result['jobs'])==1  # explicit manual check
+    with ops.db() as db:
+        assert json.loads(db.execute('SELECT value FROM observed WHERE name=?',
+                                     ('archive-capacity/drive/'+identity,)).fetchone()[0])['free']==1234
+    print('PASS paused upload keeps capacity and retention active, with no automatic probes in task history')
+
+
 def test_history_totals(root):
     ops=Advanced(SimpleNamespace(state=root,cams=['cam01'],lock=threading.RLock()),None,atomic_json)
     with ops.db() as db:
@@ -1086,6 +1136,8 @@ if __name__=='__main__':
         test_direct_drive_check(Path(directory))
     with tempfile.TemporaryDirectory() as directory:
         test_retry_and_copy_history(Path(directory))
+    with tempfile.TemporaryDirectory() as directory:
+        test_paused_destination_health_history(Path(directory))
     with tempfile.TemporaryDirectory() as directory:
         test_history_totals(Path(directory))
     with tempfile.TemporaryDirectory() as directory:

@@ -8,6 +8,7 @@ from urllib.parse import urlsplit, parse_qs, urlencode, quote
 from urllib.request import Request, urlopen
 
 from nvr_features.archive_catalog import recording_key
+from nvr_features.recording_demand import RecordingDemand
 from nvr_features.archive_manager import ArchiveBusy, DRIVE_INGRESS_ERROR
 from nvr_features.config_transfer import export_settings, prepare_settings
 from nvr_features.local_archive import native_deletion_disabled, recording_age, removal_policy
@@ -1143,7 +1144,7 @@ class NVR:
         self.cache=Path(cfg['cache']); self.cache.mkdir(parents=True,exist_ok=True)
         self.settings_file=self.state/'settings.json'; self.lock=threading.RLock(); self.scan_lock=threading.Lock(); self.smart_lock=threading.Lock(); self.remux_lock=threading.Lock(); self.mode_lock=threading.RLock()
         self.snapshot=[]; self.scan_at=0; self.probes=collections.OrderedDict(); self.sessions={}; self.plans={}; self.last_quota='Chưa chạy'; self.last_mode=''; self.cpu_prev=None; self.admin_failures=[]; self.admin_sessions={}; self.audio_lock=threading.Lock(); self.audio_relay=None
-        self.live_hd_views={}
+        self.recording_sources={}
         self.registry_file=self.state/'cameras.json'; self.registry=json.loads(self.registry_file.read_text()) if self.registry_file.exists() else {}
         self.legacy=[] if cfg.get('fresh') else list(CAMS)
         self.settings={'totalGiB':self.hard,'cameraGiB':{c:0 for c in self.cams},'modes':{},'defaultAspectRatio':'auto','keepHDConnected':{},'adminIdleMinutes':ADMIN_IDLE_DEFAULT}
@@ -1189,36 +1190,28 @@ class NVR:
             if u.scheme not in ('rtsp','rtsps') or not u.hostname or u.fragment or u.port==0: raise ValueError()
         except ValueError: raise Problem('Chỉ hỗ trợ URL rtsp:// hoặc rtsps:// hợp lệ.')
         return value
-    def update_live_hd_view(self,data):
-        # Viewer leases are in memory only. Sequence numbers reject delayed renewals after release.
-        token, sequence, cameras = data.get('view'), data.get('sequence'), data.get('cameras')
-        if (not isinstance(token,str) or not re.fullmatch(r'[a-f0-9]{32}',token) or
-                type(sequence) is not int or not 1<=sequence<2**31 or not isinstance(cameras,list) or
-                len(cameras)>12 or any(not isinstance(c,str) or not re.fullmatch(r'cam[0-9]{2}',c) for c in cameras)):
-            raise Problem('Invalid Live HD view.')
-        now=time.monotonic()
-        with self.lock:
-            self.live_hd_views={key:value for key,value in self.live_hd_views.items() if value[1]>now}
-            current=self.live_hd_views.get(token)
-            if current and sequence<=current[0]:
-                return {'ok':True}
-            if current is None and len(self.live_hd_views)>=128:
-                raise Problem('Too many Live HD sessions.',429)
-            eligible=frozenset(c for c in cameras if self.settings['modes'].get(c)=='SD_EVENT_HD'
-                               and self.has_hd(c) and not self.registry.get(c,{}).get('archived'))
-            self.live_hd_views[token]=(sequence,now+35,eligible)
-        return {'ok':True}
-
-    def live_hd_cameras(self):
-        now=time.monotonic()
-        with self.lock:
-            return {camera for _,expires,cameras in self.live_hd_views.values() if expires>now for camera in cameras}
-
     def recording_path_config(self,c,p,rec,configured_mode):
-        keep_input=p==c and self.events.software_input_required(c,configured_mode)
-        keep_hd=p==c+'hd' and configured_mode=='SD_EVENT_HD' and c in self.live_hd_cameras()
-        return {'record':rec,'sourceOnDemand':not (rec or keep_input or keep_hd)}
+        keep_detector=p==c and self.events.software_input_required(c,configured_mode)
+        event_controlled=configured_mode in EVENT_MODES and not (p==c and configured_mode=='SD_EVENT_HD')
+        # Event transitions change the recorder only. MediaMTX keeps the input
+        # OnDemand for viewers, with a control-only demand when recording alone.
+        return {'record':rec,'sourceOnDemand':not (keep_detector or (rec and not event_controlled))}
+
+    def sync_recording_source(self,path,config):
+        if config['record'] and config['sourceOnDemand']:
+            if path not in self.recording_sources:
+                self.recording_sources[path]=RecordingDemand(path)
+        else:
+            source=self.recording_sources.pop(path,None)
+            if source:
+                source.close()
+
     def reconcile_cameras(self):
+        for path in tuple(self.recording_sources):
+            c=path.removesuffix('hd')
+            if (path not in self.paths or self.settings['modes'].get(c) not in EVENT_MODES
+                    or self.registry.get(c,{}).get('archived')):
+                self.sync_recording_source(path,{'record':False,'sourceOnDemand':True})
         if not self.registry: return
         actual={p['name']:p for p in (mtx('/config/paths/list?itemsPerPage=100').get('items') or [])}
         for c,entry in list(self.registry.items()):
@@ -1236,6 +1229,7 @@ class NVR:
                 else:
                     patch={k:v for k,v in desired.items() if k not in ('sourceOnDemandStartTimeout','sourceOnDemandCloseAfter') and actual[p].get(k)!=v}
                     if patch: mtx('/config/paths/patch/'+p,patch)
+                self.sync_recording_source(p,desired)
     def reconnect_stream(self,data):
         # Only existing named RTSP camera paths; never accept a URL or command.
         path=data.get('path')
@@ -1383,21 +1377,6 @@ class NVR:
     def sync_result(self):
         try: self.reconcile_cameras(); return {'ok':True,'pending':False}
         except Problem: return {'ok':True,'pending':True}
-    def set_keep_hd_connected(self,data):
-        c=data.get('camera'); enabled=data.get('enabled')
-        if not isinstance(c,str) or type(enabled) is not bool or data.get('confirm')!='APPLY':
-            raise Problem('Invalid HD connection preference.')
-        with self.mode_lock:
-            with self.lock:
-                if not self.has_hd(c) or self.registry.get(c,{}).get('archived'):
-                    raise Problem('Camera chưa có Main-stream.',409)
-                settings={**self.settings,'keepHDConnected':dict(self.settings['keepHDConnected'])}
-                if enabled: settings['keepHDConnected'][c]=True
-                else: settings['keepHDConnected'].pop(c,None)
-                atomic_json(self.settings_file,settings)
-                self.settings=settings
-            # Retain the legacy value for backups and rollbacks to older releases.
-            return {'ok':True,'pending':False}
     def camera_details(self,data):
         c=data.get('camera')
         if not isinstance(c,str) or not re.fullmatch(r'cam[0-9]{2}',c): raise Problem('Camera không hợp lệ.')
@@ -2092,8 +2071,7 @@ class NVR:
             if p not in actual: raise Problem('Thiếu path '+p,409)
             previous[p]={'record':bool(actual[p]['record']),'sourceOnDemand':bool(actual[p]['sourceOnDemand'])}
         desired={p:self.recording_path_config(c,p,v,configured_mode) for p,v in targets}
-        if all(previous[p]==desired[p] for p,v in targets): return
-        if any(pair):
+        if any(pair) and any(previous[p]!=desired[p] for p,v in targets):
             self.guard()
             if disk('/')['free']<3*GIB or disk(self.root)['free']<2*GIB: raise Problem('Không đủ dung lượng an toàn để bật ghi hình.',409)
         changed=[]
@@ -2107,6 +2085,8 @@ class NVR:
                 try: mtx('/config/paths/patch/'+p,previous[p])
                 except Problem: pass
             raise Problem('Apply thất bại; đã thử rollback. Kiểm tra trạng thái thực tế.',503)
+        for p,_ in targets:
+            self.sync_recording_source(p,desired[p])
     def mode(self,data):
         c=data.get('camera'); mode=data.get('mode')
         if c not in self.cams or mode not in ALL_MODES|{'YAML'} or data.get('confirm')!='APPLY': raise Problem('Mode hoặc xác nhận không hợp lệ.')
@@ -2118,6 +2098,9 @@ class NVR:
             if mode in EVENT_MODES and not self.events.mapped(c): raise Problem('Cấu hình mapping Event Provider cho camera trước.',409)
             if mode in HD_MODES and not self.has_hd(c): raise Problem('Camera chưa có Main-stream.',409)
             if mode!='YAML': self.apply_mode(c,self.events.desired(c,mode),configured_mode=mode)
+            else:
+                for p in (c,c+'hd'):
+                    self.sync_recording_source(p,{'record':False,'sourceOnDemand':True})
             with self.lock:
                 if mode=='YAML': self.settings['modes'].pop(c,None)
                 else: self.settings['modes'][c]=mode
@@ -2226,14 +2209,13 @@ class NVR:
             try:
                 self.events.expire()
                 with self.mode_lock:
-                    live_hd=self.live_hd_cameras()
-                    modes={c:(self.events.desired(c,m),m=='SD_EVENT_HD' and c in live_hd)
+                    modes={c:self.events.desired(c,m)
                            for c,m in self.settings['modes'].items()
                            if m in EVENT_MODES and not self.registry.get(c,{}).get('archived')}
                     now=time.monotonic()
                     if modes!=previous or (modes and now-checked>=10):
                         errors=[]
-                        for c,(m,_) in modes.items():
+                        for c,m in modes.items():
                             try:
                                 if m!='OFF' and (not self.storage_ok() or disk('/')['free']<3*GIB or disk(self.root)['free']<2*GIB): m='OFF'
                                 self.apply_mode(c,m)
@@ -2575,7 +2557,6 @@ class Handler(BaseHTTPRequestHandler):
                 except (ValueError,AssertionError,TypeError):raise Problem('Invalid webhook body')
                 return self.send_data(self.n.events.webhook(match[1],token,data))
             data=self.request_body()
-            if p=='/nvr/live/hd-view': return self.send_data(self.n.update_live_hd_view(data))
             if p=='/nvr/archive/oauth':
                 session=self.admin_cookie()
                 if not self.headers.get('Origin') or not self.n.admin_session(session):
@@ -2677,7 +2658,7 @@ class Handler(BaseHTTPRequestHandler):
             if p=='/nvr/smart/step': return self.send_data(self.n.smart_step(data))
             if p=='/nvr/playlist': return self.send_data(self.n.playlist(data.get('path'),epoch(data.get('start')),data.get('minutes')))
             if p=='/nvr/delete/preview': return self.send_data(self.n.delete_plan(data))
-            if p in ('/nvr/events/manual','/nvr/events/config','/nvr/events/details','/nvr/delete/commit','/nvr/quotas','/nvr/mode','/nvr/cameras/add','/nvr/cameras/bulk','/nvr/config/display','/nvr/cameras/details','/nvr/cameras/edit','/nvr/cameras/keep-hd','/nvr/cameras/archive','/nvr/cameras/delete','/nvr/cameras/test','/nvr/config/export','/nvr/config/import','/nvr/config/password'):
+            if p in ('/nvr/events/manual','/nvr/events/config','/nvr/events/details','/nvr/delete/commit','/nvr/quotas','/nvr/mode','/nvr/cameras/add','/nvr/cameras/bulk','/nvr/config/display','/nvr/cameras/details','/nvr/cameras/edit','/nvr/cameras/archive','/nvr/cameras/delete','/nvr/cameras/test','/nvr/config/export','/nvr/config/import','/nvr/config/password'):
                 if not self.n.admin_session(self.admin_cookie(),True): self.n.check_admin(data)
             if p=='/nvr/delete/commit': return self.send_data(self.n.delete_commit(data))
             if p=='/nvr/quotas': return self.send_data(self.n.quotas(data))
@@ -2692,7 +2673,6 @@ class Handler(BaseHTTPRequestHandler):
             if p=='/nvr/config/display': return self.send_data(self.n.set_display(data))
             if p=='/nvr/cameras/details': return self.send_data(self.n.camera_details(data))
             if p=='/nvr/cameras/edit': return self.send_data(self.n.edit_camera(data))
-            if p=='/nvr/cameras/keep-hd': return self.send_data(self.n.set_keep_hd_connected(data))
             if p=='/nvr/cameras/archive': return self.send_data(self.n.archive_camera(data))
             if p=='/nvr/cameras/delete': return self.send_data(self.n.delete_camera(data))
             if p=='/nvr/cameras/test': return self.send_data(self.n.test_camera(data))

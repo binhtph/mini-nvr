@@ -10,6 +10,9 @@ from pathlib import Path
 
 IMAGE = re.compile(r'[a-f0-9]{32}\.jpg')
 MIB = 1024 ** 2
+MAX_DELAY_SECONDS = 120
+CAPTURE_WINDOW_SECONDS = 12
+DEFAULTS = {'enabled':False,'days':7,'mib':64,'delaySeconds':0}
 
 
 def image_id(cam, event):
@@ -48,13 +51,13 @@ class Gallery:
     def __init__(self, nvr, snapshot, save):
         self.nvr, self.snapshot, self.save = nvr,snapshot,save
         self.config = nvr.state/'event-stills.json'
-        self.seen = set()
+        self.seen = {}
         self.last_prune = 0
 
     def settings(self):
         if self.config.exists():
-            return json.loads(self.config.read_text())
-        return {'enabled':False,'days':7,'mib':64}
+            return {**DEFAULTS, **json.loads(self.config.read_text())}
+        return DEFAULTS.copy()
 
     @staticmethod
     def validated_settings(data):
@@ -64,7 +67,10 @@ class Gallery:
         if (type(data.get('enabled')) is not bool or type(days) is not int or not 1<=days<=30
                 or type(mib) is not int or not 1<=mib<=512):
             raise ValueError('Invalid snapshot quota or retention')
-        return {k:data[k] for k in ('enabled','days','mib')}
+        delay=data.get('delaySeconds',0)
+        if type(delay) is not int or not 0<=delay<=MAX_DELAY_SECONDS:
+            raise ValueError('Invalid event snapshot delay')
+        return {'enabled':data['enabled'],'days':days,'mib':mib,'delaySeconds':delay}
 
     def configure(self,data):
         cfg = self.validated_settings(data)
@@ -115,17 +121,25 @@ class Gallery:
             with media_folder(self.nvr,'.nvr-event-stills',True) as folder:
                 self.trim(folder,cfg)
             self.last_prune=now
-        recent={}
+        delay=cfg['delaySeconds']
+        window_start=now-delay-CAPTURE_WINDOW_SECONDS
+        # Retain seen IDs across delay changes within the longest capture window.
+        self.seen={name:start for name,start in self.seen.items()
+                   if now-start<=MAX_DELAY_SECONDS+CAPTURE_WINDOW_SECONDS}
+        ready=[]
         for cam in self.nvr.cams:
-            if not self.nvr.registry.get(cam,{}).get('archived'):
-                for e in self.nvr.events.intervals(cam,now-12,now):
-                    if 0<=now-e['start']<=12:
-                        recent[image_id(cam,e)]=cam
-        self.seen.intersection_update(recent)
-        for name in sorted(recent.keys()-self.seen):
-            self.seen.add(name)
-            self.capture(recent[name],name,cfg)
-            break  # one FFmpeg process across the whole gallery
+            if self.nvr.registry.get(cam,{}).get('archived'):
+                continue
+            for event in self.nvr.events.intervals(cam,window_start,now):
+                start=event['start']
+                if window_start<=start<=now-delay:
+                    name=image_id(cam,event)
+                    if name not in self.seen:
+                        ready.append((start,name,cam))
+        if ready:
+            start,name,cam=min(ready)
+            self.seen[name]=start
+            self.capture(cam,name,cfg)  # one FFmpeg process across the whole gallery
 
     def serve(self):
         while True:

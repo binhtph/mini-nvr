@@ -583,7 +583,9 @@ class ArchiveManager:
             last=db.execute('SELECT value,stamp FROM observed WHERE name=?',(key,)).fetchone()
             error=db.execute('SELECT value,stamp FROM observed WHERE name=?',(key+'/error',)).fetchone()
             freshness=max(last['stamp'] if last else 0,error['stamp'] if error else 0)
-            if active and now-freshness>=180:
+            if active and now-freshness>=180 and not db.execute('''SELECT 1 FROM jobs
+                    WHERE kind='archive-check' AND dest=? AND endpoint=? AND history_hidden=1
+                      AND state IN ('queued','running') LIMIT 1''',(name,identity)).fetchone():
                 self.ops.enqueue(db,'archive-check',name,target,{},str(int(now//180)))
             usage=db.execute("SELECT COALESCE(SUM(size),0),COUNT(*),MIN(start) FROM archive_copies WHERE dest=? AND identity=? AND availability='available'",(name,identity)).fetchone()
             pending=db.execute("""SELECT COUNT(*),COALESCE(SUM(json_extract(payload,'$.size')),0),MIN(created) FROM jobs

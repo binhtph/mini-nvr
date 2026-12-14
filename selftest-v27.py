@@ -3,6 +3,9 @@
 import datetime as dt, tempfile, time, json, hashlib
 from pathlib import Path
 import server
+from unittest.mock import Mock
+
+server.RecordingDemand=Mock(side_effect=lambda _path:Mock())
 
 def xml(ch,kind='VMD',state='active'):
     return f'<EventNotificationAlert version="1.0" xmlns="http://www.hikvision.com/ver20/XMLSchema"><channelID>{ch}</channelID><eventType>{kind}</eventType><eventState>{state}</eventState><activePostCount>1</activePostCount></EventNotificationAlert>'.encode()

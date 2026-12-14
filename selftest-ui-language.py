@@ -25,6 +25,7 @@ with sync_playwright() as p:
     page.on("pageerror", lambda error: errors.append(str(error)))
     mqtt_requests = []
     mqtt_settings = {"port": 8883, "status": "unconfigured"}
+    gallery_settings = {"enabled": True, "days": 7, "mib": 64}
     auth = {"active": True, "idleMinutes": 60}
 
     def mock(route):
@@ -51,6 +52,11 @@ with sync_playwright() as p:
             if data.get("enabled"):
                 mqtt_settings.update(status="connecting", passwordSet=bool(data.get("password")) or mqtt_settings.get("passwordSet", False))
             route.fulfill(json=mqtt_settings)
+        elif path == "/nvr/gallery/settings":
+            route.fulfill(json=gallery_settings)
+        elif path == "/nvr/gallery/config":
+            gallery_settings.update(route.request.post_data_json)
+            route.fulfill(json=gallery_settings)
         elif path.startswith("/live/"):
             route.fulfill(content_type="text/html", body="<video id='video'></video>")
         else:
@@ -151,6 +157,21 @@ with sync_playwright() as p:
     page.locator('[data-sub="cam-events"]').click()
     expect(page.locator('#eventCheck')).to_have_text("Check ISAPI")
     expect(page.locator('#cameras').get_by_text("Event snapshots",exact=True)).to_be_visible()
+    delay = page.get_by_role("spinbutton", name="Capture after (seconds)")
+    expect(delay).to_have_value("0")
+    delay.fill("10")
+    page.evaluate("loadGallerySettings()")
+    expect(delay).to_have_value("10")
+    with page.expect_response(lambda r: r.url.endswith("/gallery/config")):
+        page.locator("#gallerySave").click()
+    assert gallery_settings["delaySeconds"] == 10
+    page.reload()
+    page.locator('button[data-tab="cameras"]').click()
+    page.locator('[data-sub="cam-events"]').click()
+    expect(delay).to_have_value("10")
+    language.click()
+    expect(page.get_by_role("spinbutton", name="Chụp sau (giây)")).to_have_value("10")
+    language.click()
     page.locator('#sbBackend').click()
 
     temperature = page.locator("#hostDetails .temperature-detail")

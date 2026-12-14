@@ -84,7 +84,7 @@
             <select id="liveFilter" aria-label="Lọc camera"><option value="all">Tất cả</option><option value="online">Online</option><option value="record">Recording enabled</option><option value="event">Event mode</option><option value="motion">Event / Post</option><option value="audio">Có audio (đã phát hiện)</option><option value="error">Fallback / Offline</option></select>
             <button type="button" class="icon-btn" id="liveFilterMoreBtn" aria-expanded="false" aria-controls="liveFilterPopover" title="Bộ lọc nâng cao" aria-label="Bộ lọc nâng cao"><svg aria-hidden="true" class="ui-icon i-sm" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/></svg></button>
             <div class="popover-panel" id="liveFilterPopover" hidden>
-              <div class="controls"><label>Nguồn Event<select id="liveSource"><option value="all">All sources</option><option value="none">Không gán nguồn</option></select></label><label>Sắp xếp<select id="liveGroup"><option value="id">Camera ID</option><option value="source">Theo nguồn Event</option></select></label><label class="live-tile-toggle"><input id="liveTileInfo" type="checkbox" role="switch" checked>Hiện thông tin camera</label><label class="live-tile-toggle"><input id="liveTileActions" type="checkbox" role="switch" checked>Hiện nút điều khiển camera</label><label class="live-tile-toggle" title="Chỉ giữ HD cho camera SD + Event HD đang mở trên Live."><input id="liveKeepHD" type="checkbox" role="switch" checked>Tự giữ kết nối HD</label><button id="applyLiveFilter" class="primary">Áp dụng</button></div>
+              <div class="controls"><label>Nguồn Event<select id="liveSource"><option value="all">All sources</option><option value="none">Không gán nguồn</option></select></label><label>Sắp xếp<select id="liveGroup"><option value="id">Camera ID</option><option value="source">Theo nguồn Event</option></select></label><label class="live-tile-toggle"><input id="liveTileInfo" type="checkbox" role="switch" checked>Hiện thông tin camera</label><label class="live-tile-toggle"><input id="liveTileActions" type="checkbox" role="switch" checked>Hiện nút điều khiển camera</label><button id="applyLiveFilter" class="primary">Áp dụng</button></div>
             </div>
           </div>
           <div id="livePager" hidden><button id="livePrev" title="Trang trước" aria-label="Trang trước">‹</button><span id="livePageInfo"></span><button id="liveNext" title="Trang sau" aria-label="Trang sau">›</button></div>
@@ -227,7 +227,7 @@
         <div class="panel">
           <div class="form-row">
             <span>Ảnh sự kiện</span>
-            <div class="toolbar-group"><label><input type="checkbox" id="galleryOn"> Chụp ảnh sự kiện</label><label>Ngày <input type="number" min="1" max="30" value="7" id="galleryDays"></label><label>MiB <input type="number" min="1" max="512" value="64" id="galleryMib"></label><button id="gallerySave">Lưu</button></div>
+            <div class="toolbar-group"><label><input type="checkbox" id="galleryOn"> Chụp ảnh sự kiện</label><label>Chụp sau (giây) <input type="number" min="0" max="120" step="1" value="0" required id="galleryDelay"></label><label>Ngày <input type="number" min="1" max="30" value="7" id="galleryDays"></label><label>MiB <input type="number" min="1" max="512" value="64" id="galleryMib"></label><button id="gallerySave">Lưu</button></div>
           </div>
         </div>
       </div>

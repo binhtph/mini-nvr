@@ -132,7 +132,7 @@ jobs:
           grep -Fq 'Diagnostics 1.2' "$RUNNER_TEMP/quick.txt"
           grep -Fq 'OVERALL: FAIL' "$RUNNER_TEMP/quick.txt"
           grep -Fq "Mini NVR VERSION: $(cat VERSION)" "$RUNNER_TEMP/quick.txt"
-      - name: Verify Live HLS across POST
+      - name: Verify Live SD and HD through MOT and POST
         id: live_hd
         run: python selftest-live-hd-post.py
       - name: Run regression suites

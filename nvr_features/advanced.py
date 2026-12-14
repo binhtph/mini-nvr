@@ -211,13 +211,14 @@ class Advanced:
             raise ValueError('Invalid destination ID')
         fp=self.job_identity(kind,cfg)
         jobkey=kind+'/'+name+'/'+fp+'/'+key
-        db.execute('''INSERT OR IGNORE INTO jobs(id,jobkey,kind,dest,endpoint,payload,created)
+        background_check=kind=='archive-check' and not payload.get('test')
+        db.execute('''INSERT OR IGNORE INTO jobs(id,jobkey,kind,dest,endpoint,payload,created,history_hidden)
             SELECT COALESCE((SELECT expired_id FROM archive_job_keys WHERE jobkey=? AND ?),
                      MAX(COALESCE((SELECT MAX(id) FROM jobs),0),
                          COALESCE((SELECT CAST(value AS INTEGER) FROM observed WHERE name='jobs/high-water'),0))+1),
-                   ?,?,?,?,?,?
+                   ?,?,?,?,?,?,?
             WHERE NOT EXISTS (SELECT 1 FROM archive_job_keys WHERE jobkey=? AND NOT (? AND expired_id IS NOT NULL))''',
-            (jobkey,retry_expired,jobkey,kind,name,fp,json.dumps(payload),time.time(),jobkey,retry_expired))
+            (jobkey,retry_expired,jobkey,kind,name,fp,json.dumps(payload),time.time(),background_check,jobkey,retry_expired))
 
     @staticmethod
     def delete_archive_history(db,*,automatic=False,job_id=None,missing_copy=None):
@@ -408,7 +409,8 @@ class Advanced:
             if now-self.last_history_cleanup>=60:
                 self.expire_archive_uploads(db,cfg,now)
                 self.delete_archive_history(db,automatic=True)
-                db.execute("DELETE FROM jobs WHERE kind='archive-check' AND state='done' AND created<?",(now-86400,))
+                db.execute('''DELETE FROM jobs WHERE kind='archive-check' AND created<? AND
+                    (state='done' OR (history_hidden=1 AND state IN ('failed','cancelled')))''',(now-86400,))
                 db.execute("DELETE FROM jobs WHERE kind='notify' AND state IN ('done','failed') AND created<?",(now-30*86400,))
                 self.last_history_cleanup=now
             db.execute('DELETE FROM archive_leases WHERE expires<=?',(time.time(),))
