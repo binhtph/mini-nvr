@@ -83,6 +83,12 @@ def check_playback(root, container, ports, origin):
               'adminHash': '00' * 16 + ':' + hashlib.pbkdf2_hmac(
                   'sha256', b'lab-only-password', bytes(16), 300000).hex()}
     app = server.NVR(config)
+
+    # Model an already-connected idle provider. An unmapped event camera
+    # deliberately falls back to SD recording and is not an idle fixture.
+    feed = server.ExternalFeed(app, 'test', 'manual')
+    feed.cfg = feed.build({'mapping': {name:'motion' for name in modes}, 'post': 15})
+    app.events.feeds['test'] = feed
     source_factory = server.RecordingDemand
     server.RecordingDemand = lambda path: source_factory(path, port=ports['rtsp'])
     backend = server.Server(('127.0.0.1', 0), server.Handler)
@@ -199,10 +205,6 @@ def check_playback(root, container, ports, origin):
         wait_for(lambda: any(r['path'] == 'cam01' and r['size'] > 0 for r in app.scan(True)))
         logs_before_post = len(run('docker', 'logs', container).splitlines())
         session_start = time.time()
-
-        feed = server.ExternalFeed(app, 'test', 'manual')
-        feed.cfg = feed.build({'mapping': {name:'motion' for name in modes}, 'post': 15})
-        app.events.feeds['test'] = feed
 
         def sync(expected_record):
             for camera, mode in modes.items():
