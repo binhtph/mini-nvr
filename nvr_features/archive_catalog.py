@@ -90,6 +90,9 @@ def migrate(db):
     db.execute('CREATE INDEX IF NOT EXISTS jobs_clear_finished ON jobs(history_hidden,state,kind)')
     db.execute('CREATE INDEX IF NOT EXISTS jobs_cleanup_age ON jobs(kind,state,created)')
     db.execute('CREATE INDEX IF NOT EXISTS jobs_orphan_state ON jobs(state,kind,dest)')
+    # Capacity probes refresh observed status, and are not clip activity.
+    db.execute('''UPDATE jobs SET history_hidden=1 WHERE kind='archive-check'
+        AND history_hidden=0 AND COALESCE(json_extract(payload,'$.test'),0)=0''')
     db.execute('CREATE TABLE IF NOT EXISTS archive_schema (version INTEGER PRIMARY KEY)')
     db.execute('INSERT OR IGNORE INTO archive_schema VALUES(1)')
     db.execute('''CREATE TABLE IF NOT EXISTS archive_leases (
