@@ -2,6 +2,13 @@
 
 Các mục dưới đây ghi thay đổi theo phiên bản. Bằng chứng kiểm thử và phạm vi nghiệm thu được ghi riêng theo môi trường. [TEST-RESULTS.md](TEST-RESULTS.md)
 
+## v3.3.0
+
+- **Trực tiếp / Live View** — Live SD/HD tiếp tục khi kết thúc MOT và POST. Bỏ công tắc Tự giữ kết nối HD. Camera dùng chung nguồn RTSP cho luồng đang xem và ghi, đồng thời nhả nguồn OnDemand sau khi người xem cuối rời và không còn cần ghi. / Keep SD and HD live through MOT and POST. Remove the manual HD hold switch, share the RTSP source between viewers and recording, and release OnDemand sources after the last viewer leaves and event recording no longer needs them.
+- **Bố cục / Layout** — Camera còn trên khung giữ phiên xem và Audio thông minh khi đổi bố cục. Thu nhỏ cửa sổ vẫn giữ phiên đang xem. / Keep active players and Smart Audio for cameras retained during layout changes. Minimizing the window preserves the viewing session.
+- **Lịch sử sao lưu / Backup history** — Bỏ các dòng trống do kiểm tra đích tự động. Tạm dừng tải lên vẫn giữ cập nhật trạng thái và tự dọn theo chính sách. / Exclude automatic destination checks from task history and totals. Pausing uploads preserves status checks and configured cleanup.
+- **Ảnh sự kiện / Event snapshots** — Thêm Chụp sau (giây) trong Camera & Ghi hình → Nguồn sự kiện. Chọn 0–120 giây kể từ lúc sự kiện bắt đầu, mặc định 0. / Add Capture after (seconds) under Cameras & Recording → Event sources. Set 0–120 seconds from the event start, default 0.
+
 ## v3.2.3
 
 - **Lịch sử sao lưu / Backup history** — Các tab hiển thị tổng số tác vụ của đích đang chọn. Bộ lọc trạng thái tìm trên toàn bộ lịch sử và tải 50 dòng mỗi trang. / Tabs show totals for the selected destination. Status filters search the full history and fetch 50 rows per page.

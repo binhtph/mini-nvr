@@ -1,8 +1,8 @@
-# Triển khai và rollback Mini NVR v2.9.2.1
+# Triển khai và rollback Mini NVR v3.3.0
 
 Các tích hợp của v2.9.2 cần được quản trị viên bật. Tạo snapshot trước khi nâng cấp. [Home Assistant](docs/INTEGRATIONS.md) · [Smart Live](docs/SMART-LIVE.md) · [Camera, retention và backup video](docs/OPERATIONS.md)
 
-Gói bàn giao có ZIP và `SHA256SUMS`. Image phát hành Docker và Home Assistant App có manifest cho AMD64 và ARM64. Catalog Home Assistant ở mức `experimental`. Khi thử container, dùng kho video riêng của lab và ghi phiên bản/digest trong báo cáo. [Releases](https://github.com/binhtph/mini-nvr/releases) · [Kết quả kiểm thử](TEST-RESULTS.md#nghiệm-thu-v291)
+Gói bàn giao có ZIP và `SHA256SUMS`. Image phát hành Docker và Home Assistant App có manifest cho AMD64 và ARM64. Catalog Home Assistant ở mức `experimental`. Khi thử container, dùng kho video riêng của lab và ghi phiên bản/digest trong báo cáo. [Releases](https://github.com/binhtph/mini-nvr/releases) · [Kết quả kiểm thử](TEST-RESULTS.md#v330--live-sdhd-qua-motpost-và-nâng-cấp)
 
 ## Trạng thái HA1 production
 

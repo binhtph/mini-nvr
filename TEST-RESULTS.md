@@ -1,13 +1,14 @@
 # Kiểm thử Mini NVR
 
-## 2026-12-14 — Live SD/HD xuyên MOT/POST và giữ ô khi đổi bố cục
+## v3.3.0 — Live SD/HD qua MOT/POST và nâng cấp
 
-Ứng viên dựa trên v3.2.3, commit 606f343, nhánh codex/event-live-continuity.
+Baseline v3.2.3 (606f343). Thay đổi chức năng đã được kiểm tra trên PR #54 (e649717), merge 98eaa80.
 
 - **PASS · Windows, MediaMTX API giả lập** — selftest-v2731.py chạy Event SD, Event HD và SD + Event HD với camera động và legacy. Xác nhận MOT/POST chỉ đổi cờ ghi, không bật tắt OnDemand ở path do sự kiện điều khiển. Reconcile không tạo thêm demand, fallback vẫn ghi SD và Storage Guard chặn ghi.
 - **PASS · Windows, RTSP loopback giả lập** — selftest-recording-demand.py xác nhận retry sau phản hồi lỗi, SETUP và keepalive qua GET_PARAMETER, rồi giải phóng kết nối khi dừng ghi. Phiên điều khiển chỉ gửi RTSP và không gọi PLAY.
 - **PASS · Windows, Chrome và Edge với API giả lập** — selftest-ui.py xác nhận đã bỏ công tắc HD. Đổi 1/4/9/12 ô giữ iframe của camera còn trên khung. Đổi bố cục khi Audio thông minh đang bật giữ phiên audio cùng ô. Tab ở nền giữ nguyên player, Stop và pagehide giải phóng player.
-- **NOT RUN · MediaMTX thật** — selftest-live-hd-post.py có ca HLS SD/HD và WebRTC HD xuyên MOT/POST, ghi Event HD khi không ai xem, đếm kết nối RTSP vào nguồn tổng hợp, đóng người xem cuối và kiểm tra chơi lại clip. Windows chặn binary MediaMTX trong lần chạy native trước, Docker Linux hiện chưa chạy. Cần chạy fixture trên Linux cô lập trước khi nghiệm thu.
+- **PASS · Ubuntu AMD64, MediaMTX v1.22.1 và Chrome, nguồn RTSP tổng hợp** — HLS SD/HD và WebRTC HD dùng cùng player qua MOT/POST. Mỗi luồng dùng một kết nối RTSP tới nguồn. Đóng trình duyệt cuối nhả nguồn sau thời gian chờ. Event HD ghi được khi không có người xem, SD ghi xuyên suốt, HD kết thúc sau POST và VOD giải mã đủ 7 clip HD. Storage Guard chặn ghi khi mất mount. [Job MediaMTX trên PR #54](https://github.com/binhtph/mini-nvr/actions/runs/49207279949/job/151378511426)
+- **Nghiệm thu theo tag** — Workflow phát hành kiểm tra lại source ZIP và checksum, Standalone cài mới/nâng từ v3.2.3/rollback, Docker Compose AMD64 và ARM64, pull công khai cả hai image. Image HAOS được kiểm tra vòng đời Supervisor trên VM AMD64 trước khi công bố và cập nhật catalog. Xem kết quả trên GitHub Actions và release notes. Vòng đời Supervisor HAOS ARM64 và HA1 production nằm ngoài phạm vi của lab phát hành.
 
 ## 2026-12-14 — Lịch sử sao lưu khi tạm dừng và độ trễ ảnh sự kiện
 
