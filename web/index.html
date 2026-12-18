@@ -5,7 +5,7 @@
     <button aria-controls="nav" aria-expanded="true" aria-label="Thu gọn / mở menu" class="icon-btn" id="uiNavToggle" title="Thu gọn menu" type="button"><svg aria-hidden="true" class="ui-icon" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" viewbox="0 0 24 24"><rect height="16" rx="2" width="18" x="3" y="4"></rect><path d="M9 4v16"></path></svg></button>
     <span class="wordmark">mini nvr</span>
     <span class="host-pill" id="host">—</span>
-    <span class="ver-tag" id="releaseVersion">3.4.0</span>
+    <span class="ver-tag" id="releaseVersion">3.4.1</span>
   </div>
   <div class="headstatus">
     <div class="ui-swatches" id="uiSwatches" role="group" aria-label="Màu nhấn"><button type="button" class="swatch-btn" data-accent-choice="mono" aria-pressed="true" aria-label="Đơn sắc" title="Đơn sắc"><span class="swatch-dot" data-dot="mono"></span></button><button type="button" class="swatch-btn" data-accent-choice="blue" aria-pressed="false" aria-label="Xanh" title="Xanh"><span class="swatch-dot" data-dot="blue"></span></button><button type="button" class="swatch-btn" data-accent-choice="amber" aria-pressed="false" aria-label="Hổ phách" title="Hổ phách"><span class="swatch-dot" data-dot="amber"></span></button></div>
@@ -356,7 +356,8 @@
         <div id="hostDetails"></div>
       </div>
       <div class="panel service-panel system-overview">
-        <div class="service-row"><div><strong id="serviceBackendHeading" tabindex="-1">Mini NVR Backend</strong> <span id="serviceBackendVersion" class="ver-tag">—</span><p class="muted">API, Event Engine, Playback, Sao lưu</p></div><span class="pill" id="serviceBackendState">—</span><button id="restartBackend" class="service-restart" type="button" disabled>Khởi động lại Backend</button></div>
+        <div class="service-row"><div><strong id="serviceBackendHeading" tabindex="-1">Mini NVR Backend</strong> <span id="serviceBackendVersion" class="ver-tag">—</span><p class="muted">API, Event Engine, Playback, Sao lưu</p></div><span class="pill" id="serviceBackendState">—</span><div class="service-actions"><button id="checkNewVersion" type="button">Kiểm tra phiên bản mới</button><button id="restartBackend" class="service-restart" type="button" disabled>Khởi động lại Backend</button></div></div>
+        <p id="versionCheckResult" class="muted version-check-result" role="status" hidden></p>
         <div class="service-row"><div><strong id="serviceMtxHeading" tabindex="-1">MediaMTX</strong> <span id="serviceMtxVersion" class="ver-tag">—</span><p class="muted">RTSP, Live View, Recording · không ảnh hưởng khi nâng cấp UI</p></div><span class="pill" id="serviceMtxState">—</span><button id="restartMediaMTX" class="service-restart" type="button" disabled>Khởi động lại MediaMTX</button></div>
         <div class="service-result" role="status" aria-live="polite" id="serviceJobStatus">Đang kiểm tra trạng thái bảo trì…</div>
         <p id="serviceBlockReason" class="service-block-reason warning" role="status" hidden></p>
@@ -398,7 +399,7 @@
       </button>
     </section>
 
-    <footer class="sr-only"><span class="pill" id="apiState">Đang kết nối</span> · Mini NVR <span id="footerVersion">3.4.0</span> · Recording Engine 2.7.3.1 · GMT+7 · LAN/VPN only</footer>
+    <footer class="sr-only"><span class="pill" id="apiState">Đang kết nối</span> · Mini NVR <span id="footerVersion">3.4.1</span> · Recording Engine 2.7.3.1 · GMT+7 · LAN/VPN only</footer>
   </main>
 </div>
 

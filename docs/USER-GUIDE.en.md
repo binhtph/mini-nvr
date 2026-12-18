@@ -67,6 +67,8 @@ Add **Generic Camera** in HA using the Viewer account on the direct listener. Us
 <a id="system"></a>
 ## System
 
+- In **System → Overview → Mini NVR Backend**, select **Check new version** for the latest stable release. Admins can use **Check and unlock** for unverified maintenance jobs. Unlocking verifies services before closing the job without restarting them.
+
 - **Overview** shows backend and MediaMTX versions. Filter **Logs** by service, interval and severity. Redact URLs and private data before sharing. Run **Diagnostics → Quick** for storage and services. Restarting MediaMTX interrupts viewing and recording.
 - **General Settings** controls appearance, aspect ratio, Live defaults, passwords and 30/60/90-minute Admin idle timeout or no idle locking. Sessions still expire after 8 hours. Sign out when finished. HA manages Ingress viewing access.
 - Use **Configuration backup** to export with encryption because the file includes camera and integration credentials. On the new host install and prepare storage first, export current settings then import. Review skipped items, mounts, OAuth, MQTT, separate Admin/Viewer access and a test clip. Video is excluded. Restore the previous export to undo.

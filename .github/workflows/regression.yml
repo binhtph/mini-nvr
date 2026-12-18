@@ -79,6 +79,11 @@ jobs:
           - initial: v330
             ref: a91e5ccafac7b66499adf86a295bb2c46a2921d6
             runner: ubuntu-24.04-arm
+          - initial: v340
+            ref: dd7c83ac7da12606cee136060131f8bb0293a837
+          - initial: v340
+            ref: dd7c83ac7da12606cee136060131f8bb0293a837
+            runner: ubuntu-24.04-arm
           - initial: candidate
     steps:
       - uses: actions/checkout@v4

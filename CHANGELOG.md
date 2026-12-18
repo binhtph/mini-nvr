@@ -1,5 +1,12 @@
 # Mini NVR
 
+## 3.4.1
+
+- Tự đóng tác vụ bảo trì cũ sau reboot khi đã xác minh tiến trình bảo trì kết thúc, dịch vụ và ổ ghi sẵn sàng. Admin có thể dùng Kiểm tra để mở khóa trên cả ba nền tảng.
+- Thử lại khi đọc trạng thái thất bại. Chỉ báo Backend offline sau ba lần lỗi liên tiếp, gộp cảnh báo và xóa khi phục hồi.
+- Thêm Kiểm tra phiên bản mới / Check new version trong Hệ thống, dùng bộ kiểm tra bản phát hành hiện có với giới hạn truy vấn.
+- Sửa bản dịch tiếng Anh ở kết quả kiểm tra stream không có âm thanh.
+
 ## 3.4.0
 
 - Standalone tự nâng image MediaMTX do bộ cài quản lý lên 1.22.1. Kiểm tra mount, cấu hình, phiên bản và API. Giữ override WebRTC, khôi phục Compose khi đổi image thất bại. Việc đổi image sẽ ngắt Live và ghi hình trong thời gian ngắn.

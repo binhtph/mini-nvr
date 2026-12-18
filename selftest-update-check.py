@@ -93,6 +93,38 @@ def run():
     assert snap['status'] == 'unavailable' and snap['updateAvailable'] is False
     assert rl_checker._next_check == 1250.0
 
+    # Single background worker, immediate manual request, coalescing and backoff.
+    entered = threading.Event()
+    release = threading.Event()
+    manual_calls = []
+    def manual_fetcher(url, headers, timeout):
+        manual_calls.append(url)
+        entered.set()
+        assert release.wait(5)
+        return 200, {}, json.dumps(releases).encode()
+    manual = UpdateChecker('2.9.11', 'standalone', fetcher=manual_fetcher)
+    thread = threading.Thread(target=manual.serve, kwargs={'initial_delay':60})
+    thread.start()
+    try:
+        assert manual.request_check()['checking'] and entered.wait(5)
+        for _ in range(5):
+            assert manual.request_check()['checking']
+        release.set()
+        deadline=time.monotonic()+5
+        while manual.snapshot()['checking'] and time.monotonic()<deadline: time.sleep(.02)
+        assert manual.snapshot()['lastCheckOK'] is True and not manual.snapshot()['checking']
+        assert manual.request_check()['retryAfter'] > 0
+        assert manual_calls==[RELEASES_API]
+    finally:
+        release.set()
+        manual.stop()
+        thread.join(5)
+    assert not thread.is_alive()
+    backoff=UpdateChecker('2.9.11','docker',fetcher=rate_limited)
+    backoff.check_once()
+    response=backoff.request_check()
+    assert not response['checking'] and response['retryAfter']>=1199 and response['lastCheckOK'] is False
+
     # snapshot() never invokes fetcher.
     before = len(calls)
     _ = ha_checker.snapshot()

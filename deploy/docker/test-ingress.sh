@@ -11,7 +11,7 @@ import json, secrets, sys, time
 from pathlib import Path
 root=Path(sys.argv[1])
 (root/'options.json').write_text(json.dumps({'admin_password':secrets.token_hex(2)}))
-stamp=time.time()-300
+stamp=time.time()
 (root/'config/web-service-job.json').write_text(json.dumps(
     dict(id=secrets.token_hex(12),target='mediamtx',state='unknown',created=stamp,updated=stamp)))
 (root/'config/cameras.json').write_text(json.dumps({'cam01':{'label':'Fixture','sd':'rtsp://127.0.0.1:8554/fixture','mode':'OFF'}}))
@@ -50,7 +50,7 @@ from server import (SERVICE_JOB_COOLDOWN, acknowledge_app_maintenance, app_servi
 
 cfg=json.loads(Path('/data/config/mini-nvr.json').read_text())
 assert app_service_pid('mediamtx') == 0
-stamp=time.time()-300
+stamp=time.time()
 old_id=secrets.token_hex(12)
 atomic_json(service_job_path(cfg), dict(id=old_id,target='mediamtx',state='unknown',created=stamp,updated=stamp))
 closed=acknowledge_app_maintenance(cfg, {'id':old_id,'confirm':'ACKNOWLEDGE MAINTENANCE'})

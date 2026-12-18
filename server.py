@@ -193,9 +193,22 @@ def app_service_pid(target):
     return int(pid)
 
 
-def acknowledge_app_maintenance(cfg, data):
-    if RUNTIME != 'homeassistant':
-        raise Problem('Chức năng này dành cho Home Assistant App.', 404)
+def maintenance_worker_idle(job):
+    if RUNTIME != 'standalone':
+        return app_service_pid('maintenance') == 0
+    ident = job.get('id')
+    if not isinstance(ident, str) or not re.fullmatch(r'[a-f0-9]{24}', ident):
+        return False
+    for suffix in ('.timer', '.service'):
+        state = service_cmd(['/usr/bin/systemctl', 'show',
+                             'mini-nvr-web-maintenance-' + ident + suffix,
+                             '-p', 'ActiveState', '--value'])
+        if state not in ('inactive', 'failed'):
+            return False
+    return True
+
+
+def acknowledge_app_maintenance(cfg, data, *, automatic=False):
     if data.get('confirm') != 'ACKNOWLEDGE MAINTENANCE':
         raise Problem('Cần xác nhận kiểm tra lại tác vụ bảo trì.')
     with _service_job_lock, open(SERVICE_MAINT_LOCK, 'a') as lock:
@@ -208,23 +221,55 @@ def acknowledge_app_maintenance(cfg, data):
         if job.get('state') != 'unknown' or not job.get('id') or job['id'] != data.get('id') or target not in SERVICE_TARGETS:
             raise Problem('Tác vụ bảo trì đã thay đổi; tải lại trạng thái.', 409)
         try:
-            if app_service_pid('maintenance'):
+            if not maintenance_worker_idle(job):
                 raise Problem('Đang có tác vụ bảo trì.', 409)
-            target_pid = app_service_pid(target)
-        except (OSError, subprocess.SubprocessError):
-            raise Problem('Chưa đọc được trạng thái dịch vụ trong App.', 503) from None
-        # A stopped MediaMTX can be started after closing the old job, provided
-        # the mount and backend are healthy. Closing the job starts no service.
-        if target_pid:
-            ready = service_health(cfg, target)
-        else:
-            ready = target == 'mediamtx' and storage_safe(cfg) and service_health(cfg, 'backend')
+            if RUNTIME == 'standalone':
+                if not service_unit_identity(cfg) or service_cmd(['/usr/bin/systemctl','is-active','mini-nvr.service']) != 'active':
+                    raise Problem('Dịch vụ chưa sẵn sàng. Kiểm tra Storage Guard và log dịch vụ.', 409)
+                inspected = service_inspect_mtx(cfg)
+                writable = not (os.statvfs(cfg['recordings']).f_flag & os.ST_RDONLY)
+                if inspected['State']['Running']:
+                    ready = writable and service_health(cfg, 'mediamtx')
+                else:
+                    ready = (not automatic and target == 'mediamtx' and writable
+                             and inspected['State'].get('Status') in ('exited', 'created')
+                             and inspected['State'].get('Pid') == 0 and service_health(cfg, 'backend'))
+            else:
+                target_pid = app_service_pid(target)
+                if automatic:
+                    ready = bool(target_pid and app_service_pid('mediamtx') and service_health(cfg, 'mediamtx'))
+                elif target_pid:
+                    ready = service_health(cfg, target)
+                else:
+                    # An operator can close the old job before starting a stopped
+                    # MediaMTX if the backend and recording mount are safe.
+                    ready = target == 'mediamtx' and storage_safe(cfg) and service_health(cfg, 'backend')
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+            raise Problem('Chưa đọc được trạng thái dịch vụ.', 503) from None
         if not ready:
-            raise Problem('Dịch vụ chưa sẵn sàng. Kiểm tra Storage Guard và log App.', 409)
+            raise Problem('Dịch vụ chưa sẵn sàng. Kiểm tra Storage Guard và log dịch vụ.', 409)
         job.update(state='acknowledged', updated=time.time(),
                    message='Đã kiểm tra dịch vụ hiện tại và đóng tác vụ chưa xác định.')
         atomic_json(service_job_path(cfg), job)
         return job
+
+
+def recover_maintenance_after_boot(cfg):
+    """Close a verified stale job after host reboot, without restarting anything."""
+    try:
+        job = service_job(cfg)
+        if job.get('state') != 'unknown':
+            return
+        boot = next(int(line.split()[1]) for line in Path('/proc/stat').read_text().splitlines()
+                    if line.startswith('btime '))
+        if not (0 < job.get('created', 0) < boot and 0 < job.get('updated', 0) < boot):
+            return
+        acknowledge_app_maintenance(cfg, {'id': job['id'], 'confirm': 'ACKNOWLEDGE MAINTENANCE'},
+                                    automatic=True)
+        print('Closed stale maintenance job after host reboot.', flush=True)
+    except (Problem, OSError, ValueError, TypeError, KeyError, StopIteration, subprocess.SubprocessError):
+        # Startup may still be reconciling paths. The next worker cycle retries.
+        pass
 
 
 def service_inspect_mtx(cfg,verify_bound=True):
@@ -2235,6 +2280,7 @@ class NVR:
                     for c,m in modes.items():
                         if c not in self.registry: self.apply_mode(c,self.events.desired(c,m))
                 if modes: self.last_mode='OK — managed modes synchronized'
+                recover_maintenance_after_boot(self.cfg)
             except Exception as e: self.last_mode=str(e) if isinstance(e,Problem) else 'Mode reconcile error'
             time.sleep(30)
 
@@ -2480,6 +2526,7 @@ class Handler(BaseHTTPRequestHandler):
                 ready=self.n.storage_ok()
                 return self.send_data({'ready':ready,'storageOK':ready},status=200 if ready else 503)
             if p=='/nvr/status': return self.send_data(self.n.status())
+            if p=='/nvr/system/version': return self.send_data(self.n.updater.snapshot())
             if p=='/nvr/system/services':
                 job = service_job(self.n.cfg)
                 try:
@@ -2493,7 +2540,7 @@ class Handler(BaseHTTPRequestHandler):
                     'backendVersion': self.n.backend_version if self.n.backend_version != '0.0.0' else None,
                     'mediamtxVersion': version if isinstance(version, str) and re.fullmatch(r'v?[0-9][0-9A-Za-z.+-]{0,63}', version) else None,
                 }
-                if RUNTIME == 'homeassistant' and job.get('state') == 'unknown':
+                if job.get('state') == 'unknown':
                     status['canAcknowledge'] = True
                 return self.send_data(status)
             if p=='/nvr/gallery/settings': return self.send_data(self.n.gallery.settings())
@@ -2634,6 +2681,7 @@ class Handler(BaseHTTPRequestHandler):
             if p=='/nvr/cameras/reconnect':
                 if not self.n.admin_session(self.admin_cookie(),True): raise Problem('Cần đăng nhập Admin để reconnect stream.',403)
                 return self.send_data(self.n.reconnect_stream(data))
+            if p=='/nvr/system/version': return self.send_data(self.n.updater.request_check())
             if p=='/nvr/system/maintenance/acknowledge':
                 if not self.n.admin_session(self.admin_cookie(), True):
                     raise Problem('Cần đăng nhập Admin để kiểm tra lại tác vụ bảo trì.', 403)

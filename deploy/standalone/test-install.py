@@ -238,7 +238,7 @@ def exercise_snapshots(runtime):
 if __name__ == "__main__":
     candidate = Path(__file__).resolve().parents[2]
     mode = sys.argv[1]
-    if os.geteuid() != 0 or mode not in {"candidate", "v330", "v323", "v322", "v315", "v314", "v312", "v311", "baseline", "beta3", "v291", "v294", "v295", "v296", "v297", "v298", "v299", "v2910", "v29101", "v29102", "v2911", "v2912", "v300", "v301", "v302", "v303", "v304", "v305", "v3051", "v3052"}:
+    if os.geteuid() != 0 or mode not in {"candidate", "v340", "v330", "v323", "v322", "v315", "v314", "v312", "v311", "baseline", "beta3", "v291", "v294", "v295", "v296", "v297", "v298", "v299", "v2910", "v29101", "v29102", "v2911", "v2912", "v300", "v301", "v302", "v303", "v304", "v305", "v3051", "v3052"}:
         sys.exit("Requires root on a disposable VM and a candidate or configured baseline argument")
     initial = candidate if mode == "candidate" else candidate / "baseline"
     runtime = Path(tempfile.mkdtemp(prefix="mini-nvr-install-", dir="/opt")) / "runtime"
@@ -335,13 +335,29 @@ if __name__ == "__main__":
                 health()
         original_version = running_mediamtx()
         discovery = runtime / "config/mqtt-discovery.json"
-        mqtt_baselines = {"v330", "v323", "v322", "v315", "v314", "v312", "v311", "v294", "v295", "v296", "v297", "v298", "v299", "v2910", "v29101", "v29102", "v2911", "v2912", "v300", "v301", "v302", "v303", "v304", "v305", "v3051", "v3052"}
+        mqtt_baselines = {"v340", "v330", "v323", "v322", "v315", "v314", "v312", "v311", "v294", "v295", "v296", "v297", "v298", "v299", "v2910", "v29101", "v29102", "v2911", "v2912", "v300", "v301", "v302", "v303", "v304", "v305", "v3051", "v3052"}
         if mode in mqtt_baselines:
             discovery.write_text(json.dumps({"enabled":False, "host":"broker.example.invalid",
                                              "port":1883, "tls":False, "id":secrets.token_hex(16)}))
             old_discovery = discovery.read_bytes()
+        if mode == "v340":
+            boot = next(int(line.split()[1]) for line in Path('/proc/stat').read_text().splitlines()
+                        if line.startswith('btime '))
+            job_file = runtime / "config/web-service-job.json"
+            job_file.write_text(json.dumps(dict(id=secrets.token_hex(12), target='mediamtx',
+                                  state='unknown', created=boot-120, updated=boot-60)))
+            before = subprocess.check_output(["docker", "inspect", "-f", "{{.State.StartedAt}}", "mediamtx"])
         subprocess.run(["bash", candidate / "install.sh", "--project-dir", runtime], check=True)
         verify(runtime, candidate)
+        if mode == "v340":
+            for _ in range(45):
+                if json.loads(job_file.read_text())['state'] == 'acknowledged':
+                    break
+                time.sleep(1)
+            else:
+                raise AssertionError("Pre-boot maintenance job remained locked")
+            assert subprocess.check_output(["docker", "inspect", "-f", "{{.State.StartedAt}}", "mediamtx"]) == before
+            print("PASS upgrade closes verified pre-boot job using real systemd, Docker and API")
         assert persisted(runtime) == expected
         assert running_mediamtx() == "v1.22.1"
         if mode == "v330":

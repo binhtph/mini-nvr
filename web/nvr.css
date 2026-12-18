@@ -1960,6 +1960,8 @@ button.event-source-main:hover:not(:disabled) { background: var(--surface-2); }
 }
 .service-row:last-of-type { border-bottom: 0; }
 .service-row p { margin: 2px 0 0; font-size: 12px; }
+.service-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.version-check-result { margin: 6px 0 12px; font-size: 12px; }
 .service-result { margin: 0 0 14px; padding: 10px 12px; background: var(--surface-2); border-radius: 6px; overflow-wrap: anywhere; font-size: 12px; color: var(--muted); }
 .service-result[data-state="failed"], .service-result[data-state="unknown"] { color: var(--warn); background: var(--warn-bg); }
 .service-block-reason { margin: 0 0 14px; }
@@ -2216,7 +2218,7 @@ dialog .dangerpanel { padding: 0; }
   .form-row { grid-template-columns: 1fr; gap: 8px; }
   th, td { padding: 10px 10px; }
   .service-row { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
-  .service-row .service-restart { grid-column: 1 / -1; justify-self: start; }
+  .service-row .service-restart, .service-row .service-actions { grid-column: 1 / -1; justify-self: start; justify-content: flex-start; }
 
   .mobile-stats,
   .nav-collapsed .mobile-stats {
