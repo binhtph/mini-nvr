@@ -90,11 +90,11 @@ with tempfile.TemporaryDirectory() as tmp:
         assert req('system/maintenance/acknowledge',ack)[0]==403
         assert req('system/maintenance/acknowledge',ack,cookie,csrf=False)[0]==403
         assert req('system/services')[1]['canAcknowledge']
-        with patch.object(server,'SERVICE_MAINT_LOCK',str(d/'maint.lock')),patch.object(server,'service_cmd',return_value='active'):
+        with patch.object(server,'SERVICE_MAINT_LOCK',str(d/'maint.lock')),patch.object(server,'service_cmd',return_value=f'mini-nvr-web-maintenance-{j["id"]}.timer loaded active waiting'):
             assert req('system/maintenance/acknowledge',ack,cookie)[0]==409
         def check_cmd(args,timeout=8):
             assert 'restart' not in args and 'start' not in args
-            return 'inactive' if args[1]=='show' else 'active'
+            return '' if args[1]=='list-units' else 'active'
         with patch.object(server,'SERVICE_MAINT_LOCK',str(d/'maint.lock')),patch.object(server,'service_cmd',check_cmd),patch.object(server,'service_unit_identity',return_value='current'),patch.object(server,'service_inspect_mtx',return_value=new),patch.object(server,'service_health',return_value=False):
             assert req('system/maintenance/acknowledge',ack,cookie)[0]==409
         with patch.object(server,'SERVICE_MAINT_LOCK',str(d/'maint.lock')),patch.object(server,'service_cmd',check_cmd),patch.object(server,'service_unit_identity',return_value='current'),patch.object(server,'service_inspect_mtx',return_value=new),patch.object(server,'service_health',return_value=True):

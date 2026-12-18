@@ -355,6 +355,9 @@ if __name__ == "__main__":
                     break
                 time.sleep(1)
             else:
+                subprocess.run(["systemctl", "list-units", "--all", "--plain", "--no-legend",
+                                "mini-nvr-web-maintenance-*"], check=False)
+                print("Maintenance state:", json.loads(job_file.read_text())['state'])
                 raise AssertionError("Pre-boot maintenance job remained locked")
             assert subprocess.check_output(["docker", "inspect", "-f", "{{.State.StartedAt}}", "mediamtx"]) == before
             print("PASS upgrade closes verified pre-boot job using real systemd, Docker and API")

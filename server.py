@@ -199,11 +199,14 @@ def maintenance_worker_idle(job):
     ident = job.get('id')
     if not isinstance(ident, str) or not re.fullmatch(r'[a-f0-9]{24}', ident):
         return False
-    for suffix in ('.timer', '.service'):
-        state = service_cmd(['/usr/bin/systemctl', 'show',
-                             'mini-nvr-web-maintenance-' + ident + suffix,
-                             '-p', 'ActiveState', '--value'])
-        if state not in ('inactive', 'failed'):
+    names = ['mini-nvr-web-maintenance-' + ident + suffix for suffix in ('.timer', '.service')]
+    # Collected transient units may no longer exist. Listing loaded units
+    # distinguishes that case from a failed D-Bus/systemctl request.
+    units = service_cmd(['/usr/bin/systemctl', 'list-units', '--all', '--plain',
+                         '--no-legend', '--no-pager', *names])
+    for line in units.splitlines():
+        fields = line.split()
+        if len(fields) < 4 or fields[0] not in names or fields[2] not in ('inactive', 'failed'):
             return False
     return True
 
@@ -226,7 +229,10 @@ def acknowledge_app_maintenance(cfg, data, *, automatic=False):
             if RUNTIME == 'standalone':
                 if not service_unit_identity(cfg) or service_cmd(['/usr/bin/systemctl','is-active','mini-nvr.service']) != 'active':
                     raise Problem('Dịch vụ chưa sẵn sàng. Kiểm tra Storage Guard và log dịch vụ.', 409)
-                inspected = service_inspect_mtx(cfg)
+                # The sandboxed backend cannot reliably read /proc/PID/root.
+                # Like reconnect_stream, closing a job never changes a bind.
+                # The independent root Storage Guard verifies the live bind.
+                inspected = service_inspect_mtx(cfg, verify_bound=False)
                 writable = not (os.statvfs(cfg['recordings']).f_flag & os.ST_RDONLY)
                 if inspected['State']['Running']:
                     ready = writable and service_health(cfg, 'mediamtx')
