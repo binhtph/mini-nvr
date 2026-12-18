@@ -1,4 +1,4 @@
-# Mini NVR 3.4.0 · Cài đặt và bảo trì
+# Mini NVR 3.4.1 · Cài đặt và bảo trì
 
 [README](../README.md) · [Sử dụng](USER-GUIDE.vi.md) · [Scripts](SCRIPTS.md)
 
@@ -55,7 +55,7 @@ df -h / /mnt/nvr
 Dùng thư mục mới cho mỗi phiên bản. Chỉ chạy tiếp khi SHA-256 báo OK. Nếu cần chọn phiên bản bằng script, dùng Git thay cho ZIP.
 
 ```bash
-V=3.4.0
+V=3.4.1
 mkdir -p "$HOME/nvr-src/$V" && cd "$HOME/nvr-src/$V"
 URL="https://github.com/binhtph/mini-nvr/releases/download/v$V"
 curl -fSLO "$URL/mini-nvr-$V.zip" &&
@@ -65,7 +65,7 @@ unzip -q "mini-nvr-$V.zip" && cd mini-nvr && cat VERSION
 ```
 
 ```bash
-git clone --branch v3.4.0 https://github.com/binhtph/mini-nvr.git mini-nvr-src
+git clone --branch v3.4.1 https://github.com/binhtph/mini-nvr.git mini-nvr-src
 cd mini-nvr-src
 ```
 
@@ -94,7 +94,7 @@ mountpoint -q /mnt/nvr && sudo bash ./fresh-install.sh --project-dir "$RT"
 2. Sau xác nhận, bộ cài bổ sung các gói thiếu cho cron, HTTPS, mật khẩu, FFmpeg, Paho MQTT, WebSocket, mã hóa, sao chép và thư viện sao lưu. Đặt mật khẩu `viewer` và Admin riêng. Viewer trống cho phép mọi người truy cập được cổng web xem camera.
 3. Mở `http://HOST:8088`, đăng nhập `viewer` rồi chọn biểu tượng người dùng để đăng nhập Admin. WebRTC tùy chọn, xem [lệnh LAN/VPN](SCRIPTS.md). Thử [clip đầu tiên](#check).
 
-### Sao lưu, nâng cấp từ 3.3.0 và rollback
+### Sao lưu, nâng cấp từ 3.4.0 và rollback
 
 Đặt lại `RT` theo thư mục đang chạy. Dùng đúng mount thực tế. Lưu bản sao mã hóa ngoài runtime, giữ mật khẩu ở nơi khác. Đảm bảo API hoạt động rồi chạy từ source mới. Không chạy FRESH lần hai.
 
@@ -152,7 +152,7 @@ EOF
 cat > "$D/image.yaml" <<'EOF'
 services:
   nvr:
-    image: ghcr.io/binhtph/mini-nvr:3.4.0
+    image: ghcr.io/binhtph/mini-nvr:3.4.1
 EOF
 ```
 
@@ -181,7 +181,7 @@ dc stop &&
 sudo docker run --rm -v mini-nvr_config:/data:ro alpine:3.22 tar -C /data -czf - . > "$D/config-$(date +%s).tgz"
 ```
 
-2. Kiểm tra `tar -tzf FILE.tgz >/dev/null`, giữ file image cũ và đổi tag trong `image.yaml` thành `3.4.0`. Chạy lại `dc pull nvr` rồi `mountpoint -q /mnt/nvr && dc up -d --no-build`. Kiểm tra camera cũ và clip mới.
+2. Kiểm tra `tar -tzf FILE.tgz >/dev/null`, giữ file image cũ và đổi tag trong `image.yaml` thành `3.4.1`. Chạy lại `dc pull nvr` rồi `mountpoint -q /mnt/nvr && dc up -d --no-build`. Kiểm tra camera cũ và clip mới.
 3. Rollback bằng tag cũ và cấu hình cùng thời điểm. Khi cần phục hồi dữ liệu, dừng container, giải nén vào volume mới chưa dùng, tạo file override dưới đây. Thay `FILE.tgz` và kiểm tra kho ghi trước khi bật. Giữ override cho các lần sau.
 
 ```bash

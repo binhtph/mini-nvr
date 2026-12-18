@@ -1,20 +1,12 @@
 # Kiểm thử Mini NVR
 
-## v3.4.0
+## v3.4.1
 
-Baseline v3.3.0 (`a91e5cc`). Yêu cầu hồi quy gồm nâng MediaMTX 1.21.4 lên 1.22.1, giữ override và kho ghi, cài lại không ngắt luồng khi đã đúng phiên bản, rollback khi API lỗi, phân biệt Docker đang khởi động với bind sai, phục hồi có giới hạn và tôn trọng Storage Guard.
+Baseline v3.4.0 (dd7c83a). Kỳ vọng: tự đóng tác vụ trước reboot khi xác minh đủ điều kiện, Admin mở khóa tác vụ unknown, giữ nguyên khóa khi job đang chạy hoặc dịch vụ chưa sẵn sàng; không restart hay đổi mode trong lúc mở khóa. JSON lỗi tạm thời không làm mất Live, chỉ có một cảnh báo offline sau ba lỗi và tự xóa khi phục hồi. Kiểm tra phiên bản theo yêu cầu dùng worker hiện có, chống trùng và tôn trọng backoff, đúng VI/EN. Giữ nguyên MediaMTX 1.22.1.
 
-| Môi trường | Kiểm tra | Kết quả |
-|---|---|---|
-| Windows, Python 3.14 | Cú pháp Python, selftest-mediamtx.py với fcntl và statvfs giả lập, Docker và API mock | PASS |
-| Chrome, Windows | Mở Camera & Ghi hình với 10 camera mô phỏng, chụp ảnh README | PASS |
-| Ubuntu Standalone | Cài mới, nâng từ 3.3.0, lỗi readiness, rollback | [CI theo commit](https://github.com/binhtph/mini-nvr/actions/workflows/regression.yml) |
-| Docker và App | Build, upgrade, smoke | [CI theo commit](https://github.com/binhtph/mini-nvr/actions/workflows/build-images.yml) |
-| HAOS Supervisor | Ingress, ghi hình, backup, restore | Xem workflow phát hành theo tag |
-| Phần cứng | Kernel kẹt lock_sock, HAOS ARM64 và máy production | NOT RUN |
+- Windows Chrome và Edge: PASS selftest-ui-v281.py (fixture JSON lỗi, cảnh báo và phục hồi, VI/EN, nút phiên bản, bảo trì). Python selftest-update-check.py PASS với GitHub mock.
+- Regression: selftest-v281.py, selftest-ui-v281.py, selftest-update-check.py; bài Standalone v340 mô phỏng dấu thời gian job trước boot với systemd và MediaMTX thật. [CI](https://github.com/binhtph/mini-nvr/actions/workflows/regression.yml).
+- Nâng cấp và rollback từ v3.4.0: Standalone AMD64/ARM64, Docker và HAOS AMD64 Supervisor. [Build](https://github.com/binhtph/mini-nvr/actions/workflows/build-images.yml) · [Release](https://github.com/binhtph/mini-nvr/actions/workflows/release.yml).
+- Production và HAOS ARM64 Supervisor: NOT RUN cho bản vá.
 
-Lệnh tái hiện trong [quy trình kiểm thử](docs/RELEASE-PROCESS.md). Kết quả CI chỉ có giá trị cho commit đã chạy. [Biên bản các bản đến 3.3.0](https://github.com/binhtph/mini-nvr/blob/v3.3.0/TEST-RESULTS.md)
-
-Bài cài mới dùng container thật và mô phỏng riêng trạng thái systemd activating → active, kiểm tra Storage Guard hoàn tất và StartedAt giữ nguyên. Đây không phải phép thử reboot phần cứng.
-
-Kiểm tra tài liệu và gói trên Windows với Git Bash và Python. PASS cho liên kết Markdown nội bộ, cú pháp các khối lệnh Bash, script shell và UI-SHA256SUMS. Các lệnh quản trị trong hướng dẫn chỉ được kiểm tra cú pháp.
+[Lịch sử v3.4.0](https://github.com/binhtph/mini-nvr/releases/tag/v3.4.0). Kết quả nghiệm thu gắn với SHA của bản phát hành.

@@ -133,6 +133,10 @@ class UpdateChecker:
         self._last_version_sync = time.monotonic()
         self._lock = threading.Lock()
         self._stop = threading.Event()
+        self._wake = threading.Event()
+        self._requested = False
+        self._checking = False
+        self._manual_after = 0.0
         self._etag = None
         self._failures = 0
         self._next_check = 0.0
@@ -146,6 +150,7 @@ class UpdateChecker:
             'catalogVersion': None,
             'catalogReady': None,
             'checkedAt': None,
+            'lastCheckOK': None,
         }
 
     def _sync_current_version_locked(self, *, force=False):
@@ -174,10 +179,27 @@ class UpdateChecker:
     def snapshot(self):
         with self._lock:
             self._sync_current_version_locked()
-            return dict(self._state)
+            return self._snapshot_locked()
+
+    def _snapshot_locked(self):
+        now = time.monotonic()
+        return dict(self._state, checking=self._checking or self._requested,
+                    retryAfter=max(0, int(max(self._manual_after,
+                                               self._next_check if self._failures else 0) - now + 0.999)))
+
+    def request_check(self):
+        """Wake the existing worker; coalesce requests and honor rate-limit backoff."""
+        with self._lock:
+            now = time.monotonic()
+            if not self._checking and not self._requested and now >= self._manual_after and (
+                    not self._failures or now >= self._next_check):
+                self._requested = True
+                self._wake.set()
+            return self._snapshot_locked()
 
     def stop(self):
         self._stop.set()
+        self._wake.set()
 
     def _rate_limit_delay(self, headers, now_wall):
         lowered = {str(k).lower(): str(v).strip() for k, v in (headers or {}).items()}
@@ -260,6 +282,8 @@ class UpdateChecker:
                 else:
                     delay = self._cache_ttl
                 self._state['checkedAt'] = wall
+                self._state['lastCheckOK'] = True
+                self._state['status'] = 'update-available' if self._state['updateAvailable'] else 'up-to-date'
                 self._next_check = mono + delay
                 return dict(self._state)
 
@@ -305,6 +329,7 @@ class UpdateChecker:
                 'catalogVersion': cat_ver if newer else None,
                 'catalogReady': cat_ready if newer else None,
                 'checkedAt': wall,
+                'lastCheckOK': True,
             })
             delay = 1800 if (newer and self.platform == 'homeassistant' and not cat_ready) else self._cache_ttl
             self._next_check = mono + delay
@@ -315,6 +340,7 @@ class UpdateChecker:
             idx = min(self._failures, len(BACKOFF_SECONDS) - 1)
             delay = explicit_delay if explicit_delay is not None else BACKOFF_SECONDS[idx]
             self._failures += 1
+            self._state.update(lastCheckOK=False, checkedAt=wall)
             self._next_check = mono + delay
             if not self._state['updateAvailable']:
                 self._state.update({
@@ -326,12 +352,24 @@ class UpdateChecker:
             return dict(self._state)
 
     def serve(self, initial_delay=3.0):
-        if initial_delay > 0 and self._stop.wait(initial_delay):
-            return
+        self._wake.wait(max(0, initial_delay))
         while not self._stop.is_set():
-            now = time.monotonic()
-            if now >= self._next_check:
-                self.check_once(now_monotonic=now)
-            wait_for = max(5.0, self._next_check - time.monotonic())
-            if self._stop.wait(wait_for):
-                return
+            with self._lock:
+                self._wake.clear()
+                now = time.monotonic()
+                due = self._requested or now >= self._next_check
+                if due:
+                    self._requested = False
+                    self._checking = True
+                wait_for = max(0, self._next_check - now)
+            if due:
+                try:
+                    self.check_once(now_monotonic=now)
+                except Exception:
+                    self._record_error(now, time.time(), None)
+                finally:
+                    with self._lock:
+                        self._checking = False
+                        self._manual_after = time.monotonic() + 60
+                continue
+            self._wake.wait(wait_for)

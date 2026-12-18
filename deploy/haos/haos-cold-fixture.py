@@ -222,7 +222,7 @@ elif mode == "maintenance":
     subprocess.run(["supervisorctl","-c","/opt/mini-nvr/supervisord.conf","stop","mediamtx"],
                    check=True, capture_output=True, timeout=30)
     assert mediamtx_stopped()
-    stamp = time.time() - 300
+    stamp = time.time()
     old_job = dict(id=secrets.token_hex(12),target="mediamtx",state="unknown",created=stamp,updated=stamp)
     job_file = Path(config["state"]) / "web-service-job.json"
     job_file.write_text(json.dumps(old_job))

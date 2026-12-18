@@ -67,6 +67,8 @@ Trong HA thêm **Generic Camera** bằng tài khoản Viewer trên cổng trực
 <a id="system"></a>
 ## Hệ thống
 
+- Trong **Hệ thống → Tổng quan → Mini NVR Backend**, chọn **Kiểm tra phiên bản mới** để đọc bản stable mới nhất. Khi tác vụ bảo trì cũ chưa rõ kết quả, Admin dùng **Kiểm tra để mở khóa**. Hệ thống đóng tác vụ sau khi kiểm tra dịch vụ, không khởi động lại.
+
 - **Tổng quan** hiển thị phiên bản backend và MediaMTX. Đọc **Nhật ký** theo nguồn, khoảng thời gian và mức lỗi. Che URL và thông tin riêng trước khi chia sẻ. Chạy **Chẩn đoán → Quick** để kiểm tra ổ và dịch vụ. Khởi động lại MediaMTX ngắt xem và ghi.
 - **Cài đặt chung** chỉnh giao diện, tỷ lệ hình, mặc định Live, mật khẩu và tự khóa Admin sau 30/60/90 phút hoặc không khóa do chờ. Phiên vẫn hết hạn sau 8 giờ. Đăng xuất sau khi dùng. Trên Ingress, HA quản lý quyền xem.
 - **Sao lưu cấu hình** → Xuất backup, dùng mật khẩu mã hóa vì tệp có thông tin đăng nhập camera và tích hợp. Trên máy mới, cài đặt và chuẩn bị ổ trước, xuất cấu hình hiện tại rồi Nhập backup. Xem các mục bỏ qua, kiểm tra lại mount, OAuth, MQTT, quyền Admin/Viewer riêng và clip thử. Không kèm video. Dùng bản xuất trước để hoàn tác.

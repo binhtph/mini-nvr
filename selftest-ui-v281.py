@@ -11,7 +11,15 @@ with sync_playwright() as p:
     html=Path('web/index.html').read_text().replace('<script defer src="/nvr.js"></script>','').replace('<link rel="stylesheet" href="/nvr.css">','')
     page.set_content(html);page.add_style_tag(content=Path('web/nvr.css').read_text());page.evaluate('''data=>{window.fixture=data;window.job={state:'idle'};window.calls=[];window.down=0;window.viewerEditable=true;window.viewerWrites=[];window.backupWrites=[];window.mtxVersion="v1.21.4";window.jobReads=0;window.session=false;window.loginAttempts=0;window.acknowledgements=0;window.rejectAction=false;window.fetch=async(url,opts={})=>{
         const reply=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json'}});
-        if(url==='/nvr/status')return reply(window.fixture);
+        if(url==='/nvr/status'){
+            if(window.truncatedStatus)return new Response('{"cameras":', {status:200});
+            return reply(window.fixture);
+        }
+        if(url==='/nvr/system/version'){
+            window.versionReads=(window.versionReads||0)+1;
+            return reply({checking:false,lastCheckOK:true,current:'3.4.1',latest:'3.4.1',updateAvailable:false,status:'up-to-date'});
+        }
+        if(url==='/nvr/cameras/test')return reply({video:{codec_name:'h264',width:640,height:360,r_frame_rate:'25/1'},audio:[]});
         if(url==='/nvr/auth/status')return reply({active:window.session});
         if(url==='/nvr/auth/login'){window.loginAttempts++;window.session=true;return reply({ok:true});}
         if(url==='/nvr/system/services'){if(window.down>0){window.down--;return reply({},502);}if(window.job.state==='queued'&&++window.jobReads>=2)window.job={...window.job,state:'succeeded',updated:Date.now()/1000-20,message:'Mock recovery confirmed'};return reply({...window.job,backendVersion:"3.1.7",mediamtxVersion:window.mtxVersion,viewerPasswordEditable:window.viewerEditable});}
@@ -54,6 +62,28 @@ with sync_playwright() as p:
     page.locator('button[data-tab="system"]').click()
     page.wait_for_function('!document.getElementById("restartBackend").disabled')
     assert page.locator('#serviceBackendVersion').inner_text()=='3.1.7'
+    page.locator('#checkNewVersion').click()
+    page.wait_for_function('window.versionReads===1 && !document.getElementById("checkNewVersion").disabled')
+    assert '3.4.1' in page.locator('#versionCheckResult').inner_text()
+    page.locator('#uiLanguage').click()
+    assert page.evaluate("uiTranslate('CAM01 HD: h264 · 640 × 360 · FPS 25/1 · SAR N/A · DAR N/A · Audio Không có track audio')").endswith('Audio No audio track')
+    assert page.locator('#checkNewVersion').inner_text()=='Check new version'
+    assert 'latest version' in page.locator('#versionCheckResult').inner_text()
+    page.locator('#uiLanguage').click()
+    page.evaluate("""async()=>{
+        clearTimeout(statusRefreshTimer);
+        window.truncatedStatus=true;
+        await refreshStatus();
+        if(state.status===null || uiAlerts.some(a=>a.key==='backend-offline'))throw Error('First transient failure marked offline');
+        await refreshStatus();
+        if(state.status===null)throw Error('Second transient failure marked offline');
+        await refreshStatus();
+        if(state.status!==null || uiAlerts.filter(a=>a.key==='backend-offline').length!==1 || uiAlerts.some(a=>a.key.startsWith('err:HTTP')))throw Error('Alert count');
+        window.truncatedStatus=false;
+        await refreshStatus();
+        if(!state.status || uiAlerts.some(a=>a.key==='backend-offline'))throw Error('Recovery did not clear alert');
+    }""")
+    print('PASS status JSON retry, single alert, recovery and VI/EN version check')
     assert page.locator('#serviceMtxVersion').inner_text()=='v1.21.4'
     page.evaluate('window.mtxVersion=null; refreshServiceJob()')
     page.wait_for_function('document.getElementById("serviceMtxVersion").textContent==="—"')

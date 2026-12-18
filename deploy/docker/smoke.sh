@@ -79,6 +79,28 @@ if len(sys.argv) > 2:
 ' "$@"
 }
 check_viewer
+docker exec -i --workdir /opt/mini-nvr "$name" python3 - <<'PY'
+import json, time, secrets
+from pathlib import Path
+from server import (acknowledge_app_maintenance, app_service_pid,
+                    atomic_json, service_job_path, recover_maintenance_after_boot)
+cfg=json.loads(Path('/data/config/mini-nvr.json').read_text())
+pid=app_service_pid('mediamtx')
+assert pid>0
+stamp=time.time()
+job=dict(id=secrets.token_hex(12),target='mediamtx',state='unknown',created=stamp,updated=stamp)
+atomic_json(service_job_path(cfg),job)
+closed=acknowledge_app_maintenance(cfg,dict(id=job['id'],confirm='ACKNOWLEDGE MAINTENANCE'))
+assert closed['state']=='acknowledged' and app_service_pid('mediamtx')==pid
+boot=next(int(line.split()[1]) for line in Path('/proc/stat').read_text().splitlines()
+          if line.startswith('btime '))
+job.update(created=boot-120,updated=boot-60)
+atomic_json(service_job_path(cfg),job)
+recover_maintenance_after_boot(cfg)
+assert json.loads(service_job_path(cfg).read_text())['state']=='acknowledged'
+assert app_service_pid('mediamtx')==pid
+print('PASS Docker closes unverified maintenance without restarting MediaMTX')
+PY
 fingerprint() {
   docker exec "$name" python3 -c 'import hashlib,json; from pathlib import Path; p=Path("/data/config"); print(hashlib.sha256(json.loads((p/"mini-nvr.json").read_text())["adminHash"].encode()+(p/"cameras.json").read_bytes()+(p/"settings.json").read_bytes()).hexdigest())'
 }

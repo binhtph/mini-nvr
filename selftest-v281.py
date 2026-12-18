@@ -32,6 +32,12 @@ with tempfile.TemporaryDirectory() as tmp:
             assert req('system/services')[:2]==(200,idle)
         assert req('config/viewer-password',{'newPassword':'changed','adminPassword':'test-password'})[0]==403
         assert req('system/restart',action)[0]==403
+        current=req('system/version')[1]
+        assert current['current']==backend and not current['checking']
+        assert req('system/version',{},csrf=False)[0]==403
+        assert req('system/version',{},origin='http://evil.invalid')[0]==403
+        assert req('system/version',{})[1]['checking']
+        assert req('system/version',{})[1]['checking']
         assert req('system/restart',{**action,'adminPassword':'test-password'})[0]==403
         _,_,h=req('auth/login',{'adminPassword':'test-password'});cookie=h['Set-Cookie'].split(';')[0]
         assert req('system/restart',action,cookie,csrf=False)[0]==403
@@ -80,6 +86,35 @@ with tempfile.TemporaryDirectory() as tmp:
         assert server.service_job(cfg)['state']=='failed'
         j=newjob('backend');j['created']=time.time()-300;server.atomic_json(server.service_job_path(cfg),j);assert server.service_job(cfg)['state']=='unknown';assert req('system/restart',action,cookie)[0]==409
         print('PASS maintenance lock conflict and stale unknown fail closed')
+        ack={'id':j['id'],'confirm':'ACKNOWLEDGE MAINTENANCE'}
+        assert req('system/maintenance/acknowledge',ack)[0]==403
+        assert req('system/maintenance/acknowledge',ack,cookie,csrf=False)[0]==403
+        assert req('system/services')[1]['canAcknowledge']
+        with patch.object(server,'SERVICE_MAINT_LOCK',str(d/'maint.lock')),patch.object(server,'service_cmd',return_value=f'mini-nvr-web-maintenance-{j["id"]}.timer loaded active waiting'):
+            assert req('system/maintenance/acknowledge',ack,cookie)[0]==409
+        def check_cmd(args,timeout=8):
+            assert 'restart' not in args and 'start' not in args
+            return '' if args[1]=='list-units' else 'active'
+        with patch.object(server,'SERVICE_MAINT_LOCK',str(d/'maint.lock')),patch.object(server,'service_cmd',check_cmd),patch.object(server,'service_unit_identity',return_value='current'),patch.object(server,'service_inspect_mtx',return_value=new),patch.object(server,'service_health',return_value=False):
+            assert req('system/maintenance/acknowledge',ack,cookie)[0]==409
+        with patch.object(server,'SERVICE_MAINT_LOCK',str(d/'maint.lock')),patch.object(server,'service_cmd',check_cmd),patch.object(server,'service_unit_identity',return_value='current'),patch.object(server,'service_inspect_mtx',return_value=new),patch.object(server,'service_health',return_value=True):
+            assert req('system/maintenance/acknowledge',{**ack,'id':'f'*24},cookie)[0]==409
+            with open(d/'maint.lock','a') as f:
+                fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                assert req('system/maintenance/acknowledge',ack,cookie)[0]==409
+            assert req('system/maintenance/acknowledge',ack,cookie)[1]['state']=='acknowledged'
+            assert req('system/maintenance/acknowledge',ack,cookie)[0]==409
+            boot=next(int(line.split()[1]) for line in Path('/proc/stat').read_text().splitlines() if line.startswith('btime '))
+            j.update(state='unknown',created=boot-10,updated=boot+1)
+            server.atomic_json(server.service_job_path(cfg),j)
+            server.recover_maintenance_after_boot(cfg)
+            assert server.service_job(cfg)['state']=='unknown'
+            j['updated']=boot-5
+            server.atomic_json(server.service_job_path(cfg),j)
+            server.recover_maintenance_after_boot(cfg)
+            assert server.service_job(cfg)['state']=='acknowledged'
+        print('PASS stale job closes after verified reboot or Admin acknowledgement; live worker, lock, mismatch and unsafe service remain blocked')
+
         j['state']='failed';j['updated']=time.time()-20;server.atomic_json(server.service_job_path(cfg),j)
         with patch.object(server,'service_cmd',side_effect=subprocess.TimeoutExpired('systemd-run',8)):
             assert req('system/restart',action,cookie)[0]==503

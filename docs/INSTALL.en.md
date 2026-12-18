@@ -1,4 +1,4 @@
-# Mini NVR 3.4.0 · Installation and maintenance
+# Mini NVR 3.4.1 · Installation and maintenance
 
 [README](../README.md) · [User guide](USER-GUIDE.en.md) · [Scripts](SCRIPTS.md)
 
@@ -55,7 +55,7 @@ df -h / /mnt/nvr
 Use a new directory per release. Continue only after SHA-256 verification succeeds. Use Git instead of ZIP for the interactive version selector.
 
 ```bash
-V=3.4.0
+V=3.4.1
 mkdir -p "$HOME/nvr-src/$V" && cd "$HOME/nvr-src/$V"
 URL="https://github.com/binhtph/mini-nvr/releases/download/v$V"
 curl -fSLO "$URL/mini-nvr-$V.zip" &&
@@ -65,7 +65,7 @@ unzip -q "mini-nvr-$V.zip" && cd mini-nvr && cat VERSION
 ```
 
 ```bash
-git clone --branch v3.4.0 https://github.com/binhtph/mini-nvr.git mini-nvr-src
+git clone --branch v3.4.1 https://github.com/binhtph/mini-nvr.git mini-nvr-src
 cd mini-nvr-src
 ```
 
@@ -94,7 +94,7 @@ mountpoint -q /mnt/nvr && sudo bash ./fresh-install.sh --project-dir "$RT"
 2. After confirmation, the installer adds missing cron, HTTPS, password, FFmpeg, Paho MQTT, WebSocket, encryption, copy and backup dependencies. Set separate `viewer` and Admin passwords. An empty Viewer password allows viewing by anyone who can reach the port.
 3. Open `http://HOST:8088`, sign in as `viewer` and use the account icon for Admin. WebRTC is optional, see [LAN/VPN commands](SCRIPTS.md). Test the [first clip](#check).
 
-### Backup, upgrade from 3.3.0 and rollback
+### Backup, upgrade from 3.4.0 and rollback
 
 Set `RT` to the existing runtime and use its actual mount. Save the encrypted backup outside it and keep its password separately. Confirm API availability, then run from new source. Do not repeat FRESH.
 
@@ -152,7 +152,7 @@ EOF
 cat > "$D/image.yaml" <<'EOF'
 services:
   nvr:
-    image: ghcr.io/binhtph/mini-nvr:3.4.0
+    image: ghcr.io/binhtph/mini-nvr:3.4.1
 EOF
 ```
 
@@ -181,7 +181,7 @@ dc stop &&
 sudo docker run --rm -v mini-nvr_config:/data:ro alpine:3.22 tar -C /data -czf - . > "$D/config-$(date +%s).tgz"
 ```
 
-2. Check `tar -tzf FILE.tgz >/dev/null`, save the old image file and set `image.yaml` to tag `3.4.0`. Repeat `dc pull nvr` and `mountpoint -q /mnt/nvr && dc up -d --no-build`. Check existing cameras and a new clip.
+2. Check `tar -tzf FILE.tgz >/dev/null`, save the old image file and set `image.yaml` to tag `3.4.1`. Repeat `dc pull nvr` and `mountpoint -q /mnt/nvr && dc up -d --no-build`. Check existing cameras and a new clip.
 3. Roll back to the previous tag and matching configuration. To restore data, stop the container, extract into a new unused volume and add the override below. Substitute `FILE.tgz` and check the mount before starting. Keep the override for future runs.
 
 ```bash
