@@ -195,4 +195,4 @@ flock -u 9; exec 9>&-
 bash "$SRC/install.sh" --project-dir "$BASE"
 printf '\nOptional WebRTC setup (stage an override before applying it):\n'
 printf '  ip -br -4 addr show up\n  python3 %q --project-dir %q --lan-ip <LAN-or-VPN-IPv4>\n' "$SRC/standalone-webrtc.py" "$BASE"
-printf '  Repeat --lan-ip for additional LAN/VPN interfaces. See docs/SMART-LIVE.md in the installer bundle.\n'
+printf '  Repeat --lan-ip for additional LAN/VPN interfaces. See docs/USER-GUIDE.vi.md / docs/USER-GUIDE.en.md in the installer bundle.\n'

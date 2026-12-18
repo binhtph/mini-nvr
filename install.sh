@@ -81,6 +81,7 @@ for i in "${!paths[@]}"; do
 done
 install -d -m 700 "$DEST"
 install -m 700 "$SRC/rollback.sh" "$DEST/rollback.sh"
+install -m 700 "$SRC/deploy/standalone/mediamtx-upgrade.py" "$DEST/mediamtx-upgrade.py"
 rollback_error() {
   rc=$?; trap - ERR; echo "Install failed; restoring backup: $BACKUP" >&2
   NVR_INTERNAL_ROLLBACK=1 bash "$DEST/rollback.sh" "$BACKUP" || echo 'Automatic rollback incomplete; run rollback manually.' >&2
@@ -129,7 +130,7 @@ else:
     salt=secrets.token_bytes(16)
     p['adminHash']=salt.hex()+':'+hashlib.pbkdf2_hmac('sha256',password.encode(),salt,300000).hex()
 from tempfile import NamedTemporaryFile
-for dest,value in ((target,p),(config/'storage.json',{'recordings':p['recordings'],'mount':p['mount'],'hardGiB':p['hardGiB']})):
+for dest,value in ((target,p),(config/'storage.json',{'recordings':p['recordings'],'mount':p['mount'],'hardGiB':p['hardGiB'],'monitorMediaMTX':True})):
     with NamedTemporaryFile(mode='w',dir=config,delete=False) as f:
         json.dump(value,f,indent=2); f.flush(); os.fsync(f.fileno()); name=f.name
     os.replace(name,dest); os.chmod(dest,0o600)
@@ -184,6 +185,8 @@ install -m 644 /etc/cron.d/camera-backup "$BASE/system/camera-backup.cron"
 install -m 644 /etc/systemd/system/mini-nvr.service "$BASE/system/mini-nvr.service"
 install -m 644 /etc/tmpfiles.d/mini-nvr.conf "$BASE/system/mini-nvr.tmpfiles.conf"
 systemctl daemon-reload
+unset RECORDINGS_DIR RECORDINGS_LIMIT_GIB
+python3 "$DEST/mediamtx-upgrade.py" upgrade "$BASE" "$BACKUP" "$REC" "$MOUNT"
 systemctl enable mini-nvr.service
 systemctl restart mini-nvr.service
 for i in {1..10}; do
@@ -227,4 +230,4 @@ install -m 700 "$SRC/resume-install.sh" "$BASE/resume-install.sh"
 install -m 700 "$SRC/uninstall.sh" "$BASE/uninstall.sh"
 ln -sfn "$BACKUP" "$BACKUPS/latest"
 trap - ERR
-printf '\nMini NVR installed. Web: http://HOST-IP:8088\nProject: %s\nBackup: %s\nBackend log: journalctl -u mini-nvr -n 50\nRollback: bash %s/backend/rollback.sh\nMediaMTX was not restarted; storage guard cron now uses project config.\n' "$BASE" "$BACKUP" "$BASE"
+printf '\nMini NVR installed. Web: http://HOST-IP:8088\nProject: %s\nBackup: %s\nBackend log: journalctl -u mini-nvr -n 50\nRollback: bash %s/backend/rollback.sh\n' "$BASE" "$BACKUP" "$BASE"

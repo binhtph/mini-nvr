@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   standalone:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.runner || 'ubuntu-24.04' }}
     timeout-minutes: 25
     strategy:
       fail-fast: false
@@ -74,6 +74,11 @@ jobs:
             ref: ad834d411d4ed0648201eb46194d9f1a73b12bf9
           - initial: v323
             ref: 606f3436760bbb1cb83ed7e21166806fc021d181
+          - initial: v330
+            ref: a91e5ccafac7b66499adf86a295bb2c46a2921d6
+          - initial: v330
+            ref: a91e5ccafac7b66499adf86a295bb2c46a2921d6
+            runner: ubuntu-24.04-arm
           - initial: candidate
     steps:
       - uses: actions/checkout@v4
@@ -86,7 +91,7 @@ jobs:
         timeout-minutes: 4
         run: |
           apt_opts=(-o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20)
-          if [[ -f /etc/apt/sources.list.d/ubuntu.sources ]]; then
+          if [[ $(uname -m) == x86_64 && -f /etc/apt/sources.list.d/ubuntu.sources ]]; then
             sed -E 's|^URIs: mirror\+file:.*|URIs: https://archive.ubuntu.com/ubuntu/|' /etc/apt/sources.list.d/ubuntu.sources > "$RUNNER_TEMP/nvr-ubuntu.sources"
             apt_opts+=(-o "Dir::Etc::sourcelist=$RUNNER_TEMP/nvr-ubuntu.sources" -o Dir::Etc::sourceparts=-)
           fi
@@ -103,7 +108,7 @@ jobs:
         timeout-minutes: 4
         run: |
           apt_opts=(-o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20)
-          if [[ -f /etc/apt/sources.list.d/ubuntu.sources ]]; then
+          if [[ $(uname -m) == x86_64 && -f /etc/apt/sources.list.d/ubuntu.sources ]]; then
             sed -E 's|^URIs: mirror\+file:.*|URIs: https://archive.ubuntu.com/ubuntu/|' /etc/apt/sources.list.d/ubuntu.sources > "$RUNNER_TEMP/nvr-ubuntu.sources"
             apt_opts+=(-o "Dir::Etc::sourcelist=$RUNNER_TEMP/nvr-ubuntu.sources" -o Dir::Etc::sourceparts=-)
           fi

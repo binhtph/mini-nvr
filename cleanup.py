@@ -67,3 +67,6 @@ for _,f,old,size in sorted(candidates,key=lambda r:r[0]):
     except FileNotFoundError: pass
 if not valid() or used>hard or shutil.disk_usage('/').free<3*G or shutil.disk_usage(root).free<2*G: stop('Hard limit/free-space guard; protected files retained')
 print('Safety guard OK',flush=True)
+if not container and cfg.get("monitorMediaMTX") is True:
+    from nvr_features.mediamtx_watchdog import check
+    check(root, Path(args.config).resolve().parent.parent, valid)

@@ -32,8 +32,13 @@ old=values['RECORDINGS_DIR']; assert re.fullmatch(r'/[a-zA-Z0-9_./-]+',old) and 
 assert old!=r and not Path(old) in Path(r).parents and not Path(r) in Path(old).parents,'Storage overlap'
 for f in ('mini-nvr.json','storage.json'):
     d=json.loads((b/'config'/f).read_text()); assert d['recordings']==old,'Current config mismatch'; mount=Path(d['mount']); assert mount.is_mount() and Path(old).stat().st_dev==mount.stat().st_dev,'Old storage not mounted'
-unit=Path('/etc/systemd/system/mini-nvr.service').read_text(); assert f'ExecStart=/usr/bin/python3 {b}/backend/server.py --config {b}/config/mini-nvr.json' in unit,'Wrong backend unit'
-assert f'RequiresMountsFor={old}\n' in unit and f'ReadWritePaths={old} {b}/config /run/camera-backup.lock\n' in unit,'Unexpected systemd storage directives'
+unit=Path('/etc/systemd/system/mini-nvr.service').read_text()
+interpreters = [Path('/usr/bin/python3'), *b.glob('archive-python-*/bin/python3')]
+assert any(f'ExecStart={exe} {b}/backend/server.py --config {b}/config/mini-nvr.json' in unit.splitlines()
+           for exe in interpreters if exe.is_file()), 'Wrong backend unit'
+assert f'RequiresMountsFor={old}' in unit.splitlines(), 'Unexpected mount'
+assert any(line.startswith(f'ReadWritePaths={old} {b}/config ') and '/run/camera-backup.lock' in line.split()
+           for line in unit.splitlines()), 'Unexpected systemd storage directives'
 print(old)
 PY
 )

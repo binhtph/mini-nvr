@@ -8,7 +8,7 @@ if os.geteuid()!=0:raise SystemExit('Run this isolated mock test as root')
 src=Path(__file__).resolve().parent
 with tempfile.TemporaryDirectory() as tmp:
     t=Path(tmp);base=t/'runtime';base.mkdir();(base/'backups').mkdir();rec=t/'recordings';rec.mkdir();(rec/'never-backup.mp4').write_bytes(b'video')
-    names=['.env','.fresh-nvr','.storage-mount','docker-compose.yml','mediamtx.yml','cleanup.py','status.sh','config/storage.json','config/cameras.json','config/event-source-test.json','backend/server.py','system/mini-nvr.service','webui/docker-compose.yml','webui/nginx.conf','webui/.htpasswd','webui/html/index.html','webui/html/nvr.css','webui/html/nvr.js','README.md','VERSION','resume-install.sh','uninstall.sh']
+    names=['.env','.fresh-nvr','.storage-mount','docker-compose.yml','docker-compose.override.yml','mediamtx.yml','cleanup.py','status.sh','config/storage.json','config/cameras.json','config/event-source-test.json','backend/server.py','system/mini-nvr.service','webui/docker-compose.yml','webui/nginx.conf','webui/.htpasswd','webui/html/index.html','webui/html/nvr.css','webui/html/nvr.js','README.md','VERSION','resume-install.sh','uninstall.sh']
     for name in names:
         p=base/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_text('fixture')
     (base/'config/storage.json').write_text(json.dumps({'recordings':str(rec)}));shutil.copy(src/'backup-project.sh',base/'backup-project.sh')
@@ -21,5 +21,6 @@ with tempfile.TemporaryDirectory() as tmp:
     calls=(t/'calls').read_text();assert 'stop mini-nvr.service' in calls and 'start mini-nvr.service' in calls
     assert not list((base/'backups').glob('snapshot-*'))
     stage=t/'stage';subprocess.run(['bash',str(src/'restore-project.sh'),str(out),str(stage)],env=env,check=True);assert (stage/'config/event-source-test.json').read_text()=='fixture'
+    assert (stage/'docker-compose.override.yml').read_text() == 'fixture'
     assert (rec/'never-backup.mp4').exists()
     print('PASS mock shell lifecycle: snapshot stops/resumes backend, excludes video, staging only, removes temp snapshot')
