@@ -1,15 +1,13 @@
 # Mini NVR — hướng dẫn làm việc
 
-## Phiên bản và môi trường hiện tại
+## Phiên bản và môi trường
 
-- Bản bàn giao **2.9.2** bổ sung MQTT Discovery, Smart Live, Camera Wizard, Event Gallery, thông báo, retention và backup video. Standalone tiếp tục dùng snapshot từ 2.9.1. Docker và Home Assistant App dùng hai target riêng; catalog Mini NVR ở mức `experimental`. [Release v2.9.2](https://github.com/binhtph/mini-nvr/releases/tag/v2.9.2) · [TEST-RESULTS.md](TEST-RESULTS.md)
-- `v2.8.3.1` là baseline đối chiếu và là điểm rollback của đợt HA1 nâng cấp lên beta.3. Diagnostics 1.2 đã có trên CLI và Web UI từ baseline này. Engine nền là **2.7.3.1**, MediaMTX **1.21.4**. [ROADMAP.md](ROADMAP.md)
-- HA1 Standalone chạy **2.9.1** theo kết quả kiểm tra chỉ đọc của chủ dự án sau khi nâng lại từ **2.9.0**. Lần rollback trước là diễn tập. EVENT HD của CAM09 vẫn **NOT RUN**. [Biên bản HA1 v2.9.1](TEST-RESULTS.md#kiểm-tra-chỉ-đọc-sau-khi-nâng-lại-v291)
+Xem [VERSION](VERSION), [kiến trúc](ARCHITECTURE.md), [thay đổi](CHANGELOG.md) và [biên bản kiểm thử](TEST-RESULTS.md). Trạng thái cài đặt thực tế cần được xác nhận trên từng môi trường.
 
 ## Workspace và phạm vi
 
-- Làm việc trực tiếp trong Git repository `D:\ChatGPT\mini-nvr`. Nhánh `main` theo dõi `origin/main` trên GitHub. Kiểm tra `git status` trước khi cập nhật bằng `git pull --ff-only`. Chỉ commit, gắn tag, push, merge hoặc publish khi chủ dự án phê duyệt.
-- HA1 là production. Mọi install, restart, reconnect, đổi mode, restore hoặc rollback ở đó do quản trị viên thực hiện trong cửa sổ được duyệt. Audit được phép đối chiếu chỉ đọc. Deep diagnostics có thể kích hoạt kết nối OnDemand.
+- Làm việc trực tiếp trong Git repository của dự án. Nhánh `main` theo dõi `origin/main` trên GitHub. Kiểm tra `git status` trước khi cập nhật bằng `git pull --ff-only`. Chỉ commit, gắn tag, push, merge hoặc publish khi chủ dự án phê duyệt.
+- Máy chủ đang vận hành là production. Mọi install, restart, reconnect, đổi mode, restore hoặc rollback ở đó do quản trị viên thực hiện trong cửa sổ được duyệt. Audit được phép đối chiếu chỉ đọc. Deep diagnostics có thể kích hoạt kết nối OnDemand.
 - Kiểm tra Standalone, Docker và Home Assistant riêng. Dùng lab được chỉ định cho các phép thử mount, restore và recording. Phân biệt HAOS VM, Home Assistant Supervised và fixture Docker trong báo cáo.
 - Duy trì hành vi và tương thích dữ liệu hiện có. Bảo toàn Software Motion Stability Hotfix, Recording Engine, Event Engine, Smart Playback và Storage Guard. Mọi thay đổi chức năng cần có phạm vi được chủ dự án duyệt.
 - Lấy đường dẫn và thông tin host từ cấu hình hoặc môi trường đã xác minh. Tránh thêm hostname, IP hay runtime path riêng của một máy vào logic. Dùng stack hiện tại và chỉ thêm dependency khi chức năng thực sự cần.
