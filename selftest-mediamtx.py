@@ -18,6 +18,34 @@ for invalid in (original + original, original.replace("bluenviron", "custom"), o
         continue
     raise AssertionError("Unmanaged Compose was accepted")
 
+with (patch.object(monitor, "docker_state", side_effect=["activating"] * 4 + ["active"]),
+      patch.object(monitor.time, "sleep") as wait,
+      patch.object(monitor.subprocess, "check_output", return_value=b"123") as inspect_pid):
+    assert monitor.recording_pid() == 123 and wait.call_count == 4
+    inspect_pid.assert_called_once()
+
+for transition in ("activating", "deactivating"):
+    with (patch.object(monitor, "docker_state", return_value=transition),
+          patch.object(monitor.time, "sleep"),
+          patch.object(monitor.subprocess, "check_output") as inspect_pid):
+        assert monitor.recording_pid() is None
+        inspect_pid.assert_not_called()
+
+with (patch.object(monitor, "docker_state", return_value="active"),
+      patch.object(monitor.time, "sleep"),
+      patch.object(monitor.subprocess, "check_output", side_effect=[TimeoutError(), b"456"])):
+    assert monitor.recording_pid() == 456
+
+with (patch.object(monitor, "docker_state", return_value="active"),
+      patch.object(monitor.time, "sleep"),
+      patch.object(monitor.subprocess, "check_output", side_effect=TimeoutError())):
+    try:
+        monitor.recording_pid()
+    except TimeoutError:
+        pass
+    else:
+        raise AssertionError("A persistent Docker failure must fail closed")
+
 with tempfile.TemporaryDirectory() as tmp:
     base = Path(tmp)
     state = base / "sample.json"

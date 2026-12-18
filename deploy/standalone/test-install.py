@@ -282,6 +282,20 @@ if __name__ == "__main__":
         assert refused.returncode == 1 and "Existing Mini NVR" in refused.stderr and not unrelated.exists()
         print("PASS FRESH quota, cancellation, invalid quota and existing-instance refusal; confirmed install has Paho")
         assert running_mediamtx() == "v1.22.1"
+        # Exercise the installed cron entry against a real running container.
+        # Only systemd startup timing is simulated. A premature stop changes StartedAt.
+        stamp = ["docker", "inspect", "-f", "{{.State.StartedAt}}", "mediamtx"]
+        before = subprocess.check_output(stamp)
+        with tempfile.TemporaryDirectory() as scratch:
+            shim = Path(scratch) / "systemctl"
+            shim.write_text("#!/bin/sh\nif [ ! -f \"$0.ready\" ]; then touch \"$0.ready\"; echo activating; else echo active; fi\n")
+            shim.chmod(0o700)
+            guard = subprocess.run(["/usr/bin/python3", runtime / "backend/cleanup.py",
+                                    "--config", runtime / "config/storage.json"],
+                                   env=dict(os.environ, PATH=scratch + ":" + os.environ["PATH"]),
+                                   check=True, capture_output=True, text=True, timeout=45)
+            assert Path(str(shim) + ".ready").exists() and "Safety guard OK" in guard.stdout
+        assert subprocess.check_output(stamp) == before and running_mediamtx() == "v1.22.1"
         exercise_webrtc(candidate, runtime)
         current_id = subprocess.check_output(["docker", "inspect", "-f", "{{.Id}}", "mediamtx"])
         subprocess.run(["bash", candidate / "install.sh", "--project-dir", runtime], check=True)

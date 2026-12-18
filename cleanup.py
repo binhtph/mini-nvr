@@ -26,7 +26,14 @@ if not valid(): stop('Storage mount missing')
 # Docker restart may precede the external mount. Compare the actual bind namespace,
 # not only Docker's configured source string. Fail closed on stale live bind.
 try:
-    pid=0 if container else int(subprocess.check_output(['docker','inspect','-f','{{.State.Pid}}','mediamtx'],stderr=subprocess.DEVNULL,timeout=10))
+    pid=0
+    if not container:
+        from nvr_features.mediamtx_watchdog import recording_pid
+        pid=recording_pid()
+        if not valid(): stop('Storage mount changed while waiting for Docker')
+        if pid is None:
+            print('Storage Guard deferred during Docker startup/shutdown. No cleanup or restart.',flush=True)
+            raise SystemExit(1)
     if pid>0:
         a=root.stat(); b=Path(f'/proc/{pid}/root/recordings').stat()
         if (a.st_dev,a.st_ino)!=(b.st_dev,b.st_ino): stop('MediaMTX recording bind stale; recreate after mount')

@@ -9,6 +9,35 @@ from urllib.error import HTTPError
 from urllib.request import urlopen
 
 
+def docker_state():
+    try:
+        return subprocess.check_output(
+            ["systemctl", "show", "-p", "ActiveState", "--value", "docker.service"],
+            text=True, timeout=3, stderr=subprocess.DEVNULL).strip()
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+
+
+def recording_pid():
+    """Cron can start before dockerd has restored its containers."""
+    failures = 0
+    for _ in range(13):
+        state = docker_state()
+        if state == "deactivating":
+            return None
+        if state != "activating":
+            try:
+                return int(subprocess.check_output(
+                    ["docker", "inspect", "-f", "{{.State.Pid}}", "mediamtx"],
+                    stderr=subprocess.DEVNULL, timeout=8))
+            except (OSError, ValueError, subprocess.SubprocessError):
+                failures += 1
+                if failures >= 3 and docker_state() not in ("activating", "deactivating"):
+                    raise
+        time.sleep(2)
+    return None
+
+
 def healthy():
     try:
         with urlopen("http://127.0.0.1:9997/v3/paths/list?itemsPerPage=1", timeout=3) as response:
