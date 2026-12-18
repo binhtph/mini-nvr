@@ -265,13 +265,18 @@ PYVER
   fi
 
   mtx_after=$(docker inspect -f '{{.State.StartedAt}}' mediamtx 2>/dev/null || true)
-  if [[ -z $mtx_before || "$mtx_after" != "$mtx_before" ]]; then
-    printf 'MediaMTX StartedAt thay đổi hoặc không đọc được (trước=%s, sau=%s).\n' "${mtx_before:-<rỗng>}" "${mtx_after:-<rỗng>}" >&2
-    return 1
-  fi
-  echo 'MediaMTX giữ nguyên phiên chạy.'
-
   snap=$(readlink -e "$BASE/backups/latest" 2>/dev/null || true)
+  if [[ -n $mtx_before && -n $mtx_after && -n $snap && $snap != "$old_snap" &&
+        -f "$snap/mediamtx.after" && -f "$snap/mediamtx.before" ]]; then
+    cmp "$snap/mediamtx.after" "$BASE/docker-compose.yml" || return 1
+    curl -fsS --max-time 5 http://127.0.0.1:8091/nvr/ready >/dev/null || return 1
+    echo 'MediaMTX đã nâng cấp và API đã phục hồi.'
+  elif [[ -z $mtx_before || "$mtx_after" != "$mtx_before" ]]; then
+    echo 'MediaMTX StartedAt thay đổi ngoài dự kiến hoặc không đọc được.' >&2
+    return 1
+  else
+    echo 'MediaMTX giữ nguyên phiên chạy.'
+  fi
   if [[ -z $snap || "$(dirname -- "$snap")" != "$BASE/backups" || "$snap" == "$old_snap" ]]; then
     printf 'Snapshot mới sau cài không hợp lệ (latest=%s, trước=%s).\n' "${snap:-<rỗng>}" "${old_snap:-<rỗng>}" >&2
     return 1

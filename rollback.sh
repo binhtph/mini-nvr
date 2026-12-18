@@ -25,6 +25,18 @@ for i in "${!paths[@]}"; do
   elif [[ -f "$BACKUP/$i" ]]; then cp -a -- "$BACKUP/$i" "$f"; else rm -f -- "$f"; fi
 done
 systemctl daemon-reload
+if [[ -f "$BACKUP/mediamtx.after" ]]; then
+  mapfile -t storage < <(python3 - "$CONFIG/storage.json" <<'PY'
+import json,sys
+from pathlib import Path
+cfg=json.loads(Path(sys.argv[1]).read_text())
+print(cfg["recordings"])
+print(cfg["mount"])
+PY
+  )
+  unset RECORDINGS_DIR RECORDINGS_LIMIT_GIB
+  python3 "$DEST/mediamtx-upgrade.py" rollback "$BASE" "$BACKUP" "${storage[0]}" "${storage[1]}"
+fi
 if [[ -f "$BACKUP/was-enabled" ]]; then systemctl enable mini-nvr.service; fi
 if [[ -f "$BACKUP/was-active" ]]; then systemctl start mini-nvr.service; fi
 cd "$WEB"

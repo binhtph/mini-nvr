@@ -2,7 +2,7 @@
 """Read gzip tar on stdin; extract regular allowlisted files into an empty stage only."""
 import os,sys,tarfile,shutil
 from pathlib import Path,PurePosixPath
-ROOT_FILES={'.env','.fresh-nvr','.storage-mount','docker-compose.yml','mediamtx.yml','cleanup.py','status.sh','README.md','VERSION','backup-project.sh','resume-install.sh','uninstall.sh'}
+ROOT_FILES={'.env','.fresh-nvr','.storage-mount','docker-compose.yml','docker-compose.override.yml','mediamtx.yml','cleanup.py','status.sh','README.md','VERSION','backup-project.sh','resume-install.sh','uninstall.sh'}
 WEB_FILES={'webui/docker-compose.yml','webui/nginx.conf','webui/.htpasswd','webui/html/index.html','webui/html/nvr.css','webui/html/nvr.js'}
 REQUIRED={'.env','.fresh-nvr','.storage-mount','docker-compose.yml','mediamtx.yml','cleanup.py','config/storage.json','config/cameras.json','webui/docker-compose.yml','webui/nginx.conf','webui/.htpasswd','webui/html/index.html'}
 def unpack(stream,root):

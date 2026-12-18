@@ -1,5 +1,7 @@
 # Multi-destination video backup and remote playback
 
+[README](../README.md) · [Mini NVR](USER-GUIDE.en.md) · [Scripts](SCRIPTS.md)
+
 Sign in as **Mini NVR Admin** and open **Storage & Backup → Backup**. The **Video backup destinations** list loads automatically. Each saved destination has an expandable row with its name and provider icon. Select **+ Add destination** to choose a provider and name the destination. New destinations start with backup disabled. Save the destination and use **Test connection** from the card’s three-dot menu. Use the menu to start or pause uploads. Existing NAS and S3 destinations appear in the same list and retain their saved settings.
 
 Open the destination’s **Settings**. Use **Cameras & clip types** to set filters and **Retention policy** to set quota and cleanup options. Empty filters match all recordings. Search cameras by ID or name. The quota estimate uses completed MP4 size for the selected cameras and types in the past 24 hours and requires a sufficient sample for every selected camera. A newly enabled destination queues completed segments from that point forward.
@@ -58,7 +60,7 @@ The Home Assistant Ingress cookie uses `SameSite=Strict`. When Google redirects 
 
 #### Connect through the direct web listener
 
-1. In the Mini NVR App **Configuration** tab, set `direct_web: true`, set `viewer_password`, enable a host port for `8088/tcp` under **Network**, then save and restart the App. [Mini NVR App](HOME-ASSISTANT.md)
+1. In the Mini NVR App **Configuration** tab, set `direct_web: true`, set `viewer_password`, enable a host port for `8088/tcp` under **Network**, then save and restart the App. [Mini NVR App](INSTALL.en.md#home-assistant-app)
 2. Point an authenticated HTTPS reverse proxy at that direct port. Keep the backend port on your LAN or VPN and retain Viewer authentication. For example, if you open Mini NVR at `https://nvr-ha.example.net/`, add `https://nvr-ha.example.net/nvr/archive/oauth` to **Authorized redirect URIs** on the same OAuth client. Set that URI on the saved Drive destination. Enter it manually or download a fresh JSON after updating the URI in Google Cloud. [Google web-server OAuth](https://developers.google.com/identity/protocols/oauth2/web-server)
 3. Open Mini NVR at the registered HTTPS address, sign in as Viewer and Mini NVR Admin, and select **Connect Google Drive** to start a new authorization. After connecting, you can return to Ingress. Authorize each Mini NVR instance separately when sharing a client and Drive account.
 

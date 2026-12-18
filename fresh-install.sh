@@ -3,7 +3,7 @@ set -Eeuo pipefail
 umask 077
 SRC=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 [[ $EUID == 0 ]] || { echo 'Run as root: sudo bash fresh-install.sh'; exit 1; }
-for cmd in docker python3 flock findmnt mountpoint systemctl ss realpath; do command -v "$cmd" >/dev/null || { echo "Missing $cmd; see README"; exit 1; }; done
+for cmd in docker python3 flock findmnt mountpoint systemctl ss realpath; do command -v "$cmd" >/dev/null || { echo "Missing $cmd; see docs/INSTALL.vi.md or docs/INSTALL.en.md"; exit 1; }; done
 source "$SRC/project-path.sh"
 select_project fresh "$@"
 exec 9>/run/mini-nvr-maintenance.lock; flock -n 9 || { echo "Another NVR maintenance operation is running"; exit 1; }
@@ -195,4 +195,4 @@ flock -u 9; exec 9>&-
 bash "$SRC/install.sh" --project-dir "$BASE"
 printf '\nOptional WebRTC setup (stage an override before applying it):\n'
 printf '  ip -br -4 addr show up\n  python3 %q --project-dir %q --lan-ip <LAN-or-VPN-IPv4>\n' "$SRC/standalone-webrtc.py" "$BASE"
-printf '  Repeat --lan-ip for additional LAN/VPN interfaces. See docs/SMART-LIVE.md in the installer bundle.\n'
+printf '  Repeat --lan-ip for additional LAN/VPN interfaces. See docs/USER-GUIDE.vi.md / docs/USER-GUIDE.en.md in the installer bundle.\n'

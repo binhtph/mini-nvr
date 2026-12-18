@@ -2,6 +2,10 @@
 # Dependencies supplied by supported Debian/Ubuntu distributions. Docker Engine is a prerequisite.
 set -euo pipefail
 packages=()
+command -v rsync >/dev/null || packages+=(rsync)
+command -v cron >/dev/null || packages+=(cron)
+command -v age >/dev/null || packages+=(age)
+[[ -s /etc/ssl/certs/ca-certificates.crt ]] || packages+=(ca-certificates)
 if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then packages+=(ffmpeg); fi
 if ! command -v htpasswd >/dev/null; then packages+=(apache2-utils); fi
 if ! command -v curl >/dev/null; then packages+=(curl); fi
@@ -13,3 +17,4 @@ if (( ${#packages[@]} )); then
   apt-get update
   apt-get install -y --no-install-recommends "${packages[@]}"
 fi
+/usr/bin/python3 -c 'import paho.mqtt.client, websocket; from cryptography.hazmat.primitives.ciphers.aead import AESGCM'

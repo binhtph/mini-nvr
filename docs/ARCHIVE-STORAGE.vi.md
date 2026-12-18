@@ -1,5 +1,7 @@
 # Sao lưu video nhiều đích và phát lại từ xa
 
+[README](../README.md) · [Mini NVR](USER-GUIDE.vi.md) · [Scripts](SCRIPTS.md)
+
 Đăng nhập **Mini NVR Admin** và mở **Lưu trữ & Sao lưu → Sao lưu**. Danh sách **Đích sao lưu video** tự tải. Mỗi đích đã lưu có một mục xổ xuống với tên và biểu tượng nhà cung cấp. Bấm **+ Thêm đích** để chọn nhà cung cấp và đặt tên. Đích mới mặc định tắt sao lưu. Sau khi lưu, dùng menu ba chấm trên thẻ đích để kiểm tra rồi bật sao lưu. Các đích NAS/S3 từ bản cũ xuất hiện trong cùng danh sách và tiếp tục dùng cấu hình đã lưu.
 
 Mở **Cài đặt** của đích. Dùng **Camera & loại clip** để chọn nguồn và **Chính sách lưu** để đặt quota và cách dọn bản sao. Bỏ trống bộ lọc camera hoặc loại bản ghi để chọn tất cả. Gõ mã hoặc tên để tìm camera. Ước lượng quota dùng dung lượng clip MP4 đã hoàn chỉnh của các camera và loại đã chọn trong 24 giờ qua. Mỗi camera được chọn cần có đủ mẫu. Đích mới nhận các segment hoàn tất từ khi bật.
@@ -58,7 +60,7 @@ Home Assistant đặt cookie Ingress là `SameSite=Strict`. Khi Google chuyển 
 
 #### Kết nối qua cổng web trực tiếp
 
-1. Trong phần **Configuration** của Mini NVR App, bật `direct_web: true`, đặt `viewer_password`, bật cổng host cho `8088/tcp` trong **Network**, rồi lưu và khởi động lại App. [Mini NVR App](HOME-ASSISTANT.md)
+1. Trong phần **Configuration** của Mini NVR App, bật `direct_web: true`, đặt `viewer_password`, bật cổng host cho `8088/tcp` trong **Network**, rồi lưu và khởi động lại App. [Mini NVR App](INSTALL.vi.md#home-assistant-app)
 2. Trỏ reverse proxy HTTPS có xác thực đến cổng trực tiếp đó. Giữ cổng backend trong LAN/VPN và giữ xác thực Viewer. Ví dụ, nếu mở Mini NVR tại `https://nvr-ha.example.net/`, thêm `https://nvr-ha.example.net/nvr/archive/oauth` vào **Authorized redirect URIs** của cùng OAuth client. Dùng URI này cho đích Drive đã lưu. Có thể nhập trực tiếp hoặc tải lại JSON sau khi cập nhật URI trong Google Cloud. [Google OAuth cho ứng dụng web](https://developers.google.com/identity/protocols/oauth2/web-server)
 3. Mở Mini NVR qua đúng địa chỉ HTTPS đã đăng ký, đăng nhập Viewer và Mini NVR Admin rồi bấm **Kết nối Google Drive** để bắt đầu lần cấp quyền mới. Khi đã kết nối, có thể quay lại Ingress để dùng Mini NVR. Mỗi máy cấp quyền riêng, kể cả khi dùng chung client và tài khoản Drive.
 
