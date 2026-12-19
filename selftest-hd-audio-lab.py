@@ -71,9 +71,31 @@ def hash_stream(f):
     while b:=f.read(65536):h.update(b)
     return h.hexdigest()
 
-def check_original(port, auth, file):
-    s=file.stat()
-    key=hashlib.sha256(f'{file.parent.name}/{file.name}:{s.st_dev}:{s.st_ino}:{s.st_size}:{s.st_mtime_ns}'.encode()).hexdigest()[:32]
+def completed_files(app, paths):
+    # HA App creates /media/mini-nvr as root with umask 077. A host-side
+    # glob from an unprivileged runner can fail with EACCES until timeout.
+    script = """
+from pathlib import Path
+import hashlib, json, sys
+out = {}
+for stream in sys.argv[1:]:
+    files = sorted((Path('/media/mini-nvr') / stream).glob('*.mp4'))
+    if len(files) < 3:
+        print('null')
+        break
+    out[stream] = {}
+    for f in files[-3:-1]:
+        s = f.stat()
+        identity = f'{stream}/{f.name}:{s.st_dev}:{s.st_ino}:{s.st_size}:{s.st_mtime_ns}'
+        out[stream][f.name] = hashlib.sha256(identity.encode()).hexdigest()[:32]
+else:
+    print(json.dumps(out))
+"""
+    return json.loads(subprocess.check_output(
+        ['docker', 'exec', app, 'python3', '-c', script, *paths], timeout=15))
+
+
+def check_original(port, auth, file, key):
     with file.open('rb') as f:sha=hash_stream(f)
     with urlopen(Request(f'http://127.0.0.1:{port}/nvr/file/{key}?download=1',headers={'Authorization':'Basic '+auth}),timeout=40) as f:
         got=hash_stream(f)
@@ -117,21 +139,22 @@ try:
         result,_=request(port,'nvr/cameras/add',body,auth,cookie)
         if hd:request(port,'nvr/mode',{'camera':result['name'],'mode':'BOTH','confirm':'APPLY','acceptHD':True},auth,cookie)
     print('RECORDING_STARTED',flush=True)
-    root=media/'mini-nvr'
     target={'cam01':440,'cam01hd':880,'cam02':None}
-    def completed():
-        files={p:sorted((root/p).glob('*.mp4')) for p in target}
-        if all(len(a)>=3 for a in files.values()):return {p:a[-3:-1] for p,a in files.items()}
-    files=wait_for(completed,230)
+    files=wait_for(lambda: completed_files(app, target),230)
     # Wait for the completed-file index and its four-second write safety window.
     time.sleep(8)
     for path,clips in files.items():
-        for file in clips:
+        folder = work / 'checked' / path
+        folder.mkdir(parents=True)
+        for filename, key in clips.items():
+            assert Path(filename).name == filename and filename.endswith('.mp4')
+            file = folder / filename
+            docker('cp', f'{app}:/media/mini-nvr/{path}/{filename}', str(file), timeout=30)
             media_check(file,target[path])
-            check_original(port,auth,file)
+            check_original(port,auth,file,key)
     print('PASS two completed SD/HD and video-only segments, HEVC + AAC 16 kHz tone and original SHA256',flush=True)
     if '--playback-window' in sys.argv:
-        (work/'playback.json').write_text(json.dumps(dict(port=port,camera='cam01',file=files['cam01hd'][0].name)))
+        (work/'playback.json').write_text(json.dumps(dict(port=port,camera='cam01',file=next(iter(files['cam01hd'])))))
         print('PLAYBACK_WINDOW',port,work,flush=True)
         time.sleep(120)
 finally:
