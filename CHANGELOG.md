@@ -1,5 +1,10 @@
 # Mini NVR
 
+## 3.4.2
+
+- Tích hợp MediaMTX v1.22.1-nvr.1 trên Standalone, Docker và Home Assistant App.
+- Ổn định timestamp ghi fMP4 cho H.264/H.265, AAC và G.711 khi đồng hồ RTSP nhảy hoặc trôi.
+
 ## 3.4.1
 
 - Tự đóng tác vụ bảo trì cũ sau reboot khi đã xác minh tiến trình bảo trì kết thúc, dịch vụ và ổ ghi sẵn sàng. Admin có thể dùng Kiểm tra để mở khóa trên cả ba nền tảng.

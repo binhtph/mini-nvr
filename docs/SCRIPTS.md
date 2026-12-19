@@ -12,7 +12,7 @@ Chạy từ thư mục mã nguồn đã kiểm tra trên Linux bằng Bash. Đ�
 |---|---|---|
 | Cài mới | `sudo bash fresh-install.sh --project-dir "$RT"` | Đích trống, ổ đã mount, xác nhận FRESH. Tạo cấu hình, dịch vụ, cron và hai container. |
 | Nâng tại chỗ | `sudo bash install.sh --project-dir "$RT"` | Runtime đang chạy, API sẵn sàng. Tạo snapshot, thay backend và web, nâng MediaMTX chuẩn cũ nếu cần. |
-| Chọn tag | `sudo bash upgrade-version.sh --project-dir "$RT" --version 3.4.1` | Chạy từ Git clone. Bỏ `--version` để nhập tương tác. Kiểm tra tag, snapshot và khả năng tương thích trước khi hạ bản. |
+| Chọn tag | `sudo bash upgrade-version.sh --project-dir "$RT" --version 3.4.2` | Chạy từ Git clone. Bỏ `--version` để nhập tương tác. Kiểm tra tag, snapshot và khả năng tương thích trước khi hạ bản. |
 | Cài tiếp | `sudo bash resume-install.sh --project-dir "$RT"` | Cấu hình phải đủ và kho đã mount. Đọc kiểm tra, nhập RESUME để bật thành phần bị thiếu hoặc dừng và chạy installer. |
 | Chẩn đoán | `sudo bash "$RT/status.sh" --since 30 --stdout-only` | Quick, 30 phút log, chỉ in. Bỏ `--stdout-only` để lưu báo cáo. `--deep` mở thử các luồng, tăng tải. |
 | Snapshot | `sudo python3 "$RT/nvr-backup.py" --project-dir "$RT" list` | Thay `list` bằng `create` để sao chép cấu hình và backend (tạm dừng dịch vụ), `restore ID` hoặc `rollback ID` để phục hồi (RESTORE), `delete ID` để xóa snapshot (DELETE). Không kèm clip. |
