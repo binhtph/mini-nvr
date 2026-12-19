@@ -1,4 +1,4 @@
-# Mini NVR 3.4.1 · Cài đặt và bảo trì
+# Mini NVR 3.4.2 · Cài đặt và bảo trì
 
 [README](../README.md) · [Sử dụng](USER-GUIDE.vi.md) · [Scripts](SCRIPTS.md)
 
@@ -55,7 +55,7 @@ df -h / /mnt/nvr
 Dùng thư mục mới cho mỗi phiên bản. Chỉ chạy tiếp khi SHA-256 báo OK. Nếu cần chọn phiên bản bằng script, dùng Git thay cho ZIP.
 
 ```bash
-V=3.4.1
+V=3.4.2
 mkdir -p "$HOME/nvr-src/$V" && cd "$HOME/nvr-src/$V"
 URL="https://github.com/binhtph/mini-nvr/releases/download/v$V"
 curl -fSLO "$URL/mini-nvr-$V.zip" &&
@@ -65,7 +65,7 @@ unzip -q "mini-nvr-$V.zip" && cd mini-nvr && cat VERSION
 ```
 
 ```bash
-git clone --branch v3.4.1 https://github.com/binhtph/mini-nvr.git mini-nvr-src
+git clone --branch v3.4.2 https://github.com/binhtph/mini-nvr.git mini-nvr-src
 cd mini-nvr-src
 ```
 
@@ -152,7 +152,7 @@ EOF
 cat > "$D/image.yaml" <<'EOF'
 services:
   nvr:
-    image: ghcr.io/binhtph/mini-nvr:3.4.1
+    image: ghcr.io/binhtph/mini-nvr:3.4.2
 EOF
 ```
 

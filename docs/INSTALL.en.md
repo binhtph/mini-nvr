@@ -1,4 +1,4 @@
-# Mini NVR 3.4.1 · Installation and maintenance
+# Mini NVR 3.4.2 · Installation and maintenance
 
 [README](../README.md) · [User guide](USER-GUIDE.en.md) · [Scripts](SCRIPTS.md)
 
@@ -55,7 +55,7 @@ df -h / /mnt/nvr
 Use a new directory per release. Continue only after SHA-256 verification succeeds. Use Git instead of ZIP for the interactive version selector.
 
 ```bash
-V=3.4.1
+V=3.4.2
 mkdir -p "$HOME/nvr-src/$V" && cd "$HOME/nvr-src/$V"
 URL="https://github.com/binhtph/mini-nvr/releases/download/v$V"
 curl -fSLO "$URL/mini-nvr-$V.zip" &&
@@ -65,7 +65,7 @@ unzip -q "mini-nvr-$V.zip" && cd mini-nvr && cat VERSION
 ```
 
 ```bash
-git clone --branch v3.4.1 https://github.com/binhtph/mini-nvr.git mini-nvr-src
+git clone --branch v3.4.2 https://github.com/binhtph/mini-nvr.git mini-nvr-src
 cd mini-nvr-src
 ```
 
@@ -152,7 +152,7 @@ EOF
 cat > "$D/image.yaml" <<'EOF'
 services:
   nvr:
-    image: ghcr.io/binhtph/mini-nvr:3.4.1
+    image: ghcr.io/binhtph/mini-nvr:3.4.2
 EOF
 ```
 
