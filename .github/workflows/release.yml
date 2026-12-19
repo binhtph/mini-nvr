@@ -35,6 +35,12 @@ jobs:
           set -euo pipefail
           version=$(cat VERSION)
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          # Reuse a recorder revision only if both binaries still match the tested builds.
+          recorder="ghcr.io/$GITHUB_REPOSITORY:mediamtx-1.22.1-nvr.1"
+          if ! docker buildx imagetools inspect "$recorder" >/dev/null 2>&1; then
+            docker buildx build --platform linux/amd64,linux/arm64 --target stream --provenance=true --sbom=true --annotation "index:org.opencontainers.image.revision=$GITHUB_SHA" --push -t "$recorder" .
+          fi
+          docker buildx imagetools inspect "$recorder" >> IMAGE-MANIFESTS.txt
           for target in docker homeassistant; do
             image="ghcr.io/$GITHUB_REPOSITORY"
             if [[ "$target" == homeassistant ]]; then image="$image-ha"; fi
@@ -48,11 +54,22 @@ jobs:
             docker buildx imagetools inspect "$ref" >> IMAGE-MANIFESTS.txt
           done
           docker logout ghcr.io
+          for arch in amd64 arm64; do
+            docker pull --platform "linux/$arch" "$recorder"
+            test "$(docker run --rm --platform "linux/$arch" --network none "$recorder" --version)" = v1.22.1-nvr.1
+            cid=$(docker create --platform "linux/$arch" "$recorder")
+            docker cp "$cid:/mediamtx" "$RUNNER_TEMP/recorder-$arch"
+            docker rm "$cid"
+          done
           for image in "ghcr.io/$GITHUB_REPOSITORY" "ghcr.io/$GITHUB_REPOSITORY-ha"; do
             ref="$image:$version"
             docker buildx imagetools inspect --raw "$ref" | jq -e '([.manifests[].platform | select(.os=="linux") | .architecture] | sort | unique)==["amd64","arm64"]'
             for arch in amd64 arm64; do
               docker pull --platform "linux/$arch" "$ref"
+              cid=$(docker create --platform "linux/$arch" "$ref")
+              docker cp "$cid:/usr/local/bin/mediamtx" "$RUNNER_TEMP/embedded-$arch"
+              docker rm "$cid"
+              cmp "$RUNNER_TEMP/recorder-$arch" "$RUNNER_TEMP/embedded-$arch"
             done
           done
           out="$RUNNER_TEMP/nvr-release"

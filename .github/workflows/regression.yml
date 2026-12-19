@@ -11,7 +11,30 @@ concurrency:
   group: regression-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  recorder:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and check the Standalone recorder
+        run: |
+          image=ghcr.io/binhtph/mini-nvr:mediamtx-1.22.1-nvr.1
+          docker build --target stream -t "$image" .
+          test "$(docker run --rm --network none "$image" --version)" = v1.22.1-nvr.1
+          docker save -o "$RUNNER_TEMP/stream.tar" "$image"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: recorder-${{ runner.arch }}
+          path: ${{ runner.temp }}/stream.tar
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
   standalone:
+    needs: recorder
     runs-on: ${{ matrix.runner || 'ubuntu-24.04' }}
     timeout-minutes: 25
     strategy:
@@ -84,7 +107,14 @@ jobs:
           - initial: v340
             ref: dd7c83ac7da12606cee136060131f8bb0293a837
             runner: ubuntu-24.04-arm
+          - initial: v341
+            ref: 301247089064af343a30cdf1ebf19d6a5ed4e9b3
+          - initial: v341
+            ref: 301247089064af343a30cdf1ebf19d6a5ed4e9b3
+            runner: ubuntu-24.04-arm
           - initial: candidate
+          - initial: candidate
+            runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -102,9 +132,16 @@ jobs:
           fi
           sudo apt-get "${apt_opts[@]}" update -qq
           sudo env DEBIAN_FRONTEND=noninteractive apt-get "${apt_opts[@]}" install -y apache2-utils cron ffmpeg python3-pexpect python3-cryptography
+      - uses: actions/download-artifact@v4
+        with:
+          name: recorder-${{ runner.arch }}
+          path: ${{ runner.temp }}/recorder
+      - name: Load tested MediaMTX without publishing
+        run: docker load -i "$RUNNER_TEMP/recorder/stream.tar"
       - name: Exercise standalone installers on the hosted VM
         run: sudo /usr/bin/python3 deploy/standalone/test-install.py "${{ matrix.initial }}"
   linux:
+    needs: recorder
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -123,6 +160,19 @@ jobs:
           "$RUNNER_TEMP/nvr-tests/bin/pip" install cryptography playwright 'paho-mqtt<3'
           echo "$RUNNER_TEMP/nvr-tests/bin" >> "$GITHUB_PATH"
           sudo ln -sf "$(command -v google-chrome)" /usr/bin/chromium
+      - uses: actions/download-artifact@v4
+        with:
+          name: recorder-${{ runner.arch }}
+          path: ${{ runner.temp }}/recorder
+      - name: Load tested MediaMTX without publishing
+        run: docker load -i "$RUNNER_TEMP/recorder/stream.tar"
+      - name: Verify recorder timestamp discontinuities in all modes
+        run: |
+          image=ghcr.io/binhtph/mini-nvr:mediamtx-1.22.1-nvr.1
+          id=$(docker create "$image")
+          docker cp "$id:/mediamtx" "$RUNNER_TEMP/mediamtx"
+          docker rm "$id"
+          python -u deploy/mediamtx/test-timestamps.py --origin "$RUNNER_TEMP/mediamtx" --binary "$RUNNER_TEMP/mediamtx"
       - name: Check package
         run: |
           python -m py_compile *.py

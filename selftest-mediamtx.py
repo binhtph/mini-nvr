@@ -10,13 +10,29 @@ from nvr_features import mediamtx_watchdog as monitor
 upgrade = runpy.run_path(str(Path(__file__).parent / "deploy/standalone/mediamtx-upgrade.py"))
 change = upgrade["change_image"]
 original = "services:\n  mediamtx:\n    image: bluenviron/mediamtx:1.21.4 # pinned\n"
-assert change(original, "1.21.4", "1.22.1") == original.replace("1.21.4", "1.22.1")
+expected = "ghcr.io/binhtph/mini-nvr:mediamtx-1.22.1-nvr.1"
+assert upgrade["IMAGE"] == expected
+for old in ("bluenviron/mediamtx:1.21.4", "bluenviron/mediamtx:1.22.1",
+            "ghcr.io/binhtph/mini-nvr:mediamtx-1.22.1-nvr.0"):
+    assert upgrade["version_key"](upgrade["version_of"](old)) < upgrade["version_key"](upgrade["TARGET"])
+    for quote in ("", "'", '"'):
+        old_config = original.replace("bluenviron/mediamtx:1.21.4", quote + old + quote)
+        assert change(old_config, old) == old_config.replace(old, expected)
+assert upgrade["version_of"](expected) == upgrade["TARGET"]
+assert upgrade["version_key"]("1.22.2") > upgrade["version_key"](upgrade["TARGET"])
+assert (Path(__file__).parent / "fresh-install.sh").read_text().count(expected) == 2
 for invalid in (original + original, original.replace("bluenviron", "custom"), original.replace("1.21.4", "latest")):
     try:
-        change(invalid, "1.21.4", "1.22.1")
+        change(invalid, "bluenviron/mediamtx:1.21.4")
     except SystemExit:
         continue
     raise AssertionError("Unmanaged Compose was accepted")
+for bad in ("custom:1.22.1", "bluenviron/mediamtx:latest", expected + "-custom"):
+    try:
+        upgrade["version_of"](bad)
+    except SystemExit:
+        continue
+    raise AssertionError("Custom image was accepted")
 
 with (patch.object(monitor, "docker_state", side_effect=["activating"] * 4 + ["active"]),
       patch.object(monitor.time, "sleep") as wait,

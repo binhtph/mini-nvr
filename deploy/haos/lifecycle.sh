@@ -143,8 +143,8 @@ verify_image() {
   echo "PASS running App $image:$expected $expected_digest"
   if [[ "$expected" == "$candidate" ]]; then
     guest "$port" "docker exec '$app' curl -fsS http://127.0.0.1:9997/v3/info" |
-      jq -e '.version == "v1.22.1"' >/dev/null
-    echo 'PASS HAOS running MediaMTX v1.22.1'
+      jq -e '.version == "v1.22.1-nvr.1"' >/dev/null
+    echo 'PASS HAOS running MediaMTX v1.22.1-nvr.1'
   fi
 }
 backup() {

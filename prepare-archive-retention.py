@@ -30,7 +30,9 @@ def rewrite_native_age(config):
 
 
 def docker_args(service, config):
-    if (service.get('container_name') != 'mediamtx' or not service.get('image','').startswith('bluenviron/mediamtx:')
+    if (service.get('container_name') != 'mediamtx' or not re.fullmatch(
+            r'(?:bluenviron/mediamtx:\d+\.\d+\.\d+|ghcr\.io/binhtph/mini-nvr:mediamtx-\d+\.\d+\.\d+-nvr\.\d+)',
+            service.get('image', ''))
             or service.get('entrypoint') or service.get('command')):
         raise ValueError('Expected the standard Mini NVR MediaMTX service')
     mounts = [v for v in service.get('volumes', []) if isinstance(v, dict) and v.get('target') == '/mediamtx.yml']

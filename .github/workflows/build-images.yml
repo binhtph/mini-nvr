@@ -29,6 +29,11 @@ jobs:
           for target in docker homeassistant; do
             docker buildx build --load --target "$target" --build-arg VERSION="$(cat VERSION)" -t "mini-nvr:$target" .
           done
+      - name: Check the embedded recorder on both targets
+        run: |
+          for target in docker homeassistant; do
+            test "$(docker run --rm --network none --entrypoint mediamtx "mini-nvr:$target" --version)" = v1.22.1-nvr.1
+          done
       - name: Exercise the Docker runtime
         run: bash deploy/docker/smoke.sh
       - name: Upgrade and roll back with Docker Compose
@@ -49,6 +54,9 @@ jobs:
           fi
           sudo apt-get "${apt_opts[@]}" update -qq
           sudo env DEBIAN_FRONTEND=noninteractive apt-get "${apt_opts[@]}" install -y --no-install-recommends "${packages[@]}"
+      - name: Check completed HEVC and AAC originals through HA App
+        if: matrix.runner == 'ubuntu-24.04'
+        run: NVR_LAB_HA_IMAGE=mini-nvr:homeassistant python3 -u selftest-hd-audio-lab.py
       - name: Exercise the Home Assistant ingress listener
         run: bash deploy/docker/test-ingress.sh
       - name: Record and play a first clip from the browser

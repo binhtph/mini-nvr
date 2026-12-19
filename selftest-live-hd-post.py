@@ -51,7 +51,7 @@ def exercise(root, container):
            (('api',9997),('rtsp',8554),('hls',8888),('rtc',8889))}
     server.MTX = f"http://127.0.0.1:{ports['api']}/v3"
     wait_for(lambda: server.mtx('/config/global/get'))
-    assert server.mtx('/info')['version'] == 'v1.22.1'
+    assert server.mtx('/info')['version'] == 'v1.22.1-nvr.1'
     origin = 'rtsp://127.0.0.1:8554/test_pattern'
     publish_url = f"rtsp://127.0.0.1:{ports['rtsp']}/test_pattern"
     publisher = subprocess.Popen(
@@ -339,7 +339,7 @@ paths:
                         '-p', '127.0.0.1::9997', '-p', '127.0.0.1::8554',
                         '-p', '127.0.0.1::8888', '-p', '127.0.0.1::8889',
                         '-v', f'{config}:/mediamtx.yml:ro', '-v', f'{root / "video"}:/video',
-                        'bluenviron/mediamtx:1.22.1')
+                        'ghcr.io/binhtph/mini-nvr:mediamtx-1.22.1-nvr.1')
         try:
             exercise(root, container)
         except Exception:
