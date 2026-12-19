@@ -111,7 +111,7 @@ sudo python3 "$RT/nvr-backup.py" --project-dir "$RT" list
 sudo bash "$RT/status.sh" --stdout-only
 ```
 
-Với image chuẩn cũ, bộ cài kéo 1.22.1, xác thực cấu hình, lưu Compose cũ và chỉ tạo lại MediaMTX khi cần. Giữ file override. Nếu API sau đổi image lỗi, bộ cài thử rollback. Nếu đã đúng phiên bản, các phiên MediaMTX được giữ. Image tùy biến cần kiểm tra thủ công. Giữ image cũ đến hết thời gian rollback.
+Standalone dùng `ghcr.io/binhtph/mini-nvr:mediamtx-1.22.1-nvr.1` trên AMD64 và ARM64. Docker và Home Assistant App đóng gói cùng bản vá. Với image chuẩn cũ, kể cả 1.22.1 gốc, bộ cài kiểm tra phiên bản image có sẵn hoặc tải về, xác thực cấu hình, lưu Compose cũ và chỉ tạo lại MediaMTX khi cần. Giữ file override. Nếu API sau đổi image lỗi, bộ cài thử rollback. Nếu đã đúng phiên bản, các phiên MediaMTX được giữ. Image tùy biến cần kiểm tra thủ công. Giữ image cũ đến hết thời gian rollback.
 
 Để quay lại, lấy đúng ID dòng `installer` mang phiên bản trước, xác nhận `RESTORE`. Kiểm tra lại [clip](#check). Để gỡ, chọn riêng lệnh thứ hai và xác nhận `UNINSTALL`. Giữ runtime và ổ ghi cho đến khi kiểm tra bản sao.
 

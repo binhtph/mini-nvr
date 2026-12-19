@@ -2,7 +2,7 @@
 
 [Install](docs/INSTALL.en.md) · [Cài đặt](docs/INSTALL.vi.md) · [Script reference](docs/SCRIPTS.md) · [Release gates](docs/RELEASE-PROCESS.md)
 
-All deployments use the same Web UI, Python backend, recording and event engines, Storage Guard and MediaMTX 1.22.1 target. Mini NVR, the recording engine and Diagnostics have independent versions.
+All deployments use the same Web UI, Python backend, recording and event engines, Storage Guard and MediaMTX 1.22.1-nvr.1 target built from the [pinned recorder source and patch](deploy/mediamtx/README.md). Mini NVR, the recording engine and Diagnostics have independent versions.
 
 | Component | Standalone | Docker Compose | Home Assistant App |
 |---|---|---|---|

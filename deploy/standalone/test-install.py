@@ -238,7 +238,7 @@ def exercise_snapshots(runtime):
 if __name__ == "__main__":
     candidate = Path(__file__).resolve().parents[2]
     mode = sys.argv[1]
-    if os.geteuid() != 0 or mode not in {"candidate", "v340", "v330", "v323", "v322", "v315", "v314", "v312", "v311", "baseline", "beta3", "v291", "v294", "v295", "v296", "v297", "v298", "v299", "v2910", "v29101", "v29102", "v2911", "v2912", "v300", "v301", "v302", "v303", "v304", "v305", "v3051", "v3052"}:
+    if os.geteuid() != 0 or mode not in {"candidate", "v341", "v340", "v330", "v323", "v322", "v315", "v314", "v312", "v311", "baseline", "beta3", "v291", "v294", "v295", "v296", "v297", "v298", "v299", "v2910", "v29101", "v29102", "v2911", "v2912", "v300", "v301", "v302", "v303", "v304", "v305", "v3051", "v3052"}:
         sys.exit("Requires root on a disposable VM and a candidate or configured baseline argument")
     initial = candidate if mode == "candidate" else candidate / "baseline"
     runtime = Path(tempfile.mkdtemp(prefix="mini-nvr-install-", dir="/opt")) / "runtime"
@@ -281,7 +281,7 @@ if __name__ == "__main__":
                                  input="FRESH\n", text=True, capture_output=True, timeout=30)
         assert refused.returncode == 1 and "Existing Mini NVR" in refused.stderr and not unrelated.exists()
         print("PASS FRESH quota, cancellation, invalid quota and existing-instance refusal; confirmed install has Paho")
-        assert running_mediamtx() == "v1.22.1"
+        assert running_mediamtx() == "v1.22.1-nvr.1"
         # Exercise the installed cron entry against a real running container.
         # Only systemd startup timing is simulated. A premature stop changes StartedAt.
         stamp = ["docker", "inspect", "-f", "{{.State.StartedAt}}", "mediamtx"]
@@ -295,7 +295,7 @@ if __name__ == "__main__":
                                    env=dict(os.environ, PATH=scratch + ":" + os.environ["PATH"]),
                                    check=True, capture_output=True, text=True, timeout=45)
             assert Path(str(shim) + ".ready").exists() and "Safety guard OK" in guard.stdout
-        assert subprocess.check_output(stamp) == before and running_mediamtx() == "v1.22.1"
+        assert subprocess.check_output(stamp) == before and running_mediamtx() == "v1.22.1-nvr.1"
         exercise_webrtc(candidate, runtime)
         current_id = subprocess.check_output(["docker", "inspect", "-f", "{{.Id}}", "mediamtx"])
         subprocess.run(["bash", candidate / "install.sh", "--project-dir", runtime], check=True)
@@ -334,8 +334,10 @@ if __name__ == "__main__":
                 assert persisted(runtime) == expected
                 health()
         original_version = running_mediamtx()
+        if mode == "v341":
+            assert original_version == "v1.22.1"
         discovery = runtime / "config/mqtt-discovery.json"
-        mqtt_baselines = {"v340", "v330", "v323", "v322", "v315", "v314", "v312", "v311", "v294", "v295", "v296", "v297", "v298", "v299", "v2910", "v29101", "v29102", "v2911", "v2912", "v300", "v301", "v302", "v303", "v304", "v305", "v3051", "v3052"}
+        mqtt_baselines = {"v341", "v340", "v330", "v323", "v322", "v315", "v314", "v312", "v311", "v294", "v295", "v296", "v297", "v298", "v299", "v2910", "v29101", "v29102", "v2911", "v2912", "v300", "v301", "v302", "v303", "v304", "v305", "v3051", "v3052"}
         if mode in mqtt_baselines:
             discovery.write_text(json.dumps({"enabled":False, "host":"broker.example.invalid",
                                              "port":1883, "tls":False, "id":secrets.token_hex(16)}))
@@ -359,10 +361,10 @@ if __name__ == "__main__":
                                 "mini-nvr-web-maintenance-*"], check=False)
                 print("Maintenance state:", json.loads(job_file.read_text())['state'])
                 raise AssertionError("Pre-boot maintenance job remained locked")
-            assert subprocess.check_output(["docker", "inspect", "-f", "{{.State.StartedAt}}", "mediamtx"]) == before
+            assert subprocess.check_output(["docker", "inspect", "-f", "{{.State.StartedAt}}", "mediamtx"]) != before
             print("PASS upgrade closes verified pre-boot job using real systemd, Docker and API")
         assert persisted(runtime) == expected
-        assert running_mediamtx() == "v1.22.1"
+        assert running_mediamtx() == "v1.22.1-nvr.1"
         if mode == "v330":
             assert override.read_bytes() == old_override
             with urllib.request.urlopen("http://127.0.0.1:9997/v3/config/global/get", timeout=3) as response:
@@ -371,7 +373,7 @@ if __name__ == "__main__":
             assert discovery.read_bytes() == old_discovery
         if mode in ({"beta3", "v291"} | mqtt_baselines):
             previous = (initial / "VERSION").read_text().strip()
-            selector = (runtime / "backups/latest").resolve().name if mode == "v330" else f"v{previous}"
+            selector = (runtime / "backups/latest").resolve().name if mode in {"v330", "v341"} else f"v{previous}"
             subprocess.run([sys.executable, runtime / "nvr-backup.py", "rollback", selector],
                            input="RESTORE\n", text=True, check=True)
         else:

@@ -1,0 +1,206 @@
+diff --git a/internal/protocols/rtsp/to_stream.go b/internal/protocols/rtsp/to_stream.go
+index a122e9d..6708cb0 100644
+--- a/internal/protocols/rtsp/to_stream.go
++++ b/internal/protocols/rtsp/to_stream.go
+@@ -37,6 +37,8 @@ func ToStream(
+ 	subStream **stream.SubStream,
+ 	log logger.Writer,
+ ) {
++	_, isPull := source.(*gortsplib.Client)
++	cameraTime := isPull && !pathConf.UseAbsoluteTimestamp && !pathConf.AlwaysAvailable
+ 	for _, medi := range medias {
+ 		for _, forma := range medi.Formats {
+ 			var ntpStat ntpState
+@@ -81,10 +83,15 @@ func ToStream(
+ 					return
+ 				}
+ 
++				var arrival time.Time
++				if cameraTime {
++					arrival = time.Now()
++				}
+ 				(*subStream).WriteUnit(medi, forma, &unit.Unit{
+-					PTS:        pts,
+-					NTP:        ntp,
+-					RTPPackets: []*rtp.Packet{pkt},
++					CameraArrival: arrival,
++					PTS:           pts,
++					NTP:           ntp,
++					RTPPackets:    []*rtp.Packet{pkt},
+ 				})
+ 			})
+ 		}
+diff --git a/internal/recorder/format_fmp4.go b/internal/recorder/format_fmp4.go
+index b168983..c0736f0 100644
+--- a/internal/recorder/format_fmp4.go
++++ b/internal/recorder/format_fmp4.go
+@@ -126,7 +126,8 @@ type formatFMP4Sample struct {
+ }
+ 
+ type formatFMP4 struct {
+-	ri *recorderInstance
++	cameraEpoch cameraEpoch
++	ri          *recorderInstance
+ 
+ 	tracks            []*formatFMP4Track
+ 	hasVideo          bool
+@@ -327,6 +328,7 @@ func (f *formatFMP4) initialize() bool {
+ 						if u.NilPayload() {
+ 							return nil
+ 						}
++						recordPTS, recordNTP := track.recordingTime(u)
+ 
+ 						randomAccess := h265.IsRandomAccess(u.Payload.(unit.PayloadH265))
+ 						paramsChanged := false
+@@ -368,7 +370,7 @@ func (f *formatFMP4) initialize() bool {
+ 							dtsExtractor.Initialize()
+ 						}
+ 
+-						dts, err := dtsExtractor.Extract(u.Payload.(unit.PayloadH265), u.PTS)
++						dts, err := dtsExtractor.Extract(u.Payload.(unit.PayloadH265), recordPTS)
+ 						if err != nil {
+ 							return err
+ 						}
+@@ -380,12 +382,12 @@ func (f *formatFMP4) initialize() bool {
+ 
+ 						return track.write(&formatFMP4Sample{
+ 							Sample: &fmp4.Sample{
+-								PTSOffset:       int32(u.PTS - dts),
++								PTSOffset:       int32(recordPTS - dts),
+ 								IsNonSyncSample: !randomAccess,
+ 								Payload:         payload,
+ 							},
+ 							dts: dts,
+-							ntp: u.NTP,
++							ntp: recordNTP,
+ 						})
+ 					})
+ 
+@@ -415,6 +417,7 @@ func (f *formatFMP4) initialize() bool {
+ 						if u.NilPayload() {
+ 							return nil
+ 						}
++						recordPTS, recordNTP := track.recordingTime(u)
+ 
+ 						randomAccess := h264.IsRandomAccess(u.Payload.(unit.PayloadH264))
+ 						paramsChanged := false
+@@ -448,7 +451,7 @@ func (f *formatFMP4) initialize() bool {
+ 							dtsExtractor.Initialize()
+ 						}
+ 
+-						dts, err := dtsExtractor.Extract(u.Payload.(unit.PayloadH264), u.PTS)
++						dts, err := dtsExtractor.Extract(u.Payload.(unit.PayloadH264), recordPTS)
+ 						if err != nil {
+ 							return err
+ 						}
+@@ -460,12 +463,12 @@ func (f *formatFMP4) initialize() bool {
+ 
+ 						return track.write(&formatFMP4Sample{
+ 							Sample: &fmp4.Sample{
+-								PTSOffset:       int32(u.PTS - dts),
++								PTSOffset:       int32(recordPTS - dts),
+ 								IsNonSyncSample: !randomAccess,
+ 								Payload:         payload,
+ 							},
+ 							dts: dts,
+-							ntp: u.NTP,
++							ntp: recordNTP,
+ 						})
+ 					})
+ 
+@@ -661,16 +664,17 @@ func (f *formatFMP4) initialize() bool {
+ 						if u.NilPayload() {
+ 							return nil
+ 						}
++						recordPTS, recordNTP := track.recordingTime(u)
+ 
+ 						for i, au := range u.Payload.(unit.PayloadMPEG4Audio) {
+-							pts := u.PTS + int64(i)*mpeg4audio.SamplesPerAccessUnit
++							pts := recordPTS + int64(i)*mpeg4audio.SamplesPerAccessUnit
+ 
+ 							err := track.write(&formatFMP4Sample{
+ 								Sample: &fmp4.Sample{
+ 									Payload: au,
+ 								},
+ 								dts: pts,
+-								ntp: u.NTP.Add(timestampToDuration(pts-u.PTS, clockRate)),
++								ntp: recordNTP.Add(timestampToDuration(pts-recordPTS, clockRate)),
+ 							})
+ 							if err != nil {
+ 								return err
+@@ -845,6 +849,7 @@ func (f *formatFMP4) initialize() bool {
+ 						if u.NilPayload() {
+ 							return nil
+ 						}
++						recordPTS, recordNTP := track.recordingTime(u)
+ 
+ 						var lpcm []byte
+ 						if origFormat.MULaw {
+@@ -861,8 +866,8 @@ func (f *formatFMP4) initialize() bool {
+ 							Sample: &fmp4.Sample{
+ 								Payload: lpcm,
+ 							},
+-							dts: u.PTS,
+-							ntp: u.NTP,
++							dts: recordPTS,
++							ntp: recordNTP,
+ 						})
+ 					})
+ 
+diff --git a/internal/recorder/format_fmp4_track.go b/internal/recorder/format_fmp4_track.go
+index bcd4ccc..57f5ee1 100644
+--- a/internal/recorder/format_fmp4_track.go
++++ b/internal/recorder/format_fmp4_track.go
+@@ -45,10 +45,11 @@ func nextSegmentStartingPos(tracks []*formatFMP4Track) (time.Time, time.Duration
+ }
+ 
+ type formatFMP4Track struct {
+-	f         *formatFMP4
+-	id        int
+-	clockRate uint32
+-	codec     mcodecs.Codec
++	cameraClock cameraClock
++	f           *formatFMP4
++	id          int
++	clockRate   uint32
++	codec       mcodecs.Codec
+ 
+ 	initTrack        *fmp4.InitTrack
+ 	nextSample       *formatFMP4Sample
+@@ -112,10 +113,19 @@ func (t *formatFMP4Track) write(sample *formatFMP4Sample) error {
+ 	sample.Duration = uint32(duration)
+ 
+ 	if t.f.currentSegment == nil {
++		startDTS, startNTP := dts, sample.ntp
++		if !t.f.cameraEpoch.arrival.IsZero() {
++			// One sample per track is pending until its duration is known.
++			// Include earlier pending data in the first segment too.
++			ntp, oldest := nextSegmentStartingPos(t.f.tracks)
++			if !ntp.IsZero() && oldest < startDTS && startDTS-oldest <= maxBasetime {
++				startDTS, startNTP = oldest, ntp
++			}
++		}
+ 		t.f.currentSegment = &formatFMP4Segment{
+ 			f:        t.f,
+-			startDTS: dts,
+-			startNTP: sample.ntp,
++			startDTS: startDTS,
++			startNTP: startNTP,
+ 			number:   t.f.nextSegmentNumber,
+ 		}
+ 		t.f.currentSegment.initialize()
+diff --git a/internal/unit/unit.go b/internal/unit/unit.go
+index 9703791..bcaf0ec 100644
+--- a/internal/unit/unit.go
++++ b/internal/unit/unit.go
+@@ -16,7 +16,10 @@ type Unit struct {
+ 	// absolute time
+ 	NTP time.Time
+ 
++	// Monotonic ingress time of a relative-time RTSP camera packet.
++	CameraArrival time.Time
++
+ 	// RTP packets
+ 	RTPPackets []*rtp.Packet
+ 
+ 	// codec-dependent payload

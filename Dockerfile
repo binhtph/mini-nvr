@@ -1,4 +1,22 @@
-FROM bluenviron/mediamtx:1.22.1 AS stream
+ARG BUILDPLATFORM
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine3.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868 AS stream-build
+ENV CGO_ENABLED=0
+RUN apk add --no-cache git
+WORKDIR /src
+RUN git clone --depth 1 --branch v1.22.1 --single-branch https://github.com/bluenviron/mediamtx.git . && \
+    test "$(git rev-parse HEAD)" = 1ac538a05a29c3050c46f159c56f1dbf57bfbb25 && \
+    go generate ./... && go mod verify
+COPY deploy/mediamtx/recorder.patch /tmp/recorder.patch
+COPY deploy/mediamtx/camera_clock*.go internal/recorder/
+RUN git apply --check /tmp/recorder.patch && git apply /tmp/recorder.patch && git diff --check && \
+    printf %s v1.22.1-nvr.1 > internal/core/VERSION && \
+    go test -count=1 ./internal/recorder ./internal/protocols/rtsp ./internal/stream
+ARG TARGETARCH
+RUN GOOS=linux GOARCH="$TARGETARCH" go build -trimpath -buildvcs=false -o /mediamtx .
+
+FROM bluenviron/mediamtx:1.22.1@sha256:6f34ff2cb70de9822abf090b51e9a99cebf90f763b764e2364931df9cc27219a AS stream
+COPY --from=stream-build /mediamtx /mediamtx
+
 FROM debian:bookworm-slim AS archive-deps
 RUN apt-get update && apt-get install -y --no-install-recommends python3-venv ca-certificates && \
     python3 -m venv /tmp/nvr-archive && /tmp/nvr-archive/bin/pip install --no-deps --only-binary=:all: \

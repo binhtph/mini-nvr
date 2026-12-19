@@ -1,0 +1,3 @@
+* text eol=lf
+# Unified diff context prefixes are significant. The build checks whitespace after applying.
+recorder.patch whitespace=-blank-at-eol,-space-before-tab

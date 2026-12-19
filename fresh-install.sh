@@ -57,6 +57,7 @@ read -rp "Maximum recording age (e.g. 30m, 24h, 48h) [$DEFAULT_RET]: " RET; RET=
 "${storage_check[@]}" "$HARD"
 
 bash "$SRC/deploy/standalone/install-system-deps.sh"
+python3 "$SRC/deploy/standalone/mediamtx-upgrade.py" prepare
 
 [[ "$(findmnt -n -o TARGET -T "$parent")" == "$MOUNT" ]] || { echo 'Recording storage mount changed; retry after verifying it.'; exit 1; }
 "${storage_check[@]}" "$HARD"
@@ -78,7 +79,7 @@ touch "$BASE/.fresh-nvr"
 cat > "$BASE/docker-compose.yml" <<'EOF'
 services:
   mediamtx:
-    image: bluenviron/mediamtx:1.22.1
+    image: ghcr.io/binhtph/mini-nvr:mediamtx-1.22.1-nvr.1
     container_name: mediamtx
     restart: unless-stopped
     network_mode: host
@@ -187,8 +188,8 @@ EOF
 chmod 644 /etc/cron.d/camera-backup
 systemctl enable --now cron
 unset RECORDINGS_DIR RECORDINGS_LIMIT_GIB
-cd "$BASE"; docker compose config --quiet; docker compose pull; docker run --rm --network none -v "$BASE/mediamtx.yml:/mediamtx.yml:ro" bluenviron/mediamtx:1.22.1 --validate-conf=/mediamtx.yml
-docker compose up -d
+cd "$BASE"; docker compose config --quiet; docker run --rm --pull never --network none -v "$BASE/mediamtx.yml:/mediamtx.yml:ro" ghcr.io/binhtph/mini-nvr:mediamtx-1.22.1-nvr.1 --validate-conf=/mediamtx.yml
+docker compose up -d --pull never
 cd "$WEB"; docker compose -p camera-webui config --quiet; docker compose -p camera-webui pull; docker compose -p camera-webui run --rm --no-deps webui nginx -t; docker compose -p camera-webui up -d
 for i in {1..15}; do curl -fsS --max-time 2 http://127.0.0.1:9997/v3/config/paths/list >/dev/null && break; sleep 1; done
 flock -u 9; exec 9>&-

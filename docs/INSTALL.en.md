@@ -111,7 +111,7 @@ sudo python3 "$RT/nvr-backup.py" --project-dir "$RT" list
 sudo bash "$RT/status.sh" --stdout-only
 ```
 
-For an older managed image the installer pulls 1.22.1, validates config, saves Compose and recreates MediaMTX only as needed. Overrides are retained. Failed readiness triggers a rollback attempt. An up-to-date MediaMTX keeps its sessions. Review custom images manually. Keep old images until rollback is no longer needed.
+Standalone uses `ghcr.io/binhtph/mini-nvr:mediamtx-1.22.1-nvr.1` on AMD64 and ARM64. Docker and the Home Assistant App include the same patched recorder. For an older managed image, including upstream 1.22.1, the installer preflights the local or downloaded image, validates config, saves Compose and recreates MediaMTX only as needed. Overrides are retained. Failed readiness triggers a rollback attempt. An up-to-date MediaMTX keeps its sessions. Review custom images manually. Keep old images until rollback is no longer needed.
 
 To revert, choose the `installer` ID for the previous version and confirm `RESTORE`. Repeat the [clip check](#check). To remove the service, use the second action separately and confirm `UNINSTALL`. Preserve the runtime and media until your backups are verified.
 

@@ -9,6 +9,10 @@
 !web/
 !web/**
 !deploy/
+!deploy/mediamtx/
+!deploy/mediamtx/recorder.patch
+!deploy/mediamtx/camera_clock*.go
+!deploy/haos/mini-nvr-drive-oauth.html
 !deploy/docker/
 !deploy/docker/**
 **/__pycache__
